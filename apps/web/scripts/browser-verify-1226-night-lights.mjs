@@ -188,7 +188,8 @@ async function setupPage(browser, baseUrl, query, label, settleOptions = {}) {
 
 /**
  * #1455 — 비교가 끝난 페이지를 닫는다. 열린 채로 두면 소프트웨어 렌더러가 그 장면을 계속 그려 뒤에 여는
- * 페이지의 부팅이 20 초 상한을 넘긴다. `errors` · `settles` 는 Node 쪽 배열이라 닫은 뒤에도 집계된다.
+ * 페이지의 부팅이 느려지고 20 초 상한을 넘길 수 있다. `errors` · `settles` 는 Node 쪽 배열이라 닫은 뒤에도
+ * 집계된다 (닫은 뒤에 났을 콘솔 에러는 보지 않는다).
  */
 async function closePages(...ctxs) {
   for (const c of ctxs) await c.context.close();
