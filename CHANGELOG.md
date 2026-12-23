@@ -5,6 +5,8 @@ Semantic Versioning을 따른다.
 
 ## [Unreleased]
 
+## [0.110.1] - 2026-12-23
+
 ### Security
 
 - **[#1443] Next.js 16.2.12 → 16.5.3 · zod 4.3.6 → 4.6.7 보안 업데이트** ([#1443](https://github.com/coseo12/astro-simulator/issues/1443)). `pnpm audit --prod` 34건 (critical 5 · high 14 · moderate 13 · low 2) → **0건** (2026-12-23 조회).
