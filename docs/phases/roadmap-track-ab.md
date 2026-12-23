@@ -87,7 +87,7 @@ v3 완주 직후 진단 (2026-06-22 방향성 기획): **"엔진·콘텐츠는 �
 
 ## 진행 중
 
-- [#1445](https://github.com/coseo12/astro-simulator/issues/1445) 천체 낮 면 포화 해소 (톤매핑) — 설계 확정 (ADR [`20261223-1445`](../decisions/20261223-1445-body-tone-mapping.md)), 구현 PR 검증 중. v0.110.1 에는 넣지 않는다.
+- [#1445](https://github.com/coseo12/astro-simulator/issues/1445) 천체 낮 면 포화 해소 (톤매핑) — 설계 확정 (ADR [`20261223-1445`](../decisions/20261223-1445-body-tone-mapping.md)), 구현 머지 완료 (PR #1449, 2026-12-23), 릴리스 대기.
 
 직전 #1443 · #1444 는 v0.110.1 로 §완료 이동했다.
 
