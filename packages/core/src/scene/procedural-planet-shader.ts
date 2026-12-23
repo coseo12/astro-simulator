@@ -1150,6 +1150,8 @@ varying float vFragmentDepth;
 
 uniform vec3 baseColor;
 uniform int uSurfaceType;
+// #1445 — LOD 전환 불투명도. 단색 (plain) 만 material.alpha 를 받고 나머지 타입은 항상 1 이다 (배선부 주석).
+uniform float fadeOpacity;
 uniform float rockyContrast;
 uniform float desertDetail;
 uniform float desertRustTint;
@@ -1531,7 +1533,7 @@ void main(void) {
   // (nightLightStrength 0) 는 lights = 0 이라 정확한 no-op. clamp 는 불빛 가산분의 색역 이탈만 막는다.
   col = clamp(bodyTone(col) + nightLightColor * lights, 0.0, 1.0);
 
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(col, fadeOpacity);
 
   // #756 §핵심 위험 1 — 본체(StandardMaterial useLogarithmicDepth)와 동일한 로그 depth 공간 기록.
   ${LOG_DEPTH_FRAGMENT_WRITE_GLSL}
@@ -1765,6 +1767,8 @@ export function createProceduralPlanetMaterial(
         'world',
         'baseColor',
         'uSurfaceType',
+        // #1445 — LOD 전환 불투명도 (+1).
+        'fadeOpacity',
         'rockyContrast',
         'desertDetail',
         'desertRustTint',
@@ -1845,6 +1849,17 @@ export function createProceduralPlanetMaterial(
   const c = hexToColor3(hex);
   material.setColor3('baseColor', c);
   material.setInt('uSurfaceType', surfaceType);
+  // #1445 — LOD 전환 200 ms 의 `material.alpha` 를 단색 천체에만 반영한다. 포커스를 옮긴 직후 카메라는 천체
+  // 표면 바로 앞 (반경의 1.05 배) 이라, 불투명하게 시작하면 화면 전체가 천체 색으로 번쩍인다. 무늬 있는 타입은
+  // 종전대로 1 이다 — 지구는 전환 중 구름과 같은 투명 큐에서 정렬된다 (`cloud-layer.ts` HOST_FAMILY_RANK).
+  // 정착 상태는 alpha 1 이라 `needAlphaBlending()` 이 false 인 불투명 경로 그대로다.
+  material.setFloat('fadeOpacity', 1);
+  if (surfaceType === SurfaceType.Plain) {
+    // effect 에 직접 쓴다 — `material.setFloat` 은 bind 때 이미 올라간 뒤라 한 프레임 늦고, 막으려는 것이 첫 프레임이다.
+    material.onBindObservable.add(() => {
+      material.getEffect()?.setFloat('fadeOpacity', material.alpha);
+    });
+  }
 
   // 변조 강도 미학 상수 SSoT 전달.
   material.setFloat('rockyContrast', ROCKY_CONTRAST);
