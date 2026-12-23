@@ -35,8 +35,8 @@
  *     `world` matrix 로 반영된다. 셰이더는 jd 를 받지 않는다. 미래에 시간 기반 셰이더 효과 추가 시
  *     jd(~2.4e6)를 float32 uniform 으로 넘기면 하위 비트 손실로 jitter 발생 → 금지 (cross-validate Q3).
  *   - §A1.3 결정 2 — **HemisphericLight 식 완전 재현** (`mix(ground, sky, dot(N,up)*0.5+0.5)`) +
- *     PointLight diffuse (`sunIntensity * sunDiffuse * smoothstep(0, W, dot(N, sunDir))`). 단색 행성
- *     (StandardMaterial + PointLight 2.5 + HemisphericLight ambient) 과 시각 일치 (밤면/terminator/극).
+ *     PointLight diffuse (`sunIntensity * sunDiffuse * bodySunFactor(dot(N, sunDir), W)` — #1445 이후
+ *     식은 `body-tone.ts` 소유). 단색 천체도 #1445 부터 이 셰이더의 `Plain` 타입이다.
  *   - §A1.3 결정 4 (#775) — rocky 분기를 `mix(oceanColor, landColor, landMask)` 로 교체 (대륙 색 구분).
  *
  * **Amendment 3 (#783) — 지구 극관 + biome 위도 색 변화** (ADR §Amendment 3):
@@ -95,14 +95,18 @@
  *   인자로 주입받아 uniform 으로 설정한다 (단방향 의존). soft terminator / 육지색 등 rendering-only
  *   미학 상수는 본 셰이더 모듈이 SSoT.
  *
- * **표면 타입 7종 (§결정 5 의 4종 + Amendment 12 의 1종 + #1419 의 2종)**:
+ * **표면 타입 8종 (§결정 5 의 4종 + Amendment 12 의 1종 + #1419 의 2종 + #1445 의 1종)**:
  *   - rocky (지구) — base 위 대륙/해양 대비 (저주파 noise) + 미세 명암.
  *   - desert (화성) — base 위 dust/협곡 결 (fbm) + 산화철 톤 변조.
  *   - gas-bands (목성) — base 위 위도 밴드 (latitude 변조) + 난류 결.
  *   - cratered (달 · 수성 · 칼리스토 · 가니메데) — base 위 크레이터 (cell noise 점 분포) + 명암.
  *     body 별 파라미터는 `SURFACE_CRATER_PARAMS_BY_BODY` (#1419).
- *   - ice-giant (천왕성 · 해왕성 · 토성) — 저대비 위도 밴드 + albedo 배율 (Amendment 12 · #1419).
+ *   - ice-giant (천왕성 · 해왕성 · 토성) — 저대비 위도 밴드 (Amendment 12 · #1419).
  *   - volcanic (이오) · icy (유로파) — #1419 (ADR `20261030-1419` §5-4).
+ *   - plain (테이블 미등록 body) — 무늬 없이 `baseColor` 만. GLSL 분기를 늘리지 않는다 (#1445).
+ *
+ * **밝기 (#1445 — ADR `20261223-1445-body-tone-mapping.md`)**: 태양 항 계수와 밝은 끝 곡선은 `body-tone.ts` 가
+ *   소유하고 구름 셰이더와 같은 문자열을 보간한다. 곡선은 명암 · 식 그림자 · 대기 림 합성 뒤, 야간 불빛 가산 앞이다.
  *
  * **WebGPU↔WebGL parity**: ShaderMaterial GLSL 은 양 백엔드 동작 (ring/starfield 선례 — Babylon
  *   GLSL→WGSL 변환). WGSL 별도 작성 불필요. WebGL1 미지원 (tier 시스템 전제, ring/starfield 정합).
@@ -126,6 +130,7 @@ import {
 } from '@babylonjs/core';
 import type { LoadedCelestialBody } from '../ephemeris/solar-system-loader.js';
 import type { EclipseShadowUniforms } from '../events/eclipse-shadow-uniforms.js';
+import { BODY_TONE_GLSL, bodySunFactor } from './body-tone.js';
 // #1157 — 회전 불변 시각 반경 SSoT (#790). `camera-controller.ts` 는 `@babylonjs/core` 외의
 // 모듈을 import 하지 않으므로 순환 없음 (`tier-transition.ts` 가 같은 방향으로 이미 의존한다).
 import { resolveMeshWorldVisualRadius } from './camera-controller.js';
@@ -160,16 +165,22 @@ export enum SurfaceType {
   /** 크레이터형 — 점 분포 크레이터 + 명암 (달). */
   Cratered = 3,
   /**
-   * 얼음 거성형 — 저대비 위도 밴드 + albedo 배율 (천왕성 · 해왕성 · 토성). Amendment 12 (#1274) §A12.5 —
+   * 얼음 거성형 — 저대비 위도 밴드 (천왕성 · 해왕성 · 토성). Amendment 12 (#1274) §A12.5 —
    * GasBands 와 **별도 GLSL 분기** (형태 격리 — jupiter 픽셀 불변의 구조적 보장), 밴드 uniform 3종은 공유.
    * 토성은 #1419 (ADR `20261030-1419` §4 Q3 (i)) 가 이 분기를 재사용한다 — 이름의 「얼음 거성」 은 유래이고,
-   * 분기의 실제 의미는 「저대비 위도 밴드 + albedo 배율」 이다.
+   * 분기의 실제 의미는 「저대비 위도 밴드」 이다.
    */
   IceGiant = 4,
   /** 화산형 — 황 패치 + 칼데라 점 · 후광 (이오). #1419 (ADR `20261030-1419` §5-2). */
   Volcanic = 5,
   /** 얼음 지각형 — 얼룩 + 대원 계열 lineae (유로파). #1419 (ADR `20261030-1419` §5-2). */
   Icy = 6,
+  /**
+   * 단색형 — 무늬 없음 (`SURFACE_TYPE_BY_BODY` 미등록 body 전부 — `resolveSurfaceType`). #1445 결정 6.
+   * GLSL 에 대응 분기가 **없다**: 어느 분기에도 들어가지 않아 `col = baseColor` 가 그대로 남는다. 명암 · 곡선 ·
+   * 식 그림자 코드는 다른 타입과 같은 프로그램을 쓴다.
+   */
+  Plain = 7,
 }
 
 /**
@@ -177,8 +188,8 @@ export enum SurfaceType {
  *
  * "표면 타입" 은 물리 데이터가 아니라 **rendering 분류** 다 (principles.md §적용 위치).
  * `solar-system.json` 은 NASA/JPL 실측 (반경/색상/궤도) 의 SSoT 이므로 rendering 관심사를
- * 누수시키지 않는다. 테이블 미등록 body 는 자동으로 단색 (StandardMaterial) — 비-범위 body
- * 무회귀가 **테이블 부재로 자동 보장** (명시적 opt-in).
+ * 누수시키지 않는다. 테이블 미등록 body 는 자동으로 단색 (`SurfaceType.Plain` — #1445. 항성 제외).
+ * 무늬는 테이블에 등록한 body 만 갖는다 (명시적 opt-in).
  *
  * 등록 집합 = 아래 테이블의 키 (#756 의 earth · mars · jupiter · moon + #1274 의 uranus · neptune +
  * #1419 의 mercury · callisto · ganymede · io · europa · saturn).
@@ -194,7 +205,7 @@ export const SURFACE_TYPE_BY_BODY: Readonly<Record<string, SurfaceType>> = {
   uranus: SurfaceType.IceGiant,
   neptune: SurfaceType.IceGiant,
   // #1419 (ADR `20261030-1419` §5-1) — 지구 밖 6 body. 토성은 IceGiant 분기 재사용 (§4 Q3 (i)).
-  // 파라미터는 `SURFACE_CRATER_PARAMS_BY_BODY` · `SURFACE_PATTERN_PARAMS_BY_BODY` · 밴드 · albedo 테이블.
+  // 파라미터는 `SURFACE_CRATER_PARAMS_BY_BODY` · `SURFACE_PATTERN_PARAMS_BY_BODY` · 밴드 테이블.
   mercury: SurfaceType.Cratered,
   callisto: SurfaceType.Cratered,
   ganymede: SurfaceType.Cratered,
@@ -202,6 +213,17 @@ export const SURFACE_TYPE_BY_BODY: Readonly<Record<string, SurfaceType>> = {
   europa: SurfaceType.Icy,
   saturn: SurfaceType.IceGiant,
 };
+
+/**
+ * #1445 결정 6 — body 의 표면 타입. 테이블 미등록 body 는 `Plain` (무늬 없음) 이다.
+ * 항성은 `null` — 외부광을 반사하지 않고 sun 셰이더가 그린다 (ADR `20260703-774` §결정 1).
+ */
+export function resolveSurfaceType(
+  body: Pick<LoadedCelestialBody, 'id' | 'kind'>,
+): SurfaceType | null {
+  if (body.kind === 'star') return null;
+  return SURFACE_TYPE_BY_BODY[body.id] ?? SurfaceType.Plain;
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 변조 강도 미학 상수 SSoT (#69 숨은 상수 drift 차단 — 테스트 가드 대상).
@@ -292,60 +314,6 @@ export const SURFACE_BAND_PARAMS_BY_BODY: Readonly<Record<string, SurfaceBandPar
   saturn: { amplitude: 0.08, count: 10, turbulence: 0.05 },
 };
 
-// ─────────────────────────────────────────────────────────────────────────────
-// #1274 D13 1차 결정 (2026-10-04) U1 (b) — `IceGiant` 전용 albedo 배율 (uniform `iceGiantAlbedo`, +1).
-//
-// 밴드 테이블 (`SURFACE_BAND_PARAMS_BY_BODY`) 을 확장하지 않고 **별도 테이블**로 둔다: 밴드 테이블은
-// GasBands (jupiter) 도 행을 가지므로 거기에 albedo 를 넣으면 jupiter 가 아무도 읽지 않는 필드를 갖게
-// 된다 (§A8.9 결정 5) — 또 §A12.4 결정 1 이 밴드 테이블의 축을 밴드 uniform 3종으로 한정했다.
-// 선례 = `SURFACE_MASK_BY_BODY` (소비 타입 body 만 행을 가진 별도 테이블).
-// 불변식 (단위 테스트 가드): keys(ICE_GIANT_ALBEDO_BY_BODY) == { id | SURFACE_TYPE_BY_BODY[id] == IceGiant }.
-// ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * body id → albedo 배율 (`IceGiant` body 만 행을 가진다). 분기 4 에서 `baseColor` 에 곱한다.
- * #1274 D13 육안 승인값 (사용자 2026-10-04): uranus `0.45` (2차 r2b — 낮면 직하점 R 비포화) ·
- * neptune `1` (배율 미적용). 도출식 · 실측은 `docs/reports/1274-ice-giant/d13-candidates-r2/README.md`.
- */
-export const ICE_GIANT_ALBEDO_BY_BODY: Readonly<Record<string, number>> = {
-  uranus: 0.45,
-  neptune: 1,
-  // #1419 ADR `20261030-1419` §4 Q4 saturn 예외 — 안 1 의 `0.43` 은 `verify:790-focus-zoom` S3 (임계 20)
-  // 를 FAIL 해 (ADR §3 M7) `0.50` 으로 동결했다 (사용자 승인). 790 여유가 얇다 — 낮추지 말 것.
-  saturn: 0.5,
-};
-
-/** 비-`IceGiant` 타입이 바인딩하는 값 — `iceGiantAlbedo` 를 읽는 GLSL 이 분기 4 뿐이라 픽셀 영향이 없다. */
-const NO_ICE_GIANT_ALBEDO = 1;
-
-/**
- * #1274 — body 의 `IceGiant` albedo 배율을 해석한다 (불변식의 런타임 사본, 기본값 fallback 없음).
- * `IceGiant` 인데 행이 없으면 throw / 비-`IceGiant` 인데 행이 있으면 throw / 비-`IceGiant` 는 `1`.
- *
- * @param table 주입용 (단위 테스트) — 미전달 시 `ICE_GIANT_ALBEDO_BY_BODY`
- */
-export function resolveIceGiantAlbedo(
-  bodyId: string,
-  surfaceType: SurfaceType,
-  table: Readonly<Record<string, number>> = ICE_GIANT_ALBEDO_BY_BODY,
-): number {
-  const row = Object.prototype.hasOwnProperty.call(table, bodyId) ? table[bodyId] : undefined;
-  if (surfaceType === SurfaceType.IceGiant) {
-    if (row === undefined) {
-      throw new Error(
-        `[procedural-planet-shader] '${bodyId}' 는 IceGiant 인데 ICE_GIANT_ALBEDO_BY_BODY 행이 없다 (#1274 — 기본값 fallback 금지)`,
-      );
-    }
-    return row;
-  }
-  if (row !== undefined) {
-    throw new Error(
-      `[procedural-planet-shader] '${bodyId}' 는 비-IceGiant (${surfaceType}) 인데 ICE_GIANT_ALBEDO_BY_BODY 행이 있다 (#1274 — 소비자 없는 행)`,
-    );
-  }
-  return NO_ICE_GIANT_ALBEDO;
-}
-
 /** 비-밴드 타입이 바인딩하는 값 — 밴드 uniform 을 읽는 GLSL 이 밴드 분기뿐이라 픽셀 영향이 없다 (§A12.4 계약 5). */
 const NO_BAND_PARAMS: SurfaceBandParams = Object.freeze({ amplitude: 0, count: 0, turbulence: 0 });
 
@@ -390,7 +358,8 @@ export function resolveSurfaceBandParams(
 //   keys(SURFACE_CRATER_PARAMS_BY_BODY) == { id | SURFACE_TYPE_BY_BODY[id] == Cratered }
 //   keys(SURFACE_PATTERN_PARAMS_BY_BODY) == { id | SURFACE_TYPE_BY_BODY[id] ∈ PATTERN_SURFACE_TYPES }
 // 수치는 ADR §5-A 동결값이다 (사용자 육안 결정 2026-10-30 — 안 1). 이 파일에서 튜닝하지 않는다 — 바꾸려면
-// ADR 에 dated 부기를 먼저 단다 (§5-A).
+// ADR 에 dated 부기를 먼저 단다 (§5-A). body 별 `albedo` 배율은 #1445 가 지웠다 — 태양광 `2.5` 를 상쇄하던
+// 값이라 광원이 `1.0` 이 되면서 근거가 없어졌다 (ADR `20261223-1445` §4 결정 7).
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** 크레이터 분기 (3) 파라미터 — GLSL uniform 과 1:1. */
@@ -408,8 +377,6 @@ export interface SurfaceCraterParams {
   readonly regionAmp: number;
   /** 2톤 지역 주파수 → `craterRegionFreq`. */
   readonly regionFreq: number;
-  /** 렌더 albedo 배율 → `surfaceAlbedo` (물리 알베도 아님 — ADR §2 ⚠️). */
-  readonly albedo: number;
 }
 
 /** `depth` 허용 범위 (§5-3) — 하한 포함 · 상한 미포함. 단위 테스트가 테이블 전 행에 단언한다. */
@@ -419,7 +386,7 @@ export const CRATER_DEPTH_MAX_EXCLUSIVE = 1;
 /**
  * 달 행 = 기존 상수 참조 (값 사본 금지 — volt #69). 비-Cratered 타입도 이 값을 바인딩한다 (§5-3 중립값 —
  * #1419 이전 바인딩과 같은 값이라 비-Cratered draw 의 크레이터 uniform 이 바뀌지 않는다).
- * `regionAmp 0` 이라 지역 항이 `0` 이고 `albedo 1` 이라 달 픽셀이 불변이다 (ADR §3 M1).
+ * `regionAmp 0` 이라 지역 항이 `0` 이다 (ADR §3 M1).
  * `regionFreq` 는 M1 실측 구성 값이다 (`regionAmp 0` 이라 픽셀에 기여하지 않는다).
  */
 export const MOON_CRATER_PARAMS: SurfaceCraterParams = Object.freeze({
@@ -428,7 +395,6 @@ export const MOON_CRATER_PARAMS: SurfaceCraterParams = Object.freeze({
   terrainAmp: CRATER_TERRAIN_AMP,
   regionAmp: 0,
   regionFreq: 2.0,
-  albedo: 1,
 });
 
 /** body id → 크레이터 파라미터 (`Cratered` body 만). ADR §5-A 동결값. */
@@ -442,7 +408,6 @@ export const SURFACE_CRATER_PARAMS_BY_BODY: Readonly<Record<string, SurfaceCrate
     terrainAmp: 0.15,
     regionAmp: 0.12,
     regionFreq: 2.0,
-    albedo: 0.68,
   },
   // 음수 depth = 「어두운 표면 위 밝은 흉터」 (ADR §2). 밝은 크레이터 중심의 1채널 clip 은 허용 (§5-3 R1).
   callisto: {
@@ -451,7 +416,6 @@ export const SURFACE_CRATER_PARAMS_BY_BODY: Readonly<Record<string, SurfaceCrate
     terrainAmp: 0.12,
     regionAmp: 0,
     regionFreq: 2.0,
-    albedo: 0.69,
   },
   ganymede: {
     density: 12,
@@ -459,7 +423,6 @@ export const SURFACE_CRATER_PARAMS_BY_BODY: Readonly<Record<string, SurfaceCrate
     terrainAmp: 0.12,
     regionAmp: 0.3,
     regionFreq: 2.0,
-    albedo: 0.61,
   },
 };
 
@@ -518,8 +481,6 @@ export interface VolcanicPatternParams {
   readonly calderaAmp: number;
   readonly accentA: SurfaceAccentRgb;
   readonly accentB: SurfaceAccentRgb;
-  /** 렌더 albedo 배율 → `surfaceAlbedo`. */
-  readonly albedo: number;
 }
 
 /** Icy 분기 (6) 파라미터. `.x/.y/.z/.w` 는 `packPatternParams` 가 정한다 (§5-3 표). */
@@ -535,8 +496,6 @@ export interface IcyPatternParams {
   readonly lineCount: number;
   readonly accentA: SurfaceAccentRgb;
   readonly accentB: SurfaceAccentRgb;
-  /** 렌더 albedo 배율 → `surfaceAlbedo`. */
-  readonly albedo: number;
 }
 
 export type SurfacePatternParams = VolcanicPatternParams | IcyPatternParams;
@@ -557,7 +516,6 @@ export const SURFACE_PATTERN_PARAMS_BY_BODY: Readonly<Record<string, SurfacePatt
     calderaAmp: 0.9,
     accentA: { r: 0.85, g: 0.45, b: 0.15 },
     accentB: { r: 0.12, g: 0.08, b: 0.05 },
-    albedo: 0.4,
   },
   europa: {
     type: SurfaceType.Icy,
@@ -567,7 +525,6 @@ export const SURFACE_PATTERN_PARAMS_BY_BODY: Readonly<Record<string, SurfacePatt
     lineCount: 10,
     accentA: { r: 0.62, g: 0.42, b: 0.3 },
     accentB: { r: 0.55, g: 0.32, b: 0.22 },
-    albedo: 0.45,
   },
 };
 
@@ -636,6 +593,7 @@ const NO_ACCENT_RGB: SurfaceAccentRgb = Object.freeze({ r: 0, g: 0, b: 0 });
 
 /**
  * soft terminator 폭 (낮/밤 경계 부드러움) — `smoothstep(0.0, W, dot(N, sunDir))` (ADR §A1.3 이견 수용 1).
+ * #1445 부터 태양 항의 65% 가 이 전이를 쓰고 35% 는 `max(ndl, 0)` 이다 (`body-tone.ts` `bodySunFactor`).
  *
  * 단색 행성의 `max(dot(N,L), 0)` 를 soft 근사 — ndl ≤ 0 (밤면/terminator) 은 0 (밤면 어두움 유지),
  * 0 ~ W 구간만 부드럽게 전이. segments 12 (mid) / 32 (high) 의 곡면 법선 변화가 조밀하지 못해
@@ -847,8 +805,11 @@ export const RIM_COLOR_RGB = { r: 0.35, g: 0.55, b: 1.0 } as const;
  * ⚠️ **반직관 — 올릴수록 D1 마진이 나빠진다** (§A8.6). 낮면 기여는 표면색의 휘도 헤드룸에서
  * 멈추지만 (land 온대는 `r = 0.5` 에서 이미 천장) 밤면 기여는 계속 자란다. "안 보이니 세게" 가
  * 정확히 게이트를 깨는 방향이다. 값 변경 시 `verify:1202-atmosphere-rim` 재측정 의무.
+ *
+ * #1445 — `0.5 → 0.35`. 림은 태양광과 무관하게 더해지므로 광원을 낮추면 상대적으로 강해져 극관 가장자리가
+ * 푸르게 보인다. 낮아진 노출에 맞춘 값이다 (ADR `20261223-1445` §4 결정 5).
  */
-export const RIM_STRENGTH = 0.5;
+export const RIM_STRENGTH = 0.35;
 
 /**
  * #1202 — rim 반경 프로파일 지수 (`pow(rimGeom, RIM_FALLOFF)`).
@@ -1196,16 +1157,12 @@ uniform float desertRustTint;
 uniform float gasBandAmplitude;
 uniform float gasBandCount;
 uniform float gasTurbulence;
-// #1274 U1 (b) — ice-giant (4) 전용 albedo 배율. 분기 4 밖에서 읽지 않는다 (비-IceGiant 는 1 바인딩).
-uniform float iceGiantAlbedo;
 uniform float craterDepth;
 uniform float craterDensity;
 // #1419 — cratered (3) 의 body 별 결 · 2톤 지역 (달은 결 0.15 · 지역 0 — 픽셀 불변).
 uniform float craterTerrainAmp;
 uniform float craterRegionAmp;
 uniform float craterRegionFreq;
-// #1419 — cratered (3) · volcanic (5) · icy (6) 의 렌더 albedo 배율 (비소비 타입 1).
-uniform float surfaceAlbedo;
 // #1419 — volcanic (5) · icy (6) 전용 보조색 2 + 패턴 vec4 (매핑 = packPatternParams). 비소비 타입 0.
 uniform vec3 patternAccentA;
 uniform vec3 patternAccentB;
@@ -1215,7 +1172,7 @@ uniform float logDepthConstant;
 // Amendment 1 (#773) — 광원 모델 uniform (HemisphericLight + PointLight 재현, scene SSoT 주입).
 //   uSunDirection: 실제 태양 방향 (normalize(sunPos − meshPos), world) — onBind 에서 매 draw 갱신.
 //                  Amendment 2 옵션 e: vNormal 도 world normal 이라 동일 좌표계 dot 정합 (자전 무관).
-//   sunIntensity / sunDiffuse: PointLight (intensity 2.5 / diffuse (1,0.95,0.8)) 재현.
+//   sunIntensity / sunDiffuse: PointLight (intensity · diffuse) 재현 — 값은 scene 의 SUN_* 상수.
 //   ambientIntensity / ambientGround / ambientSky / ambientUp: HemisphericLight 재현
 //                  (mix(ground, sky, dot(N,up)*0.5+0.5) — terminator/극 그라데이션 일치).
 //   softTerminatorWidth: 낮/밤 경계 smoothstep 폭 (각짐 완화, cross-validate 이견 1).
@@ -1305,6 +1262,7 @@ uniform float nightLightClusterMix;
 uniform float nightLightClusterLo;
 uniform float nightLightClusterHi;
 ${ECLIPSE_SHADOW_GLSL}
+${BODY_TONE_GLSL}
 // equirectangular UV 역수 상수 (매직 넘버 분리 — 1/(2π), 1/π).
 const float INV_TWO_PI = 0.1591549430918953;
 const float INV_PI = 0.3183098861837907;
@@ -1352,16 +1310,16 @@ void main(void) {
   //    분리 — 표면 패턴은 mesh 와 함께 회전, 명암은 태양 고정. onBind dev 어서션이 world 배선 감지.
   vec3 N = normalize(vNormal);
 
-  // Amendment 1 (#773) — 실제 태양 방향 기반 명암 (단색 행성 StandardMaterial 과 시각 일치).
+  // Amendment 1 (#773) — 실제 태양 방향 기반 명암.
   //   Amendment 2 옵션 e: vNormal = world normal 이라 sunDirection(world) 과 동일 좌표계 dot 정합.
   // ① HemisphericLight 재현 — mix(ground, sky, dot(N,up)*0.5+0.5). 밤면 floor + 극 그라데이션.
   float hemiFactor = dot(N, ambientUp) * 0.5 + 0.5;
   vec3 ambientShade = ambientIntensity * mix(ambientGround, ambientSky, hemiFactor);
-  // ② PointLight diffuse 재현 — sunIntensity * sunDiffuse * smoothstep(0, W, dot(N, sunDir)).
-  //    단색 행성의 max(dot,0) 를 soft 근사 — ndl ≤ 0 (밤면/terminator) 은 0 (밤면 어두움 유지),
-  //    0 ~ W 구간만 부드럽게 전이해 segments 12/32 의 경계 톱니(aliasing) 완화 (cross-validate 이견 1).
+  // ② PointLight diffuse — sunIntensity * sunDiffuse * bodySunFactor (body-tone.ts, #1445).
+  //    smoothstep(0, W, ndl) 65% + max(ndl, 0) 35%. ndl ≤ 0 (밤면/terminator) 은 0 (밤면 어두움 유지),
+  //    0 ~ W 구간의 부드러운 전이가 segments 12/32 의 경계 톱니(aliasing) 를 완화한다 (cross-validate 이견 1).
   float ndl = dot(N, uSunDirection);
-  float sunFactor = smoothstep(0.0, softTerminatorWidth, ndl);
+  float sunFactor = bodySunFactor(ndl, softTerminatorWidth);
   vec3 sunShade = sunIntensity * sunDiffuse * sunFactor;
   // 합성 명암 (StandardMaterial PointLight+HemisphericLight diffuse 항 재현 — diffuseColor 곱 전).
   vec3 shade = ambientShade + sunShade;
@@ -1505,8 +1463,7 @@ void main(void) {
     float turb = (fbm(p * 4.0) - 0.5) * 2.0 * gasTurbulence;
     float bands = sin((latitude + turb) * gasBandCount * 3.14159265);
     float mod_ = bands * gasBandAmplitude;
-    // #1274 U1 (b) — albedo 배율 (낮면 휘도 포화 완화, §A12.12). 광원식은 건드리지 않는다.
-    col = baseColor * iceGiantAlbedo * (1.0 + mod_);
+    col = baseColor * (1.0 + mod_);
   } else if (uSurfaceType == 3) {
     // ── cratered (달) — 크레이터 점 분포 (cell noise) + 명암 ───────────────
     vec3 scaled = p * craterDensity;
@@ -1523,7 +1480,7 @@ void main(void) {
     // 음수 craterDepth 는 크레이터를 밝힌다 (칼리스토 · 가니메데 — ADR 20261030-1419 §5-3).
     float terrain = (fbm(p * 5.0) - 0.5) * 2.0 * craterTerrainAmp;
     float region = (valueNoise(p * craterRegionFreq) - 0.5) * 2.0 * craterRegionAmp;
-    col = baseColor * surfaceAlbedo * (1.0 + terrain + region) * (1.0 - crater * craterDepth);
+    col = baseColor * (1.0 + terrain + region) * (1.0 - crater * craterDepth);
   } else if (uSurfaceType == 5) {
     // ── volcanic (이오) — 황 패치 + 칼데라 점 · 후광 (#1419 §5-4) ─────────────
     // 반사율 (col) 만 정한다 — 밤면 자체 발광 없음 (아래 col *= shade 가 밤면을 어둡게 한다).
@@ -1537,7 +1494,7 @@ void main(void) {
     float halo = (1.0 - smoothstep(0.0, 0.30 + vrnd.y * 0.14, vdist)) * step(0.55, vrnd.x) - spot;
     vc = mix(vc, patternAccentA, clamp(halo, 0.0, 1.0) * 0.6 * patternParams.w);
     vc = mix(vc, patternAccentB, spot * patternParams.w);
-    col = vc * surfaceAlbedo;
+    col = vc;
   } else if (uSurfaceType == 6) {
     // ── icy (유로파) — 얼룩 + 대원 계열 lineae (#1419 §5-4) ──────────────────
     // ⚠️ 루프 상한은 **상수** (ICY_MAX_LINE_COUNT). uniform (patternParams.w = lineCount) 은 break 조건에만
@@ -1555,25 +1512,24 @@ void main(void) {
       lineae = max(lineae, 1.0 - smoothstep(0.0, patternParams.z, ldist));
     }
     ic = mix(ic, patternAccentB, lineae * 0.85);
-    col = ic * surfaceAlbedo;
+    col = ic;
   }
-  // 미등록 타입 (테이블 미적용) 은 여기 도달하지 않음 (호출부에서 셰이더 자체 미생성).
+  // plain (7) 은 분기가 없다 — col = baseColor 가 그대로 남는다 (#1445 결정 6).
 
   // Amendment 1 (#773) §결정 3 — 합성 순서 유지: 절차 변조(대륙/밴드/크레이터) 위에 광원 명암 곱.
   //   밤면에서도 절차 디테일(대륙/밴드 패턴)은 존재하되 어둡다 (#756 고주파 엔트로피는 낮면 기준 유지).
   col *= shade;
   // Amendment 8 (#1202) §A8.5 — 대기 산란 rim 합성. 산란광이므로 **가산**이고, 명암 곱 뒤 ·
-  // 기존 clamp 앞이다. 비-rocky 는 rim = 0 이라 정확한 no-op (분기 없이 3 FMA).
+  // 아래 곡선 앞이다. 비-rocky 는 rim = 0 이라 정확한 no-op (분기 없이 3 FMA).
   // ⚠️ mix 로 바꾸지 말 것 — 낮면 P1 의 부호가 5개 표면색 중 3개에서 뒤집혀 D1 이 구조적으로
   // FAIL 한다 (§A8.11 재검토 조건 5 에 대기 중인 안이며, 채택 시 판정량도 함께 바뀐다).
   col += rimColor * rim;
+  // #1445 결정 4 — 밝은 끝 곡선 (body-tone.ts). 명암 · 식 그림자 · 대기 림을 모두 합친 뒤에 건다. 최대 채널만
+  // 눌러 채널 비율을 지키므로 낮면이 흰색으로 잘리지 않고 색조도 변하지 않는다. 무릎 이하 (밤면) 는 항등이다.
   // Amendment 11 (#1226) §A11.3 — 야간 도시 불빛 합성. 발광이라 **가산**이고 밤면 명암에 곱해지지 않는다
-  // (col *= shade 뒤). rim 옆 · clamp 앞. 비-rocky 와 OFF (nightLightStrength 0) 는 lights = 0 이라 정확한 no-op.
-  col += nightLightColor * lights;
-  // 안전 clamp — 광원(낮면 휘도 > 1) + 절차 변조 후 색역 이탈 방지 (디자인 루브릭 — 보라/마젠타 등
-  // 기괴 색역 차단은 baseColor/landColor 가 실측 자연색이라 R/G/B 단조 합성으로 구조적 보장. clamp 는
-  // [0,1] 범위만 보정 — 낮면이 sunIntensity 2.5 로 1.0 초과해도 흰색으로 saturate, 단색 행성과 동일).
-  col = clamp(col, 0.0, 1.0);
+  // (col *= shade 뒤). 곡선 **뒤**에 더해 불빛이 눌리지 않게 한다 (#1445). 비-rocky 와 OFF
+  // (nightLightStrength 0) 는 lights = 0 이라 정확한 no-op. clamp 는 불빛 가산분의 색역 이탈만 막는다.
+  col = clamp(bodyTone(col) + nightLightColor * lights, 0.0, 1.0);
 
   gl_FragColor = vec4(col, 1.0);
 
@@ -1603,9 +1559,9 @@ function registerProceduralPlanetShader(): void {
  * (단방향 의존 — volt #69 마법 숫자 중복 금지). 모든 값은 rendering-only (데이터 SSoT 무관).
  */
 export interface PlanetLightingConstants {
-  /** PointLight intensity (= sunLight.intensity, 2.5). */
+  /** PointLight intensity (= sunLight.intensity = SUN_INTENSITY). */
   sunIntensity: number;
-  /** PointLight diffuse RGB (= sunLight.diffuse, (1, 0.95, 0.8)). */
+  /** PointLight diffuse RGB (= sunLight.diffuse = SUN_DIFFUSE_RGB). */
   sunDiffuse: readonly [number, number, number];
   /** HemisphericLight intensity (= AMBIENT_INTENSITY, 0.3). */
   ambientIntensity: number;
@@ -1668,8 +1624,8 @@ export interface CreateProceduralPlanetMaterialOptions {
 
 /** Amendment 1 — lighting 미전달 시 기본값 (단색 행성 PointLight/HemisphericLight 값과 동일 — 일관). */
 const DEFAULT_PLANET_LIGHTING: PlanetLightingConstants = {
-  sunIntensity: 2.5,
-  sunDiffuse: [1, 0.95, 0.8],
+  sunIntensity: 1.0,
+  sunDiffuse: [1, 1, 1],
   ambientIntensity: 0.3,
   ambientGround: [0.15, 0.15, 0.18],
   ambientSky: [1, 1, 1],
@@ -1774,8 +1730,8 @@ export function projectedDiskRadiusPx(scene: Scene, mesh: Mesh): number {
 /**
  * #756 — body 의 절차적 표면 ShaderMaterial 생성 (high/mid 공유).
  *
- * `SURFACE_TYPE_BY_BODY` 테이블에 등록된 body 만 셰이더 머티리얼을 반환한다. 미등록 body 는
- * `null` 반환 → 호출부가 기존 StandardMaterial 경로 유지 (단색, 무회귀).
+ * `SURFACE_TYPE_BY_BODY` 테이블 미등록 body 는 `Plain` (무늬 없음) 으로 그린다 (#1445). 항성만 `null` 이다
+ * (호출부가 sun 셰이더로 먼저 분기한다).
  *
  * base color 는 `body.colorHint.hex` (실측 색) 를 read-only 로 uniform 전달 (데이터 SSoT 불변,
  * §결정 5). 절차 변조는 그 위에 합성된다.
@@ -1784,7 +1740,7 @@ export function projectedDiskRadiusPx(scene: Scene, mesh: Mesh): number {
  * @param body 대상 body (colorHint.hex 사용)
  * @param name 머티리얼 이름 (high/mid 구분용)
  * @param options detailLevel 예약 (1차 미사용)
- * @returns ShaderMaterial 또는 null (테이블 미등록 body)
+ * @returns ShaderMaterial 또는 null (항성)
  */
 export function createProceduralPlanetMaterial(
   scene: Scene,
@@ -1792,8 +1748,8 @@ export function createProceduralPlanetMaterial(
   name: string,
   options: CreateProceduralPlanetMaterialOptions = {},
 ): ShaderMaterial | null {
-  const surfaceType = SURFACE_TYPE_BY_BODY[body.id];
-  if (surfaceType === undefined) return null;
+  const surfaceType = resolveSurfaceType(body);
+  if (surfaceType === null) return null;
 
   registerProceduralPlanetShader();
 
@@ -1815,15 +1771,12 @@ export function createProceduralPlanetMaterial(
         'gasBandAmplitude',
         'gasBandCount',
         'gasTurbulence',
-        // #1274 U1 (b) — IceGiant 전용 albedo 배율 (+1).
-        'iceGiantAlbedo',
         'craterDepth',
         'craterDensity',
-        // #1419 — 크레이터 결 · 지역 3 + 표면 albedo 1 + 패턴 보조색 2 + 패턴 vec4 1 (+7).
+        // #1419 — 크레이터 결 · 지역 3 + 패턴 보조색 2 + 패턴 vec4 1 (+6).
         'craterTerrainAmp',
         'craterRegionAmp',
         'craterRegionFreq',
-        'surfaceAlbedo',
         'patternAccentA',
         'patternAccentB',
         'patternParams',
@@ -1904,9 +1857,6 @@ export function createProceduralPlanetMaterial(
   material.setFloat('gasBandAmplitude', bandParams.amplitude);
   material.setFloat('gasBandCount', bandParams.count);
   material.setFloat('gasTurbulence', bandParams.turbulence);
-  // #1274 U1 (b) — IceGiant 전용 albedo 배율. 비-IceGiant 는 1 (분기 4 밖에서 읽지 않아 픽셀 영향 없음 —
-  // 바인딩을 0.5 로 바꾼 변이에서도 verify:1274-invariance 4 body diff 0, PR #1278 코멘트).
-  material.setFloat('iceGiantAlbedo', resolveIceGiantAlbedo(body.id, surfaceType));
   // #1419 §5-3 — 크레이터 · 패턴 파라미터는 body 별 테이블에서 해석한다 (누락 · 초과 시 throw).
   // 비-Cratered 는 달 값 (#1419 이전 바인딩과 같은 값) · 비-패턴 타입은 0 을 받는다 — 이 uniform 을 읽는
   // GLSL 이 해당 분기뿐이라 픽셀 영향이 없어야 하고, 그 명제를 `verify:1274-invariance` 가 잰다.
@@ -1918,9 +1868,6 @@ export function createProceduralPlanetMaterial(
   material.setFloat('craterTerrainAmp', crater.terrainAmp);
   material.setFloat('craterRegionAmp', crater.regionAmp);
   material.setFloat('craterRegionFreq', crater.regionFreq);
-  // 패턴 타입은 패턴 행의 albedo, 그 밖은 크레이터 행 (비-Cratered 는 달 값 `1`). 토성 (IceGiant) 의
-  // albedo 는 `iceGiantAlbedo` 축이다 — 이 uniform 은 분기 3 · 5 · 6 만 읽는다.
-  material.setFloat('surfaceAlbedo', pattern?.albedo ?? crater.albedo);
   const accentA = pattern?.accentA ?? NO_ACCENT_RGB;
   const accentB = pattern?.accentB ?? NO_ACCENT_RGB;
   material.setColor3('patternAccentA', new Color3(accentA.r, accentA.g, accentA.b));
@@ -2011,7 +1958,7 @@ export function createProceduralPlanetMaterial(
   material.setFloat('nightLightClusterHi', NIGHT_LIGHT_CLUSTER_HI);
 
   // #1360 PR2 결정 R2 — 식 그림자 기본값 = 그림자 없음 (`uEclMode 0`). 수신 천체 (달 · 지구) 만 장면이 프레임마다 값을 바꾸고,
-  // 그 밖의 절차 머티리얼 (화성 · 목성 · 천왕성 · 해왕성) 은 이 값에 고정된다.
+  // 그 밖의 절차 머티리얼 (단색 천체 포함) 은 이 값에 고정된다.
   initEclipseShadowUniforms(material);
 
   // Amendment 1 (#773) §A1.3 결정 1 — 태양 방향 uniform.
@@ -2207,16 +2154,6 @@ export function oceanDepthMirror(
   return depth * (1 - landMask);
 }
 
-/** #1274 U1 (b) — 미러의 IceGiant 분기는 albedo 를 인자로만 받는다 (미전달 시 throw — fallback 없음). */
-function requireMirrorIceGiantAlbedo(albedo: number | undefined): number {
-  if (albedo === undefined) {
-    throw new Error(
-      '[surfaceColorMirror] IceGiant 에 iceGiantAlbedo 인자가 없다 — resolveIceGiantAlbedo 결과를 넘겨라 (#1274)',
-    );
-  }
-  return albedo;
-}
-
 /** #1274 §A12.4 계약 6 — 미러의 밴드 분기는 파라미터를 인자로만 받는다 (미전달 시 throw — 상수 fallback 없음). */
 function requireMirrorBandParams(
   surfaceType: SurfaceType,
@@ -2248,7 +2185,8 @@ function requireMirrorBandParams(
  * @param bands Amendment 12 (#1274) 밴드 파라미터 — 밴드 타입 (`BAND_SURFACE_TYPES`) 에서 **필수**
  *   (미전달 시 throw — 기본값 fallback 없음). 비-밴드 타입은 읽지 않는다. 런타임 바인딩과 같은 값을
  *   쓰려면 `resolveSurfaceBandParams(bodyId, surfaceType)` 결과를 넘긴다.
- * @param iceGiantAlbedo #1274 U1 (b) — `IceGiant` 에서 **필수** (미전달 시 throw). 다른 타입은 읽지 않는다.
+ * @param crater 크레이터 파라미터 — `Cratered` 만 읽는다. 미전달이면 **달 행**이다 (수성 · 칼리스토 · 가니메데는
+ *   `resolveSurfaceCraterParams(bodyId, surfaceType)` 결과를 넘겨야 GLSL 과 같은 식이 된다).
  * @returns 변조 후 RGB ∈ [0,1]³ (clamp 적용)
  */
 export function surfaceColorMirror(
@@ -2257,7 +2195,7 @@ export function surfaceColorMirror(
   p: readonly [number, number, number],
   mask?: SurfaceMaskMirrorInput,
   bands?: SurfaceBandParams,
-  iceGiantAlbedo?: number,
+  crater: SurfaceCraterParams = MOON_CRATER_PARAMS,
 ): readonly [number, number, number] {
   const [bx, by, bz] = baseColor;
   let r = bx,
@@ -2314,30 +2252,23 @@ export function surfaceColorMirror(
     r = Math.min(Math.max(r + DESERT_RUST_TINT, 0), 1);
     b = Math.min(Math.max(b - DESERT_RUST_TINT * 0.5, 0), 1);
   } else if (surfaceType === SurfaceType.GasBands || surfaceType === SurfaceType.IceGiant) {
-    // GLSL 은 분기 2 · 4 가 별도 블록이다. 밴드 식은 같고 (분기 4 = 분기 2 의 사본, §A12.5) 분기 4 만
-    // albedo 배율을 곱한다 (#1274 U1 (b)).
+    // GLSL 은 분기 2 · 4 가 별도 블록이지만 밴드 식은 같다 (분기 4 = 분기 2 의 사본, §A12.5).
     const band = requireMirrorBandParams(surfaceType, bands);
-    const albedo =
-      surfaceType === SurfaceType.IceGiant ? requireMirrorIceGiantAlbedo(iceGiantAlbedo) : 1;
     const latitude = py;
     const turb = (fbmMirror(px * 4, py * 4, pz * 4) - 0.5) * 2 * band.turbulence;
     const wave = Math.sin((latitude + turb) * band.count * Math.PI);
     const mod = wave * band.amplitude;
-    r = bx * albedo * (1 + mod);
-    g = by * albedo * (1 + mod);
-    b = bz * albedo * (1 + mod);
+    r = bx * (1 + mod);
+    g = by * (1 + mod);
+    b = bz * (1 + mod);
   } else if (surfaceType === SurfaceType.Cratered) {
-    // #1419 — 이 미러는 **달 행** (`MOON_CRATER_PARAMS` — regionAmp 0 · albedo 1) 의 식이다. 그 행에서
-    // GLSL 의 지역 항은 `0`, albedo 곱은 `1` 이라 아래 식과 같다. 미러는 bodyId 를 받지 않으므로
-    // 수성 · 칼리스토 · 가니메데 색으로 불러도 throw 하지 않고 **달 식**을 돌려준다 — 그 body 들의 GLSL
-    // 출력과는 다르다. throw 는 패턴 타입 (volcanic 5 · icy 6) 에서만 난다 (아래 분기).
     const fract = (n: number): number => n - Math.floor(n);
-    const cellX = Math.floor(px * CRATER_DENSITY),
-      cellY = Math.floor(py * CRATER_DENSITY),
-      cellZ = Math.floor(pz * CRATER_DENSITY);
-    const fracX = fract(px * CRATER_DENSITY),
-      fracY = fract(py * CRATER_DENSITY),
-      fracZ = fract(pz * CRATER_DENSITY);
+    const cellX = Math.floor(px * crater.density),
+      cellY = Math.floor(py * crater.density),
+      cellZ = Math.floor(pz * crater.density);
+    const fracX = fract(px * crater.density),
+      fracY = fract(py * crater.density),
+      fracZ = fract(pz * crater.density);
     const rnd = hash33Mirror(cellX, cellY, cellZ);
     const dist = Math.hypot(fracX - rnd[0], fracY - rnd[1], fracZ - rnd[2]);
     const craterSize = 0.18 + rnd[0] * 0.22;
@@ -2345,11 +2276,14 @@ export function surfaceColorMirror(
       const t = Math.min(Math.max((x - e0) / Math.max(e1 - e0, 1e-6), 0), 1);
       return t * t * (3 - 2 * t);
     };
-    const crater = (1 - sm(0, craterSize, dist)) * (rnd[0] >= 0.35 ? 1 : 0);
-    const terrain = (fbmMirror(px * 5, py * 5, pz * 5) - 0.5) * 2 * CRATER_TERRAIN_AMP;
-    r = bx * (1 + terrain) * (1 - crater * CRATER_DEPTH);
-    g = by * (1 + terrain) * (1 - crater * CRATER_DEPTH);
-    b = bz * (1 + terrain) * (1 - crater * CRATER_DEPTH);
+    const craterMask = (1 - sm(0, craterSize, dist)) * (rnd[0] >= 0.35 ? 1 : 0);
+    const terrain = (fbmMirror(px * 5, py * 5, pz * 5) - 0.5) * 2 * crater.terrainAmp;
+    const f = crater.regionFreq;
+    const region = (valueNoiseMirror(px * f, py * f, pz * f) - 0.5) * 2 * crater.regionAmp;
+    const scale = (1 + terrain + region) * (1 - craterMask * crater.depth);
+    r = bx * scale;
+    g = by * scale;
+    b = bz * scale;
   } else if (PATTERN_SURFACE_TYPES.has(surfaceType)) {
     // 조용히 baseColor 를 돌려주면 「미러 = GLSL」 로 오독된다 — 범위 밖임을 명시한다.
     throw new Error(
@@ -2365,7 +2299,7 @@ export function surfaceColorMirror(
  * Amendment 1 (#773) — FRAGMENT_SHADER 광원식 (`shade`) 의 순수 JS 미러 (단조성/일관성 검증용).
  *
  * `shade = ambientIntensity * mix(ground, sky, dot(N,up)*0.5+0.5) + sunIntensity * sunDiffuse *
- *  smoothstep(0.0, W, dot(N, sunDir))`. GLSL main() 의 광원 합성과 동일 식 — 밤면 < 낮면 단조,
+ *  bodySunFactor(dot(N, sunDir), W)`. GLSL main() 의 광원 합성과 동일 식 — 밤면 < 낮면 단조,
  * terminator soft 전이, hemispheric 극 그라데이션을 결정적으로 검증한다 (단색 행성 일관성 SSoT).
  *
  * ⚠️ FRAGMENT_SHADER 의 GLSL 광원 합성과 동일 식이어야 한다 (한쪽 수정 시 양쪽 동기화).
@@ -2386,10 +2320,6 @@ export function lightingShadeMirror(
     a: readonly [number, number, number],
     b: readonly [number, number, number],
   ): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  const smoothstep = (e0: number, e1: number, x: number): number => {
-    const t = Math.min(Math.max((x - e0) / Math.max(e1 - e0, 1e-6), 0), 1);
-    return t * t * (3 - 2 * t);
-  };
   // ① HemisphericLight — mix(ground, sky, dot(N,up)*0.5+0.5).
   const hemiFactor = dot(N, lighting.ambientUp) * 0.5 + 0.5;
   const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
@@ -2398,8 +2328,8 @@ export function lightingShadeMirror(
     lighting.ambientIntensity * mix(lighting.ambientGround[1], lighting.ambientSky[1], hemiFactor),
     lighting.ambientIntensity * mix(lighting.ambientGround[2], lighting.ambientSky[2], hemiFactor),
   ];
-  // ② PointLight diffuse — sunIntensity * sunDiffuse * smoothstep(0, W, dot(N, sunDir)).
-  const sunFactor = smoothstep(0, SOFT_TERMINATOR_WIDTH, dot(N, sunDir));
+  // ② PointLight diffuse — sunIntensity * sunDiffuse * bodySunFactor (body-tone.ts, #1445).
+  const sunFactor = bodySunFactor(dot(N, sunDir), SOFT_TERMINATOR_WIDTH);
   return [
     ambient[0] + lighting.sunIntensity * lighting.sunDiffuse[0] * sunFactor,
     ambient[1] + lighting.sunIntensity * lighting.sunDiffuse[1] * sunFactor,

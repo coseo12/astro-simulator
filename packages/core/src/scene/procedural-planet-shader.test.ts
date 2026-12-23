@@ -14,6 +14,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { getSolarSystem } from '../ephemeris/solar-system-loader.js';
+import { BODY_TONE_GLSL } from './body-tone.js';
 import {
   BAND_SURFACE_TYPES,
   PATTERN_SURFACE_TYPES,
@@ -21,7 +22,7 @@ import {
   SURFACE_TYPE_BY_BODY,
   SURFACE_BAND_PARAMS_BY_BODY,
   resolveSurfaceBandParams,
-  resolveIceGiantAlbedo,
+  resolveSurfaceType,
   ROCKY_CONTRAST,
   DESERT_DETAIL,
   DESERT_RUST_TINT,
@@ -88,7 +89,7 @@ describe('#756 procedural-planet — surfaceType enum ↔ uniform int 매핑 SSo
   // #719 교훈 + cross-validate 이견 수용 2 — JS enum 정수가 곧 GLSL `uniform int surfaceType` 값.
   // drift 시 셰이더 분기가 엉뚱한 표면을 그린다 (조용한 회귀). enum 값 고정 + GLSL 분기 정수 정합.
 
-  it('enum 정수 값 고정 (rocky=0 / desert=1 / gas-bands=2 / cratered=3 / ice-giant=4 / volcanic=5 / icy=6)', () => {
+  it('enum 정수 값 고정 (rocky=0 / desert=1 / gas-bands=2 / cratered=3 / ice-giant=4 / volcanic=5 / icy=6 / plain=7)', () => {
     expect(SurfaceType.Rocky).toBe(0);
     expect(SurfaceType.Desert).toBe(1);
     expect(SurfaceType.GasBands).toBe(2);
@@ -98,6 +99,8 @@ describe('#756 procedural-planet — surfaceType enum ↔ uniform int 매핑 SSo
     // #1419 §5-2 — 신규 2 타입 (타입 수 7).
     expect(SurfaceType.Volcanic).toBe(5);
     expect(SurfaceType.Icy).toBe(6);
+    // #1445 결정 6 — 단색형 (GLSL 분기 없음).
+    expect(SurfaceType.Plain).toBe(7);
   });
 
   it('GLSL fragment 분기 정수가 enum 값과 정합 (uSurfaceType == 0~6 모두 존재)', () => {
@@ -111,9 +114,12 @@ describe('#756 procedural-planet — surfaceType enum ↔ uniform int 매핑 SSo
     expect(PLANET_FRAGMENT_SHADER).toMatch(/uSurfaceType\s*==\s*6/);
   });
 
-  it('enum 멤버 집합 = GLSL 분기 정수 집합 (추가 시 양쪽 동기화 강제)', () => {
-    // enum 멤버 (숫자 키만).
-    const enumValues = Object.values(SurfaceType).filter((v): v is number => typeof v === 'number');
+  it('Plain 을 뺀 enum 멤버 집합 = GLSL 분기 정수 집합 (추가 시 양쪽 동기화 강제)', () => {
+    // enum 멤버 (숫자 키만). Plain (#1445) 은 분기 없이 `col = baseColor` 를 그대로 쓰므로 뺀다 — GLSL 에
+    // `uSurfaceType == 7` 이 생기면 아래 집합 비교가 FAIL 한다.
+    const enumValues = Object.values(SurfaceType).filter(
+      (v): v is number => typeof v === 'number' && v !== SurfaceType.Plain,
+    );
     // GLSL `uSurfaceType ==` 분기가 참조하는 **정수 집합**.
     //
     // ⚠️ #1119 이전에는 등장 **횟수**를 셌으나, Amendment 4 가 rocky 전용 fbm 을 마스크 샘플
@@ -161,14 +167,25 @@ describe('#756 procedural-planet — SURFACE_TYPE_BY_BODY 테이블 (ADR §결�
     expect(unknown).toEqual([]);
   });
 
-  it('비-범위 body 는 미등록 → undefined (자동 단색 무회귀)', () => {
-    // 비-범위 body 는 테이블 부재로 자동 단색 (명시적 opt-in). #1419 이후 saturn · io 는 등록됐다 —
+  it('비-범위 body 는 미등록 → undefined (무늬 없는 단색)', () => {
+    // 비-범위 body 는 테이블 부재로 자동 단색 (명시적 opt-in — #1445 이후 `Plain` 타입). #1419 이후 saturn · io 는 등록됐다 —
     // venus · titan (가시광 무늬 없음) · pluto (고유 지형) · triton (단색 대조군) 은 제외 (ADR §4 Q1).
     expect(SURFACE_TYPE_BY_BODY.venus).toBeUndefined();
     expect(SURFACE_TYPE_BY_BODY.titan).toBeUndefined();
     expect(SURFACE_TYPE_BY_BODY.pluto).toBeUndefined();
     expect(SURFACE_TYPE_BY_BODY.triton).toBeUndefined();
     expect(SURFACE_TYPE_BY_BODY.sun).toBeUndefined();
+  });
+
+  it('resolveSurfaceType — 등록 body 는 테이블 값 · 미등록 body 는 Plain · 항성만 null (#1445 결정 6)', () => {
+    const { bodies } = getSolarSystem();
+    const plain = bodies.filter((b) => resolveSurfaceType(b) === SurfaceType.Plain);
+    expect(plain.length).toBeGreaterThan(0);
+    for (const b of bodies) {
+      const expected = b.kind === 'star' ? null : (SURFACE_TYPE_BY_BODY[b.id] ?? SurfaceType.Plain);
+      expect(resolveSurfaceType(b), b.id).toBe(expected);
+    }
+    expect(bodies.filter((b) => resolveSurfaceType(b) === null).map((b) => b.id)).toEqual(['sun']);
   });
 });
 
@@ -249,8 +266,6 @@ describe('#756 procedural-planet — 보라/마젠타 부재 (디자인 루브�
   for (const [label, type, base] of BASES) {
     // 수집 단계가 아니라 각 it 안에서 해석한다 — 테이블 결함이 파일 전체 수집 실패로 번지지 않게.
     const bandsFor = () => resolveSurfaceBandParams(label.slice(0, label.indexOf('/')), type);
-    // #1274 U1 (b) — IceGiant 는 albedo 도 필수 (비-IceGiant 는 1 이 나오고 미러가 읽지 않는다).
-    const albedoFor = () => resolveIceGiantAlbedo(label.slice(0, label.indexOf('/')), type);
     it(`${label}: 다수 표면점에서 보라/마젠타 부재 (G ≥ min(R,B) 위배 없음)`, () => {
       const bands = bandsFor();
       let violations = 0;
@@ -262,7 +277,7 @@ describe('#756 procedural-planet — 보라/마젠타 부재 (디자인 루브�
         const z = Math.sin(t * 0.5) * Math.sin(t);
         const len = Math.hypot(x, y, z) || 1;
         const p: [number, number, number] = [x / len, y / len, z / len];
-        const [r, g, b] = surfaceColorMirror(base, type, p, undefined, bands, albedoFor());
+        const [r, g, b] = surfaceColorMirror(base, type, p, undefined, bands);
         // 보라/마젠타 = R 과 B 가 동시에 우세하면서 G 가 결핍 (G < min(R,B)).
         if (g < Math.min(r, b) - 1e-6) violations++;
       }
@@ -276,7 +291,7 @@ describe('#756 procedural-planet — 보라/마젠타 부재 (디자인 루브�
         const p: [number, number, number] = [Math.sin(t), Math.cos(t * 1.3), Math.sin(t * 0.7)];
         const len = Math.hypot(...p) || 1;
         const np: [number, number, number] = [p[0] / len, p[1] / len, p[2] / len];
-        for (const c of surfaceColorMirror(base, type, np, undefined, bands, albedoFor())) {
+        for (const c of surfaceColorMirror(base, type, np, undefined, bands)) {
           expect(c).toBeGreaterThanOrEqual(0);
           expect(c).toBeLessThanOrEqual(1);
         }
@@ -388,14 +403,15 @@ describe('#773 광원식 미러 — 밤면 < 낮면 단조 + soft terminator (AD
     expect(first).toBeGreaterThan(last);
   });
 
-  it('forensic 측정 §A1.2 재현 — 낮면 ≈ 2.55 / terminator ≈ 0.17 / 밤면하단 ≈ 0.046 휘도', () => {
+  // #1445 — 낮면은 광원 `2.5 → 1.0` 으로 `2.55 → 1.17` 이 됐다. 나머지 셋은 환경광 단독이라 불변이다.
+  it('forensic 측정 §A1.2 재현 — 낮면 ≈ 1.17 (#1445) / terminator ≈ 0.17 / 밤면하단 ≈ 0.046 휘도', () => {
     // 단색 행성 라이팅 계수 (diffuseColor 곱 전) — ADR 측정값 (Rec.709 휘도) 와 정합.
     const dayCenter = luminance709(lightingShadeMirror([1, 0, 0], SUN_DIR)); // N=+X
     const terminator = luminance709(lightingShadeMirror([0, 0, 1], SUN_DIR)); // N=+Z
     const pole = luminance709(lightingShadeMirror([0, 1, 0], SUN_DIR)); // N=+Y (밤면 위쪽)
     const nightBottom = luminance709(lightingShadeMirror([0, -1, 0], SUN_DIR)); // N=−Y
-    expect(dayCenter).toBeGreaterThan(2.3); // 측정 2.547
-    expect(dayCenter).toBeLessThan(2.8);
+    expect(dayCenter).toBeCloseTo(1.0 + terminator, 10); // 태양광 1.0 (흰빛) + 적도 환경광
+    expect(dayCenter).toBeLessThan(1.3); // 정면 최대 계수 0.3 + 1.0 (ADR 20261223-1445 §4-1)
     expect(terminator).toBeGreaterThan(0.1); // 측정 0.173 (smoothstep 라 약간 변동)
     expect(terminator).toBeLessThan(0.35);
     expect(pole).toBeGreaterThan(0.25); // 측정 0.300 (hemispheric 극 그라데이션)
@@ -433,9 +449,12 @@ describe('#773 광원식 미러 — 밤면 < 낮면 단조 + soft terminator (AD
     expect(PLANET_FRAGMENT_SHADER).toContain('uniform float softTerminatorWidth');
   });
 
-  it('GLSL fragment 가 smoothstep soft terminator + hemispheric mix 사용 (식 정합)', () => {
-    // smoothstep(0, W, ndl) — ndl ≤ 0 (밤면/terminator) 은 0, 0~W soft 전이 (ADR §A1.5 DoD 2).
-    expect(PLANET_FRAGMENT_SHADER).toContain('smoothstep(0.0, softTerminatorWidth, ndl)');
+  it('GLSL fragment 가 공통 태양 항 (soft terminator) + hemispheric mix 사용 (식 정합)', () => {
+    // 식 자체는 `body-tone.ts` 가 소유한다 (#1445) — ndl ≤ 0 (밤면/terminator) 은 0, 0~W soft 전이 (ADR §A1.5 DoD 2).
+    expect(PLANET_FRAGMENT_SHADER).toContain(BODY_TONE_GLSL);
+    expect(PLANET_FRAGMENT_SHADER).toContain(
+      'float sunFactor = bodySunFactor(ndl, softTerminatorWidth);',
+    );
     expect(PLANET_FRAGMENT_SHADER).toContain('mix(ambientGround, ambientSky');
     // 고정 방향 회귀 벡터 (0.5, 0.7, 0.5) 가 더 이상 없어야 한다 (#773 회귀 원인 제거).
     expect(PLANET_FRAGMENT_SHADER).not.toContain('vec3(0.5, 0.7, 0.5)');
@@ -935,10 +954,9 @@ describe('Amendment 4 (#1119) — JS 미러 마스크 경로 (§A4.4 핵심 예�
         BAND_SURFACE_TYPES.has(type) && bodyOfType !== undefined
           ? SURFACE_BAND_PARAMS_BY_BODY[bodyOfType]
           : undefined;
-      const albedo = bodyOfType !== undefined ? resolveIceGiantAlbedo(bodyOfType, type) : undefined;
       for (const p of spherePoints(32)) {
-        expect(surfaceColorMirror(base, type, p, { enabled: 1, sample: 1 }, bands, albedo)).toEqual(
-          surfaceColorMirror(base, type, p, undefined, bands, albedo),
+        expect(surfaceColorMirror(base, type, p, { enabled: 1, sample: 1 }, bands)).toEqual(
+          surfaceColorMirror(base, type, p, undefined, bands),
         );
       }
     }
@@ -1174,13 +1192,13 @@ describe('Amendment 8 (#1202) — rim GLSL 배선 계약 (D1/D5, ADR §A8.4·A8.
     expect(initIdx).toBeLessThan(rockyIdx);
   });
 
-  it('U12-c — 합성 위치: col *= shade **뒤**, 기존 clamp **앞** (§A8.5)', () => {
+  it('U12-c — 합성 위치: col *= shade **뒤**, 밝은 끝 곡선 **앞** (§A8.5 · #1445 결정 4)', () => {
     const shadeIdx = FRAGMENT_CODE_ONLY.indexOf('col *= shade');
     const compositeIdx = FRAGMENT_CODE_ONLY.indexOf('col += rimColor * rim');
-    const clampIdx = FRAGMENT_CODE_ONLY.indexOf('col = clamp(col, 0.0, 1.0)');
+    const toneIdx = FRAGMENT_CODE_ONLY.indexOf('col = clamp(bodyTone(col)');
     expect(shadeIdx).toBeGreaterThan(0);
     expect(compositeIdx).toBeGreaterThan(shadeIdx);
-    expect(clampIdx).toBeGreaterThan(compositeIdx);
+    expect(toneIdx).toBeGreaterThan(compositeIdx);
   });
 
   it('U12-d — 합성은 **가산**이다 (mix 금지 — §A8.11 재검토 조건 5 에 대기 중인 안)', () => {
@@ -1218,7 +1236,7 @@ describe('Amendment 8 (#1202) — rim GLSL 배선 계약 (D1/D5, ADR §A8.4·A8.
 describe('Amendment 8 (#1202) — rim 미학 상수 SSoT + 정의역 불변식 (#69 drift 가드)', () => {
   it('U15 — 박제값 (drift 시 시각 회귀 — 값 변경 시 verify:1202 재측정 의무)', () => {
     expect(RIM_COLOR_RGB).toEqual({ r: 0.35, g: 0.55, b: 1.0 });
-    expect(RIM_STRENGTH).toBe(0.5);
+    expect(RIM_STRENGTH).toBe(0.35); // #1445 — 0.5 에서 낮춤 (노출에 맞춤)
     expect(RIM_FALLOFF).toBe(3.0);
     expect(RIM_NDL_LO).toBe(-0.25);
     expect(RIM_NDL_HI).toBe(0.15);
