@@ -1,5 +1,5 @@
 /**
- * #1445 — LOD 전환 중 단색 (`Plain`) 천체의 투명도 가드 (NullEngine — 실 GPU 불필요).
+ * #1445 — 단색 (`Plain`) 천체의 LOD 전환 투명도 · 셰이더 변형 가드 (NullEngine — 실 GPU 불필요).
  *
  * 결함: `Plain` 표면 셰이더가 `material.alpha` 를 읽지 않아 200 ms 전환의 첫 프레임부터 불투명했다. 포커스 직후
  * 카메라는 천체 표면 바로 앞이라 화면 전체가 천체 색으로 번쩍였다 (목성 → 명왕성).
@@ -13,6 +13,7 @@ import {
   ArcRotateCamera,
   BaseTexture,
   Effect,
+  MeshBuilder,
   NullEngine,
   Scene,
   Vector3,
@@ -20,7 +21,9 @@ import {
   type Mesh,
   type ShaderMaterial,
 } from '@babylonjs/core';
+import { WebGL2ShaderProcessor } from '@babylonjs/core/Engines/WebGL/webGL2ShaderProcessors.js';
 import { getSolarSystem } from '../ephemeris/solar-system-loader.js';
+import { enableLogarithmicDepth } from './log-depth.js';
 import { createSolarSystemScene, type SolarSystemSceneHandles } from './solar-system-scene.js';
 import {
   createProceduralPlanetMaterial,
@@ -204,5 +207,97 @@ describe('#1445 단색 천체 — LOD 전환 흐름', () => {
     const earthMid = meshByName(scene, 'earth-lod-mid');
     expect(earthMid.material!.alpha).toBeCloseTo(0.25, 6);
     expect(uploadedOpacity(earthMid)).toBe(1);
+  });
+});
+
+describe('#1445 단색 변형 — 무늬 구간을 컴파일하지 않고 광원 · 곡선 식은 공유한다', () => {
+  /** NullEngine 은 전처리기가 없어 `#ifndef` 를 그대로 남긴다 — WebGL2 엔진이 쓰는 전처리기를 꽂는다. */
+  function makePreprocessingScene(): Scene {
+    const scene = makeEngineScene();
+    const processor = new WebGL2ShaderProcessor();
+    vi.spyOn(
+      scene.getEngine() as unknown as { _getShaderProcessor: () => unknown },
+      '_getShaderProcessor',
+    ).mockReturnValue(processor);
+    return scene;
+  }
+
+  /** Babylon 전처리 (`#ifndef` 해석) 를 거쳐 실제로 컴파일에 넘어가는 fragment 소스의 코드 줄 (주석 · 빈 줄 제외). */
+  async function compiledLines(scene: Scene, bodyId: string): Promise<string[]> {
+    const body = getSolarSystem().bodies.find((b) => b.id === bodyId)!;
+    const mesh = MeshBuilder.CreateSphere(bodyId, { segments: 4 }, scene);
+    const material = createProceduralPlanetMaterial(scene, body, `${bodyId}-mat`)!;
+    mesh.material = material;
+    const subMesh = mesh.subMeshes[0]!;
+    material.isReadyForSubMesh(mesh, subMesh);
+    // 소스 처리는 비동기다 — 준비될 때까지 기다린다.
+    await vi.waitFor(() => expect(material.isReadyForSubMesh(mesh, subMesh)).toBe(true));
+    return subMesh
+      .effect!.fragmentSourceCode.split('\n')
+      .map((line) => line.replace(/\/\/.*$/, '').trim())
+      .filter((line) => line !== '' && !line.startsWith('#define') && !line.startsWith('//'));
+  }
+
+  const PATTERN_ONLY = /\b(fbm|valueNoise|hash33|hash13)\s*\(|uSurfaceType\s*==|texture(2D)?\s*\(/;
+
+  it('단색은 노이즈 · 타입 분기 · 마스크 샘플이 없고, 무늬 타입은 그대로 갖는다', async () => {
+    const scene = makePreprocessingScene();
+    expect((await compiledLines(scene, 'pluto')).filter((l) => PATTERN_ONLY.test(l))).toEqual([]);
+    for (const id of ['earth', 'saturn', 'moon']) {
+      const patterned = await compiledLines(scene, id);
+      for (const type of Object.values(SurfaceType).filter((v) => typeof v === 'number')) {
+        const branch = patterned.some((l) => l.includes(`uSurfaceType == ${type}`));
+        expect(branch, `${id} 분기 ${type}`).toBe(type !== SurfaceType.Plain);
+      }
+    }
+  });
+
+  it('단색 소스는 무늬 소스에서 줄을 뺀 것뿐이다 — 광원 · 식 그림자 · 곡선 · 출력 · depth 를 따로 쓰지 않는다', async () => {
+    const scene = makePreprocessingScene();
+    const plain = await compiledLines(scene, 'pluto');
+    const patterned = await compiledLines(scene, 'earth');
+    // 부분 수열 판정 — 단색에만 있는 줄 (식 복제 · 별도 분기) 이나 순서가 바뀐 줄이 있으면 남는다.
+    let at = 0;
+    const extra = plain.filter((line) => {
+      const found = patterned.indexOf(line, at);
+      if (found < 0) return true;
+      at = found + 1;
+      return false;
+    });
+    expect(extra).toEqual([]);
+    expect(plain.length).toBeLessThan(patterned.length);
+    for (const shared of [
+      'float sunFactor = bodySunFactor(ndl, softTerminatorWidth);',
+      'vec3 shade = ambientShade + sunShade;',
+      'vec2 ecl = eclipseShadow(N);',
+      'col *= shade;',
+      'col = clamp(bodyTone(col) + nightLightColor * lights, 0.0, 1.0);',
+    ]) {
+      expect(
+        plain.filter((l) => l === shared),
+        shared,
+      ).toHaveLength(1);
+    }
+    expect(plain.some((l) => /gl_FragDepth\s*=/.test(l))).toBe(true);
+    expect(plain.some((l) => l.includes(`vec4(col, ${UNIFORM})`))).toBe(true);
+  });
+
+  it('부팅 뒤에 생긴 mid 는 high 와 같은 effect 를 쓴다 — 단계가 바뀔 때 다시 컴파일하지 않는다', () => {
+    const scene = makeEngineScene();
+    scene.getEngine().getCaps().fragmentDepthSupported = true; // NullEngine 기본값 false 면 플래그가 켜지지 않는다
+    const handles = createSolarSystemScene(scene, { initialJulianDate: T_JD, surfaceDetail: true });
+    disposers.unshift(() => handles.dispose());
+    enableLogarithmicDepth(scene); // 앱 (`sim-canvas.tsx`) 과 같은 순서 — scene 생성 뒤, mid 지연 생성 전
+    handles.setLodOverride('mid');
+    handles.runFramePass();
+    const effectOf = (name: string) => {
+      const mesh = meshByName(scene, name);
+      const subMesh = mesh.subMeshes[0]!;
+      expect(mesh.material!.isReadyForSubMesh(mesh, subMesh), name).toBe(true);
+      return subMesh.effect;
+    };
+    expect(effectOf('pluto-lod-mid')).toBe(effectOf('pluto'));
+    expect(effectOf('earth-lod-mid')).toBe(effectOf('earth'));
+    expect(effectOf('pluto')).not.toBe(effectOf('earth'));
   });
 });

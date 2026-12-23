@@ -13,6 +13,7 @@ Semantic Versioning을 따른다.
   - 광원 상수 — `SUN_INTENSITY` `2.5 → 1.0`, `SUN_DIFFUSE_RGB` `(1, 0.95, 0.8) → (1, 1, 1)`, `RIM_STRENGTH` `0.5 → 0.35`. 환경광은 그대로다.
   - 무늬 없는 천체 (금성 · 타이탄 등) 를 StandardMaterial 대신 같은 셰이더의 `SurfaceType.Plain` 으로 그린다. `?surface=off` 는 종전처럼 전 천체 StandardMaterial 이다 (광원 상수는 공유하므로 밝기는 함께 바뀐다).
     LOD 전환 200 ms 의 `material.alpha` 는 uniform `fadeOpacity` 로 단색 천체에만 반영한다 — 없으면 명왕성 · 핼리 등으로 포커스를 옮긴 직후 화면 전체가 천체 색으로 번쩍인다. 무늬 있는 천체는 종전처럼 전환 중에도 불투명하다.
+    단색은 같은 GLSL 소스를 define `SURFACE_PLAIN` 으로 컴파일해 무늬 · 노이즈 · 마스크 구간을 뺀다 — 전체 셰이더로는 단색 천체가 처음 보이는 순간 소프트웨어 렌더링에서 300 ms 넘게 멈췄다 (`verify:699` S3 실패). 화면은 같다.
   - 태양광 `2.5` 를 상쇄하던 body 별 albedo 배율 7개 (천왕성 · 토성 · 수성 · 칼리스토 · 가니메데 · 이오 · 유로파) 와 uniform `iceGiantAlbedo` · `surfaceAlbedo` 를 지웠다.
   - `verify:783-earth-detail` 재기준 — DoD 1 흰 픽셀 술어 `min ≥ 140 · 폭 ≤ 40` → `min ≥ 80 · 폭 ≤ 70` (북 79.9% · 남 51.0%, 기준 50%), DoD 4 배율 `3 → 2`. 극관을 뺀 변이는 북 56.4% · 남 7.0% 로 FAIL 한다 (남극이 잡는다. 종전 코드 · 종전 술어에서도 같은 변이의 북극은 53.9% 로 통과했다). 다른 가드의 기준은 바꾸지 않았다.
 

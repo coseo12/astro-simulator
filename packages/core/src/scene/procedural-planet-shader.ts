@@ -177,8 +177,8 @@ export enum SurfaceType {
   Icy = 6,
   /**
    * 단색형 — 무늬 없음 (`SURFACE_TYPE_BY_BODY` 미등록 body 전부 — `resolveSurfaceType`). #1445 결정 6.
-   * GLSL 에 대응 분기가 **없다**: 어느 분기에도 들어가지 않아 `col = baseColor` 가 그대로 남는다. 명암 · 곡선 ·
-   * 식 그림자 코드는 다른 타입과 같은 프로그램을 쓴다.
+   * GLSL 에 대응 분기가 **없다**: `col = baseColor` 가 그대로 남는다. 명암 · 곡선 · 식 그림자 코드는 다른 타입과
+   * 같은 소스를 쓰고, 무늬 구간만 `PLAIN_SURFACE_DEFINE` 으로 컴파일에서 뺀다.
    */
   Plain = 7,
 }
@@ -1003,6 +1003,15 @@ export function setEclipseShadowUniforms(
 const SHADER_NAME = 'proceduralPlanet';
 
 /**
+ * #1445 — 단색 (`SurfaceType.Plain`) 변형을 고르는 define. 같은 GLSL 소스에서 무늬 구간만 컴파일에서 뺀다
+ * (광원 · 식 그림자 · 곡선 · 전환 불투명도 · 로그 depth 는 한 벌을 공유한다).
+ *
+ * 왜 `uSurfaceType` 분기로 부족한가 — 컴파일 비용은 실행되지 않는 분기도 문다. 줌 · 이동으로 단색 천체가 처음
+ * 보이는 프레임에 전체 셰이더를 컴파일하면 소프트웨어 렌더링에서 그 프레임이 수백 ms 멈춘다 (`verify:699` S3).
+ */
+const PLAIN_SURFACE_DEFINE = 'SURFACE_PLAIN';
+
+/**
  * GLSL vertex shader — local position (절차 생성 기준) + world normal (광원 기준) 을 fragment 로 전달.
  *
  * **vLocalPos = local 구면 좌표** — 절차 패턴(대륙/밴드/크레이터)의 기준. tier scale / floating-origin
@@ -1265,6 +1274,9 @@ uniform float nightLightClusterLo;
 uniform float nightLightClusterHi;
 ${ECLIPSE_SHADOW_GLSL}
 ${BODY_TONE_GLSL}
+// #1445 — 단색 변형은 이 블록 (노이즈 · 마스크 상수) 과 main 의 무늬 구간을 컴파일하지 않는다.
+// ⚠️ GLSL 주석에 전처리 지시어를 글자 그대로 쓰지 말 것 — Babylon 전처리기는 주석 안의 것도 지시어로 읽는다.
+#ifndef ${PLAIN_SURFACE_DEFINE}
 // equirectangular UV 역수 상수 (매직 넘버 분리 — 1/(2π), 1/π).
 const float INV_TWO_PI = 0.1591549430918953;
 const float INV_PI = 0.3183098861837907;
@@ -1304,6 +1316,7 @@ float valueNoise(vec3 p) {
 float fbm(vec3 p) {
   return 0.55 * valueNoise(p) + 0.30 * valueNoise(p * 2.3) + 0.15 * valueNoise(p * 4.7);
 }
+#endif
 
 void main(void) {
   vec3 p = normalize(vLocalPos);
@@ -1339,6 +1352,7 @@ void main(void) {
   // 비-rocky 는 0 이라 아래 합성이 정확한 no-op 이다 (§A11.3).
   float lights = 0.0;
 
+#ifndef ${PLAIN_SURFACE_DEFINE}
   // ── Amendment 4 (#1119) — 지구 대륙 마스크 샘플 (§A4.3 결정 3·5·7) ───────────────
   // continents fbm 은 rocky 전용이라 분기 안에서만 계산한다 (desert/gas/cratered 의 fragment
   // 비용 불변 — 하나라도 새는 순간 mars/jupiter/moon 이 fbm 1회를 더 낸다). 신규 fbm 호출
@@ -1516,7 +1530,8 @@ void main(void) {
     ic = mix(ic, patternAccentB, lineae * 0.85);
     col = ic;
   }
-  // plain (7) 은 분기가 없다 — col = baseColor 가 그대로 남는다 (#1445 결정 6).
+#endif
+  // plain (7) 은 분기가 없다 — col = baseColor 가 그대로 남는다 (#1445 결정 6). 위 구간 전체를 컴파일에서 뺀다.
 
   // Amendment 1 (#773) §결정 3 — 합성 순서 유지: 절차 변조(대륙/밴드/크레이터) 위에 광원 명암 곱.
   //   밤면에서도 절차 디테일(대륙/밴드 패턴)은 존재하되 어둡다 (#756 고주파 엔트로피는 낮면 기준 유지).
@@ -1544,7 +1559,7 @@ let shaderRegistered = false;
 
 /**
  * GLSL shader 를 Babylon `Effect.ShadersStore` 에 1회 등록 (ring/starfield 패턴 답습).
- * 같은 씬에서 모든 표면 body 가 단일 셰이더 공유 (ShadersStore 1회, 컴파일 1회).
+ * 같은 씬에서 모든 표면 body 가 단일 셰이더 공유 (ShadersStore 1회, 컴파일은 무늬 · 단색 2종).
  */
 function registerProceduralPlanetShader(): void {
   if (shaderRegistered) return;
@@ -1841,6 +1856,7 @@ export function createProceduralPlanetMaterial(
       // Amendment 4 (#1119) — sampler 명시. Phase 0 게이트는 **명시한 상태에서만** 측정됐고
       // 생략 시 거동은 미측정이다 (이슈 #1119 게이트 코멘트 §잔여 미측정 1) — 추측하지 말고 명시한다.
       samplers: ['uSurfaceMask'],
+      defines: surfaceType === SurfaceType.Plain ? [`#define ${PLAIN_SURFACE_DEFINE}`] : [],
     },
   );
 
@@ -2065,6 +2081,10 @@ export function createProceduralPlanetMaterial(
   // (테스트 등) 시 1e14 fallback.
   const maxZ = scene.activeCamera?.maxZ ?? 1e14;
   material.setFloat('logDepthConstant', 2.0 / (Math.log(maxZ + 1.0) / Math.LN2));
+
+  // #1445 — 이 플래그는 이 셰이더의 출력을 바꾸지 않고 (depth 는 위 uniform 으로 직접 쓴다) 컴파일 define 한 줄만
+  // 더한다. 부팅 때 `enableLogarithmicDepth` 를 거친 high 와 나중에 생기는 mid 가 갈리면 같은 셰이더를 두 번 컴파일한다.
+  material.useLogarithmicDepth = true;
 
   // #1265 — 런타임 불빛 토글의 대상 판정 (`isProceduralPlanetMaterial`). 반환 직전 = 생성 성공한 것만.
   proceduralPlanetMaterials.add(material);
