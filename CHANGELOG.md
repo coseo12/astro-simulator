@@ -5,6 +5,16 @@ Semantic Versioning을 따른다.
 
 ## [Unreleased]
 
+### Security
+
+- **[#1457] 개발용 의존성 보안 업데이트** ([#1457](https://github.com/coseo12/astro-simulator/issues/1457)). `pnpm audit` 67건 (critical 2 · high 28 · moderate 31 · low 6) → **0건** (2026-12-24 조회). `pnpm audit --prod` 는 전후 모두 0건이다.
+  - `pnpm-lock.yaml` 만 바꿨다. 모두 기존 semver 범위 안이고 `package.json` 변경과 `pnpm.overrides` 추가는 없다. 프로덕션 의존성의 해석 버전은 그대로다.
+  - 직접 의존성의 해석 버전 — `vitest` · `@vitest/ui` · `@vitest/coverage-v8` 4.1.10 → 4.1.12, `@typescript-eslint/eslint-plugin` · `parser` 8.65.0 → 8.75.0. `minimatch` 10.2.5 는 `typescript-eslint` 가 8.73 부터 `minimatch` 11 을 쓰므로 함께 해소됐다.
+
+### Behavior Changes
+
+- None — 개발 도구만 바뀐다 (#1457).
+
 ## [0.111.0] - 2026-12-23
 
 ### Changed
