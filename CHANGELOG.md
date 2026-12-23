@@ -5,6 +5,16 @@ Semantic Versioning을 따른다.
 
 ## [Unreleased]
 
+### Security
+
+- **[#1443] Next.js 16.2.12 → 16.5.3 · zod 4.3.6 → 4.6.7 보안 업데이트** ([#1443](https://github.com/coseo12/astro-simulator/issues/1443)). `pnpm audit --prod` 34건 (critical 5 · high 14 · moderate 13 · low 2) → **0건** (2026-12-23 조회).
+  - 직접 의존성은 `next` · `eslint-config-next` · `zod` 3개만 바꿨다. `sharp` 는 `next` 상향으로 함께 해소됐고, 남은 `nanoid` · `source-map-js` · `browserslist` · `baseline-browser-mapping` · `@babel/core` · `semver` 6.x 는 기존 semver 범위 안에서 lockfile 만 갱신했다 (`pnpm.overrides` 추가 없음).
+  - `apps/web/next.config.mjs` 에 `agentRules: false` · `experimental.agentUpgrade: false` 를 추가했다. Next 16.3 이후 `next dev` 는 기본값에서 `apps/web/AGENTS.md` 를 만들고 매 기동마다 되살린다. 에이전트 지침의 정본은 CLAUDE.md 다.
+
+### Behavior Changes
+
+None — 앱 화면 · 라우팅 · 에이전트 행동 변화 없음. 같은 기계의 WebGPU Chrome 에서 고정 시각 4장면 (기본 · 태양 · 지구 · 토성) × 1280 · 375 를 develop 빌드와 비교해 차이 0 px.
+
 ## [0.110.0] - 2026-11-23
 
 ### Changed
