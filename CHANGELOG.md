@@ -5,6 +5,26 @@ Semantic Versioning을 따른다.
 
 ## [Unreleased]
 
+## [0.110.1] - 2026-12-23
+
+### Security
+
+- **[#1443] Next.js 16.2.12 → 16.5.3 · zod 4.3.6 → 4.6.7 보안 업데이트** ([#1443](https://github.com/coseo12/astro-simulator/issues/1443)). `pnpm audit --prod` 34건 (critical 5 · high 14 · moderate 13 · low 2) → **0건** (2026-12-23 조회).
+  - 직접 의존성은 `next` · `eslint-config-next` · `zod` 3개만 바꿨다. `sharp` 는 `next` 상향으로 함께 해소됐고, 남은 `nanoid` · `source-map-js` · `browserslist` · `baseline-browser-mapping` · `@babel/core` · `semver` 6.x 는 기존 semver 범위 안에서 lockfile 만 갱신했다 (`pnpm.overrides` 추가 없음).
+  - `apps/web/next.config.mjs` 에 `agentRules: false` · `experimental.agentUpgrade: false` 를 추가했다. Next 16.3 이후 `next dev` 는 기본값에서 `apps/web/AGENTS.md` 를 만들고 매 기동마다 되살린다. 에이전트 지침의 정본은 CLAUDE.md 다.
+
+### Fixed
+
+- **[#1444] WebGPU 셰이더 변환기를 앱에서 직접 제공하고, 로드에 실패하면 WebGL2 로 전환한다** ([#1444](https://github.com/coseo12/astro-simulator/issues/1444)). 종전에는 Babylon 기본값인 외부 CDN (`cdn.babylonjs.com`) 에서 glslang · twgsl 을 받았고, CDN 이 막히면 태양 · 행성 표면 · 별이 그려지지 않은 채 멈췄다.
+  - `next.config.mjs` 가 설치된 `@babylonjs/core` 의 파일 4개를 `public/babylon/<버전>/` 으로 복사한다 (git 추적 제외). Babylon 을 올리면 경로가 함께 바뀌므로 `immutable` 캐시를 준다.
+  - 신규 `shader-compilers.ts` — WebGPU 엔진을 만들기 전에 4개를 동시에 받아 초기화한다. 요청 실패 · HTTP 오류 · 상한 (`SHADER_COMPILER_TIMEOUT_MS` 15 초) 도달이면 WebGL2 엔진을 만든다. WebGPU 를 쓸 수 없는 환경은 이 파일을 요청하지 않는다.
+
+### Behavior Changes
+
+- **CDN 이 막힌 환경에서도 태양계가 그려진다** (#1444). 변환기 요청이 실패하면 WebGL2 로 전환하고 HUD 는 `renderer · webgl2` 를 표시한다. 응답이 없으면 15 초 뒤 전환한다. 매우 느린 회선 (0.7 Mbps 제한 실측) 의 첫 방문은 WebGL2 로 뜨고, 파일을 마저 받은 뒤의 재방문은 WebGPU 로 뜬다.
+- **궤도선이 태양과 함께 나타난다** (#1444). 변환기를 엔진 생성 전에 받으므로, 종전에 태양보다 먼저 보이던 궤도선 · 이름표가 느린 회선의 첫 방문에서는 늦게 나온다 (1.6 Mbps 제한에서 장면 생성 18.9 → 26.4 초). 태양 표시는 36.3 → 26.6 초로 빨라졌다.
+- 의존성 업데이트 (#1443) 는 화면 · 라우팅 변화가 없다. 같은 기계의 WebGPU Chrome 에서 고정 시각 4장면 (기본 · 태양 · 지구 · 토성) × 1280 · 375 를 develop 빌드와 비교해 차이 0 px.
+
 ## [0.110.0] - 2026-11-23
 
 ### Changed

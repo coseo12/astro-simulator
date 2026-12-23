@@ -1,0 +1,244 @@
+diff --git a/packages/core/src/scene/cloud-layer.ts b/packages/core/src/scene/cloud-layer.ts
+index 869d2ee2..4f01b0f9 100644
+--- a/packages/core/src/scene/cloud-layer.ts
++++ b/packages/core/src/scene/cloud-layer.ts
+@@ -13,6 +13,7 @@
+  * (필요 시) 차등 속도 배수는 rendering-only 왜곡이다. 데이터 SSoT (`solar-system.json`) 는 건드리지
+  * 않고, physics 엔진은 이 모듈을 참조하지 않는다 (§A10.3 §의무 체크리스트).
+  */
++import { TM_GLSL, bindTm } from './_tm-poc.js';
+ import {
+   Color3,
+   Effect,
+@@ -192,6 +193,7 @@ uniform float cloudFrequency;
+ uniform float cloudDetailFreqRatio;
+ uniform float cloudDetailWeight;
+ ${ECLIPSE_SHADOW_GLSL}
++${TM_GLSL}
+ // 3D hash — sin-free fract-mix (starfield.ts hash33 답습 — swiftshader/tier-c fps 보호).
+ vec3 hash33(vec3 p) {
+   p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+@@ -236,7 +238,7 @@ void main(void) {
+   float hemiFactor = dot(N, ambientUp) * 0.5 + 0.5;
+   vec3 ambientShade = ambientIntensity * mix(ambientGround, ambientSky, hemiFactor);
+   float ndl = dot(N, uSunDirection);
+-  float sunFactor = smoothstep(0.0, softTerminatorWidth, ndl);
++  float sunFactor = mix(smoothstep(0.0, softTerminatorWidth, ndl), max(ndl, 0.0), uTmA.z);
+   vec3 sunShade = sunIntensity * sunDiffuse * sunFactor;
+   vec3 shade = ambientShade + sunShade;
+   // #1360 PR3 결정 R3 (사용자 결정 Q-C (a)) — 일식 그림자. 표면 셰이더와 같은 함수 (ECLIPSE_SHADOW_GLSL 보간 — 사본 아님) ·
+@@ -250,7 +252,7 @@ void main(void) {
+   float d = mix(coarse, detail, cloudDetailWeight);
+   float density = smoothstep(cloudCover, cloudCover + cloudSharpness, d);
+ 
+-  vec3 col = clamp(cloudColor * shade, 0.0, 1.0);
++  vec3 col = tmApply(cloudColor * shade);
+   gl_FragColor = vec4(col, density * cloudOpacity);
+ 
+   // log-depth — 없으면 shell 이 표면 바깥에 있어도 지구 표면에 depth 거부돼 사라진다 (§A10.4 실측).
+@@ -294,6 +296,7 @@ export function createCloudMaterial(
+     {
+       attributes: ['position', 'normal'],
+       uniforms: [
++        'uTmA',
+         'worldViewProjection',
+         'world',
+         'logDepthConstant',
+@@ -349,6 +352,7 @@ export function createCloudMaterial(
+   material.setVector3('uSunDirection', new Vector3(1, 0, 0));
+   const tmpSunDir = new Vector3();
+   material.onBindObservable.add((mesh) => {
++    bindTm(material, null, null);
+     const sunPos = lightingArgs.sunPositionProvider();
+     const meshPos = (mesh as Mesh).getAbsolutePosition();
+     sunPos.subtractToRef(meshPos, tmpSunDir);
+diff --git a/packages/core/src/scene/procedural-planet-shader.ts b/packages/core/src/scene/procedural-planet-shader.ts
+index 649d0030..0054fa76 100644
+--- a/packages/core/src/scene/procedural-planet-shader.ts
++++ b/packages/core/src/scene/procedural-planet-shader.ts
+@@ -113,6 +113,7 @@
+  *   `gl_FragDepth` 를 Babylon logDepth 공식으로 기록해 정합.
+  */
+ 
++import { TM_GLSL, bindTm } from './_tm-poc.js';
+ import {
+   Color3,
+   Effect,
+@@ -1305,6 +1306,7 @@ uniform float nightLightClusterMix;
+ uniform float nightLightClusterLo;
+ uniform float nightLightClusterHi;
+ ${ECLIPSE_SHADOW_GLSL}
++${TM_GLSL}
+ // equirectangular UV 역수 상수 (매직 넘버 분리 — 1/(2π), 1/π).
+ const float INV_TWO_PI = 0.1591549430918953;
+ const float INV_PI = 0.3183098861837907;
+@@ -1361,7 +1363,7 @@ void main(void) {
+   //    단색 행성의 max(dot,0) 를 soft 근사 — ndl ≤ 0 (밤면/terminator) 은 0 (밤면 어두움 유지),
+   //    0 ~ W 구간만 부드럽게 전이해 segments 12/32 의 경계 톱니(aliasing) 완화 (cross-validate 이견 1).
+   float ndl = dot(N, uSunDirection);
+-  float sunFactor = smoothstep(0.0, softTerminatorWidth, ndl);
++  float sunFactor = mix(smoothstep(0.0, softTerminatorWidth, ndl), max(ndl, 0.0), uTmA.z);
+   vec3 sunShade = sunIntensity * sunDiffuse * sunFactor;
+   // 합성 명암 (StandardMaterial PointLight+HemisphericLight diffuse 항 재현 — diffuseColor 곱 전).
+   vec3 shade = ambientShade + sunShade;
+@@ -1569,11 +1571,10 @@ void main(void) {
+   col += rimColor * rim;
+   // Amendment 11 (#1226) §A11.3 — 야간 도시 불빛 합성. 발광이라 **가산**이고 밤면 명암에 곱해지지 않는다
+   // (col *= shade 뒤). rim 옆 · clamp 앞. 비-rocky 와 OFF (nightLightStrength 0) 는 lights = 0 이라 정확한 no-op.
+-  col += nightLightColor * lights;
+   // 안전 clamp — 광원(낮면 휘도 > 1) + 절차 변조 후 색역 이탈 방지 (디자인 루브릭 — 보라/마젠타 등
+   // 기괴 색역 차단은 baseColor/landColor 가 실측 자연색이라 R/G/B 단조 합성으로 구조적 보장. clamp 는
+   // [0,1] 범위만 보정 — 낮면이 sunIntensity 2.5 로 1.0 초과해도 흰색으로 saturate, 단색 행성과 동일).
+-  col = clamp(col, 0.0, 1.0);
++  col = clamp(tmApply(col) + nightLightColor * lights, 0.0, 1.0);
+ 
+   gl_FragColor = vec4(col, 1.0);
+ 
+@@ -1792,7 +1793,8 @@ export function createProceduralPlanetMaterial(
+   name: string,
+   options: CreateProceduralPlanetMaterialOptions = {},
+ ): ShaderMaterial | null {
+-  const surfaceType = SURFACE_TYPE_BY_BODY[body.id];
++  const tmTable = { ice: ICE_GIANT_ALBEDO_BY_BODY[body.id] ?? 1, surf: (SURFACE_CRATER_PARAMS_BY_BODY[body.id]?.albedo ?? SURFACE_PATTERN_PARAMS_BY_BODY[body.id]?.albedo ?? 1) };
++  const surfaceType = SURFACE_TYPE_BY_BODY[body.id] ?? (((globalThis as unknown as { __TMPLAIN?: boolean }).__TMPLAIN ?? true) && body.kind !== 'star' ? (7 as SurfaceType) : undefined);
+   if (surfaceType === undefined) return null;
+ 
+   registerProceduralPlanetShader();
+@@ -1804,6 +1806,7 @@ export function createProceduralPlanetMaterial(
+     {
+       attributes: ['position', 'normal'],
+       uniforms: [
++        'uTmA',
+         'worldViewProjection',
+         // Amendment 2 (#782) 옵션 e — world matrix auto-bind (vNormal world 변환용, self-rotation 정합).
+         'world',
+@@ -2056,6 +2059,7 @@ export function createProceduralPlanetMaterial(
+     // 누적 spam 차단). production 무영향 (NODE_ENV DCE — 아래 분기 전체 tree-shake).
+     let warned = false;
+     material.onBindObservable.add((mesh) => {
++      bindTm(material, body.id, tmTable);
+       if (sunPositionProvider) {
+         const sunPos = sunPositionProvider();
+         // sunDir = normalize(sunPos − anchor) (world). Amendment 2 옵션 e: vNormal 도 world normal.
+diff --git a/packages/core/src/scene/solar-system-scene.ts b/packages/core/src/scene/solar-system-scene.ts
+index 932aaf1e..5943ba09 100644
+--- a/packages/core/src/scene/solar-system-scene.ts
++++ b/packages/core/src/scene/solar-system-scene.ts
+@@ -277,8 +277,8 @@ export const AMBIENT_GROUND_COLOR_RGB = { r: 0.15, g: 0.15, b: 0.18 } as const;
+  * AMBIENT_SKY 는 HemisphericLight 의 `diffuse` (Babylon 기본 흰색 (1,1,1)), AMBIENT_UP 은 light
+  * direction (0,1,0). 셰이더 hemispheric mix(ground, sky, dot(N,up)*0.5+0.5) 재현용.
+  */
+-export const SUN_INTENSITY = 2.5;
+-export const SUN_DIFFUSE_RGB = { r: 1, g: 0.95, b: 0.8 } as const;
++export const SUN_INTENSITY = 1.0;
++export const SUN_DIFFUSE_RGB = { r: 1, g: 1, b: 1 } as const;
+ export const AMBIENT_SKY_COLOR_RGB = { r: 1, g: 1, b: 1 } as const;
+ export const AMBIENT_UP_DIR = { x: 0, y: 1, z: 0 } as const;
+ 
+
+=== 신규 파일: packages/core/src/scene/_tm-poc.ts ===
+// POC 전용 (#1445 설계) — 커밋 금지.
+import { MaterialPluginBase, Vector4, type Material, type ShaderMaterial, Color3 } from '@babylonjs/core';
+export interface TmState { curve: number; knee: number; w: number; sun: number; diffuse: [number, number, number]; albedo?: Record<string, number> | null; lightsAfter?: number }
+export function tm(): TmState {
+  const g = globalThis as unknown as { __TM?: TmState };
+  return g.__TM ?? { curve: 1, knee: 0.8, w: 0.35, sun: 1, diffuse: [1, 1, 1], albedo: { '*': 1 } };
+}
+export const TM_GLSL = /* glsl */ `
+uniform vec4 uTmA;
+vec3 tmApply(vec3 c) {
+  float k = uTmA.y;
+  if (uTmA.x < 0.5) return clamp(c, 0.0, 1.0);
+  c = max(c, vec3(0.0));
+  if (uTmA.x < 1.5) {
+    float m = max(c.r, max(c.g, c.b));
+    if (m <= k) return c;
+    float f = k + (1.0 - k) * (1.0 - exp(-(m - k) / (1.0 - k)));
+    return c * (f / m);
+  }
+  if (uTmA.x < 2.5) {
+    vec3 f = k + (1.0 - k) * (1.0 - exp(-(c - k) / (1.0 - k)));
+    return mix(f, c, step(c, vec3(k)));
+  }
+  if (uTmA.x < 3.5) { return clamp(c * (1.0 + c / 7.3) / (1.0 + c), 0.0, 1.0); }
+  if (uTmA.x < 4.5) { return clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0); }
+  float x = min(c.r, min(c.g, c.b));
+  float o = x < 0.08 ? x - 6.25 * x * x : 0.04;
+  c -= o;
+  float p = max(c.r, max(c.g, c.b));
+  float s = 0.76;
+  if (p < s) return c;
+  float d = 1.0 - s;
+  float np = 1.0 - d * d / (p + d - s);
+  c *= np / p;
+  float g = 1.0 - 1.0 / (0.15 * (p - np) + 1.0);
+  return mix(c, vec3(np), g);
+}
+`;
+const TM_WGSL = TM_GLSL.replace('uniform vec4 uTmA;', '');
+void TM_WGSL;
+const WGSL_FN = `
+fn tmApply(cin: vec3f) -> vec3f {
+  let a = uniforms.uTmA; let k = a.y; var c = cin;
+  if (a.x < 0.5) { return clamp(c, vec3f(0.0), vec3f(1.0)); }
+  c = max(c, vec3f(0.0));
+  if (a.x < 1.5) {
+    let m = max(c.r, max(c.g, c.b));
+    if (m <= k) { return c; }
+    let f = k + (1.0 - k) * (1.0 - exp(-(m - k) / (1.0 - k)));
+    return c * (f / m);
+  }
+  if (a.x < 2.5) {
+    let f = vec3f(k) + (1.0 - k) * (vec3f(1.0) - exp(-(c - vec3f(k)) / (1.0 - k)));
+    return select(f, c, c <= vec3f(k));
+  }
+  if (a.x < 3.5) { return clamp(c * (vec3f(1.0) + c / 7.3) / (vec3f(1.0) + c), vec3f(0.0), vec3f(1.0)); }
+  if (a.x < 4.5) { return clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), vec3f(0.0), vec3f(1.0)); }
+  let x = min(c.r, min(c.g, c.b));
+  let o = select(0.04, x - 6.25 * x * x, x < 0.08);
+  c = c - vec3f(o);
+  let p = max(c.r, max(c.g, c.b));
+  let s = 0.76;
+  if (p < s) { return c; }
+  let d = 1.0 - s;
+  let np = 1.0 - d * d / (p + d - s);
+  c = c * (np / p);
+  let g = 1.0 - 1.0 / (0.15 * (p - np) + 1.0);
+  return mix(c, vec3f(np), g);
+}
+`;
+export class TmPlugin extends MaterialPluginBase {
+  private v = new Vector4();
+  constructor(material: Material) {
+    super(material, 'TmPoc', 200, {}, true, true);
+  }
+  override getClassName(): string { return 'TmPlugin'; }
+  override isCompatible(): boolean { return true; }
+  override getUniforms(lang = 0): { ubo: { name: string; size: number; type: string }[]; fragment?: string } {
+    return lang === 1
+      ? { ubo: [{ name: 'uTmA', size: 4, type: 'vec4' }] }
+      : { ubo: [{ name: 'uTmA', size: 4, type: 'vec4' }], fragment: 'uniform vec4 uTmA;' };
+  }
+  override bindForSubMesh(ub: { updateVector4: (n: string, v: Vector4) => void }): void {
+    const s = tm();
+    this.v.set(s.curve, s.knee, s.w, 0);
+    ub.updateVector4('uTmA', this.v);
+  }
+  override getCustomCode(type: string, lang = 0): Record<string, string> | null {
+    if (type !== 'fragment') return null;
+    return lang === 1
+      ? { CUSTOM_FRAGMENT_DEFINITIONS: WGSL_FN, CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR: 'if (uniforms.uTmA.x > 0.5) { color = vec4f(tmApply(color.rgb), color.a); }' }
+      : { CUSTOM_FRAGMENT_DEFINITIONS: TM_GLSL.replace('uniform vec4 uTmA;', ''), CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR: 'if (uTmA.x > 0.5) { color.rgb = tmApply(color.rgb); }' };
+  }
+}
+export function bindTm(m: ShaderMaterial, bodyId: string | null, table: { ice: number; surf: number } | null): void {
+  const s = tm();
+  m.setVector4('uTmA', new Vector4(s.curve, s.knee, s.w, 0));
+  m.setFloat('sunIntensity', s.sun);
+  m.setColor3('sunDiffuse', new Color3(...s.diffuse));
+  if (bodyId && table) {
+    const o = s.albedo ? (s.albedo[bodyId] ?? s.albedo['*'] ?? null) : null;
+    m.setFloat('iceGiantAlbedo', o ?? table.ice);
+    m.setFloat('surfaceAlbedo', o ?? table.surf);
+  }
+}
