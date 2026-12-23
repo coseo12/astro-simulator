@@ -119,6 +119,13 @@ describe('#1445 GLSL — 표면 · 구름이 같은 문자열을 보간한다', 
       'return mix(smoothstep(0.0, width, ndl), max(ndl, 0.0), BODY_SUN_LAMBERT_MIX);',
     );
     expect(BODY_TONE_GLSL).toContain('if (m <= BODY_TONE_KNEE) return c;');
+    // 곡선 본문 — TS 미러 테스트는 GLSL 쪽만 바뀐 drift 를 못 잡는다.
+    expect(BODY_TONE_GLSL).toContain('float m = max(c.r, max(c.g, c.b));');
+    expect(BODY_TONE_GLSL).toContain('float span = 1.0 - BODY_TONE_KNEE;');
+    expect(BODY_TONE_GLSL).toContain(
+      'float mapped = BODY_TONE_KNEE + span * (1.0 - exp(-(m - BODY_TONE_KNEE) / span));',
+    );
+    expect(BODY_TONE_GLSL).toContain('return c * (mapped / m);');
     for (const src of [PLANET_FRAGMENT_SHADER, CLOUD_FRAGMENT_SHADER]) {
       expect(src.split(BODY_TONE_GLSL)).toHaveLength(2);
       expect(src).toContain('float sunFactor = bodySunFactor(ndl, softTerminatorWidth);');

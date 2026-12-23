@@ -71,6 +71,8 @@
  * 것을 막는다.
  *
  * **게이트는 3조건 동시** — D5 `ON >= τ` · D6 `ON − negative >= M` · D6-b `zero − ON >= M`.
+ * #1445 이후 D5 는 단독 판별력이 없다 — 표본에 섞인 구름이 포화하지 않아 깊이 색을 끈 프레임도 갭이 τ 를
+ * 넘는다 (develop `0.0710` → `0.4530`). 깊이 색 회귀는 D6 · D6-b 가 잡는다. 아래 변이 표는 그 전의 기록이다.
  * 부호 비교만으로는 낙차가 `0` 에 임의로 가까워도 통과한다 (#1163
  * 라운드 2 [B4] 반증). 임계는 절대값이 아니라 **상대 성질**이며 ADR `20260705-759` 결정 3 규약을
  * 따른다. 표본 하한은 세 프레임 **전부**에 건다 — 갭이 기대 방향으로 낮거나 높은 이유가 「감쇠가
@@ -933,7 +935,7 @@ async function runOcean(browser) {
     for (const e of frame.consoleErrors.slice(0, 10)) console.log(`      ${e}`);
   }
   console.log(
-    `  ↳ negative 프레임에 D5 술어 적용: 갭 ${neg.gap?.toFixed(4)} ≥ τ ${OCEAN_GAP_TAU} → ${neg.gap >= OCEAN_GAP_TAU ? 'PASS (판별력 없음 — 가드 실패)' : 'FAIL (기대대로 — 가드 작동)'}`,
+    `  ↳ [진단·비게이트] negative 프레임에 D5 술어 적용: 갭 ${neg.gap?.toFixed(4)} ≥ τ ${OCEAN_GAP_TAU} → ${neg.gap >= OCEAN_GAP_TAU ? 'PASS (D5 단독으로는 못 가른다 — 판별은 D6 · D6-b)' : 'FAIL (D5 단독으로도 가른다)'}`,
   );
   // 해안 밴드 진단 — **비-게이트**. 결정 2 의 해안 감쇠 항(변이 M-e)을 관측 가능하게 만든다.
   // 기본 focus 에서 이 대역은 sub-pixel 이라 게이트로 걸면 플레이키가 된다.
