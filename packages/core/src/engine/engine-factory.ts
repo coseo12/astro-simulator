@@ -1,5 +1,6 @@
 import { Engine, WebGPUEngine } from '@babylonjs/core';
 import type { BootPhaseHook } from './boot-phase.js';
+import { loadShaderCompilers } from './shader-compilers.js';
 import {
   GPU_ADAPTER_TIMEOUT,
   createAdapterBudget,
@@ -50,14 +51,22 @@ export interface CreatedEngine {
  *
  * ⚠️ **상한이 닿지 않는 곳이 하나 남는다** — `engine.initAsync()` 다 (아래 WebGPU 경로).
  * 관측된 미결 표본은 전부 어댑터 조회였고 `initAsync` 는 다른 API 라 이번 처방에 넣지 않았다.
- * 거기서 멈추면 `engine:webgpu-features` 는 찍혔는데 `engine:webgpu-init` 이 없는 형태다.
+ * 거기서 멈추면 `engine:webgpu-features` 와 `engine:shader-compilers` 가 **둘 다** 찍혔는데
+ * `engine:webgpu-init` · `engine:webgpu-failed` 가 없는 형태다. `engine:shader-compilers` 가
+ * 없으면 변환기 로드 중이다 (#1444 — `shaderCompilerBaseUrl` 미지정이면 이 마크는 찍히지 않는다).
  * 그 안쪽도 결국 `navigator.gpu.requestAdapter()` 를 **자기가 다시** 부른다 [실측 —
  * `@babylonjs/core@9.19.0` `Engines/webgpuEngine.pure.js:401`] 는 점에서 같은 실패 모드이지만,
  * 그 호출은 Babylon 소유라 이 예산이 닿지 않는다.
+ *
+ * #1444 — `shaderCompilerBaseUrl` 을 주면 셰이더 변환기를 거기서 받고, 준비가 끝난 뒤에만
+ * WebGPU 엔진을 만든다. 실패 · 상한 도달은 아래 catch 로 모여 WebGL2 로 전환한다 (캔버스에 아직
+ * 컨텍스트가 없어 전환이 가능하다). 안 주면 Babylon 기본값 (외부 CDN, 실패 시 전환 없음) 이다.
+ * WebGPU 를 쓸 수 있다고 판별된 뒤에 받으므로 WebGL2 경로는 이 파일을 요청하지 않는다.
  */
 export async function createEngine(
   canvas: HTMLCanvasElement,
   onBootPhase?: BootPhaseHook,
+  shaderCompilerBaseUrl?: string,
 ): Promise<CreatedEngine> {
   // 「createEngine 에 도달은 했다」. 이 마크가 없으면 stall 은 이 함수 **앞**이다.
   onBootPhase?.('engine:create-enter');
@@ -71,8 +80,18 @@ export async function createEngine(
         // P4-D #166 — timestamp-query feature를 optional로 요청.
         // 어댑터가 지원 시 EngineInstrumentation.captureGPUFrameTime이 동작한다.
         // 미지원 어댑터는 feature가 비어있는 device로 생성되어 폴백 필요 없음.
-        const supported = await getWebGpuFeatures(onBootPhase, budget);
-        onBootPhase?.('engine:webgpu-features');
+        const [supported, compilers] = await Promise.all([
+          getWebGpuFeatures(onBootPhase, budget).then((features) => {
+            onBootPhase?.('engine:webgpu-features');
+            return features;
+          }),
+          shaderCompilerBaseUrl === undefined
+            ? undefined
+            : loadShaderCompilers(shaderCompilerBaseUrl).then((loaded) => {
+                onBootPhase?.('engine:shader-compilers');
+                return loaded;
+              }),
+        ]);
         const requiredFeatures = (
           supported.has('timestamp-query') ? ['timestamp-query'] : []
         ) as GPUFeatureName[];
@@ -81,12 +100,18 @@ export async function createEngine(
           stencil: true,
           adaptToDeviceRatio: true,
           deviceDescriptor: { requiredFeatures },
+          // Babylon 은 glslang 쪽에는 `.then` 을 바로 붙이고 (Promise 필요) twgsl 쪽은 그대로
+          // 저장한다 (값 필요) — `_initGlslangAsync` / `WebGPUTintWASM.initTwgsl`.
+          ...(compilers && {
+            glslangOptions: { glslang: Promise.resolve(compilers.glslang) },
+            twgslOptions: { twgsl: compilers.twgsl },
+          }),
         });
         await engine.initAsync();
         onBootPhase?.('engine:webgpu-init');
         return { engine, kind: 'webgpu' };
       } catch (error) {
-        // adapter는 있었으나 초기화 중 실패 — WebGL2로 폴백
+        // adapter는 있었으나 셰이더 변환기 준비(#1444) 또는 초기화 중 실패 — WebGL2로 폴백
         console.warn('[engine-factory] WebGPU 초기화 실패, WebGL2로 폴백합니다.', error);
         onBootPhase?.('engine:webgpu-failed');
       }

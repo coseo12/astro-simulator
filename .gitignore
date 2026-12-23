@@ -23,6 +23,9 @@ out/
 # docs/decisions/20260814-960-worktree-typecheck-recipe.md §재검토 조건 4 로 차단된다.
 apps/web/next-env.d.ts
 
+# #1444 — next.config.mjs 가 @babylonjs/core 패키지에서 복사하는 WebGPU 셰이더 변환기
+apps/web/public/babylon/
+
 # 빌드 산출물
 dist/
 build/

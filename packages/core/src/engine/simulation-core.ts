@@ -81,16 +81,24 @@ export class SimulationCore {
 
   // #1234 C2-H3 — 부팅 단계 계측 훅 (dev 전용 소비자가 주입). 미주입이면 호출 0.
   #onBootPhase: BootPhaseHook | null = null;
+  // #1444 — 셰이더 변환기 제공 경로 (`createEngine` 에 그대로 전달).
+  #shaderCompilerBaseUrl: string | undefined;
 
   /**
    * @param canvas 렌더 타깃
    * @param options.onBootPhase #1234 C2-H3 — 부팅 구간 통지 훅 (계측 전용, 미지정 시 비활성).
    *   판정·렌더에 영향을 주지 않는다 (통지만 한다 — `boot-phase.ts` §계약).
+   * @param options.shaderCompilerBaseUrl #1444 — WebGPU 셰이더 변환기 제공 경로. 미지정이면 Babylon
+   *   기본값 (외부 CDN) 이고 로드 실패 시 WebGL2 전환이 없다 (`createEngine` 참조).
    */
-  constructor(canvas: HTMLCanvasElement, options: { onBootPhase?: BootPhaseHook } = {}) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    options: { onBootPhase?: BootPhaseHook; shaderCompilerBaseUrl?: string | undefined } = {},
+  ) {
     this.#canvas = canvas;
     this.#time = new TimeController(J2000_JD, 86_400);
     this.#onBootPhase = options.onBootPhase ?? null;
+    this.#shaderCompilerBaseUrl = options.shaderCompilerBaseUrl;
   }
 
   get engine(): CreatedEngine['engine'] | null {
@@ -507,7 +515,11 @@ export class SimulationCore {
 
     try {
       // #1234 C2-H3 — 어댑터/컨텍스트 구간은 createEngine 이 자기 안에서 세분해 통지한다.
-      this.#created = await createEngine(this.#canvas, this.#onBootPhase ?? undefined);
+      this.#created = await createEngine(
+        this.#canvas,
+        this.#onBootPhase ?? undefined,
+        this.#shaderCompilerBaseUrl,
+      );
     } catch (error) {
       this.#emitter.emit('error', {
         message: '엔진 초기화에 실패했습니다.',

@@ -502,7 +502,11 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
 
     // #1234 C2-H3 — 엔진/어댑터 구간 계측 훅 주입. `markBootPhase` 는 prod 에서 즉시 반환하는
     // no-op 이라 (boot-phases.ts §계약) 조건 분기 없이 상시 전달한다.
-    const instance = new SimulationCore(canvas, { onBootPhase: markPhase });
+    const instance = new SimulationCore(canvas, {
+      onBootPhase: markPhase,
+      // #1444 — 셰이더 변환기를 앱에서 직접 제공한다 (값은 next.config.mjs 가 빌드 때 넣는다).
+      shaderCompilerBaseUrl: process.env.NEXT_PUBLIC_SHADER_COMPILER_BASE_URL,
+    });
     // Babylon이 기본 tabindex=1을 설정 — a11y(WCAG 2.4.3) 권고상 양수 금지.
     // 아래 `canvasTabIndex` 지정과 **이중 방어** — 여기 setAttribute 만으로는 engine 기동 전
     // 초기값만 잡는다 (실제 되돌림은 InputManager 가 한다. 상세는 아래 주석).

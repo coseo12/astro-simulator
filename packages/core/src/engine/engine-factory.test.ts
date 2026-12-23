@@ -6,17 +6,19 @@
  *  (2) requestAdapter null/throw → webgl2 (헤드리스 브라우저 경로)
  *  (3) adapter 존재 → webgpu + timestamp-query feature 조건부 요청 (P4-D #166)
  *  (4) adapter 존재 but initAsync 실패 → console.warn + webgl2 폴백 (catch 분기)
+ *  (5) 셰이더 변환기 로드 성공 / 실패 / 상한 도달 (#1444)
  *
  * @babylonjs/core 는 vi.mock 으로 전면 대체 (SSR 격리 — Babylon import 그래프가 실 엔진/
  * WebGL 컨텍스트를 요구하므로 node 환경에서 생성자 관측용 스텁으로 치환).
  * navigator 모킹은 gpu/capability.test.ts 의 defineProperty 패턴 동형.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { engineCtorSpy, webgpuCtorSpy, initAsyncMock } = vi.hoisted(() => ({
+const { engineCtorSpy, webgpuCtorSpy, initAsyncMock, loadScriptMock } = vi.hoisted(() => ({
   engineCtorSpy: vi.fn(),
   webgpuCtorSpy: vi.fn(),
   initAsyncMock: vi.fn(),
+  loadScriptMock: vi.fn(),
 }));
 
 vi.mock('@babylonjs/core', () => {
@@ -31,10 +33,11 @@ vi.mock('@babylonjs/core', () => {
       webgpuCtorSpy(...args);
     }
   }
-  return { Engine, WebGPUEngine };
+  return { Engine, WebGPUEngine, Tools: { LoadScriptAsync: loadScriptMock } };
 });
 
 import { createEngine } from './engine-factory.js';
+import { SHADER_COMPILER_TIMEOUT_MS } from './shader-compilers.js';
 import { GPU_ADAPTER_TIMEOUT_MS } from '../gpu/adapter-timeout.js';
 
 // gpu/capability.test.ts 동형 — Node 21+ 는 전역 navigator 가 실존하므로 defineProperty 로 교체.
@@ -354,5 +357,117 @@ describe('#1234 C3-A — 어댑터 미결의 결말 (상한 + WebGL2 폴백)', (
     const created = await createEngine(canvas, (n) => marks.push(n));
     expect(created.kind).toBe('webgpu');
     expect(marks.filter((m) => m.includes('timeout'))).toEqual([]);
+  });
+});
+
+/**
+ * #1444 — 셰이더 변환기 로드의 세 결말. 실패 · 상한에서는 WebGPUEngine 을 **만들지 않는 것**이
+ * 판정량이다 — 만들고 나면 캔버스가 webgpu 컨텍스트를 가져 WebGL2 로 바꿀 수 없다.
+ */
+describe('#1444 createEngine — 셰이더 변환기 로드', () => {
+  const BASE_URL = '/babylon/test';
+  const glslang = { compileGLSL: vi.fn() };
+  const twgsl = { convertSpirV2WGSL: vi.fn() };
+  const okResponse = () => ({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) });
+
+  beforeEach(() => {
+    setNavigator({ gpu: { requestAdapter: vi.fn().mockResolvedValue({ features: [] }) } });
+    initAsyncMock.mockResolvedValue(undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    loadScriptMock.mockReset();
+  });
+
+  it('성공 → 4개를 받은 뒤 스크립트를 하나씩 실행하고 인스턴스를 WebGPUEngine 에 넘긴다', async () => {
+    const fetchMock = vi.fn((_url: string) => Promise.resolve(okResponse()));
+    vi.stubGlobal('fetch', fetchMock);
+    // 실제 두 스크립트는 전역 `Module` 을 덮어쓰고, 초기화 호출이 그 전역을 읽는다. 스크립트를
+    // 연달아 실행한 뒤 초기화하면 glslang 이 twgsl 의 Module 로 초기화되므로 그대로 재현한다.
+    let currentModule = '';
+    const factoryOf = (name: string, instance: unknown) => () =>
+      currentModule === name
+        ? Promise.resolve(instance)
+        : Promise.reject(new Error(`${name} 초기화가 ${currentModule} 의 Module 을 읽음`));
+    loadScriptMock
+      .mockImplementationOnce(async () => {
+        currentModule = 'glslang';
+        vi.stubGlobal('glslang', factoryOf('glslang', glslang));
+      })
+      .mockImplementationOnce(async () => {
+        currentModule = 'twgsl';
+        vi.stubGlobal('twgsl', factoryOf('twgsl', twgsl));
+      });
+
+    const marks: string[] = [];
+    const created = await createEngine(canvas, (n) => marks.push(n), BASE_URL);
+
+    expect(created.kind).toBe('webgpu');
+    expect(fetchMock.mock.calls.map(([url]) => url).sort()).toEqual([
+      `${BASE_URL}/glslang/glslang.js`,
+      `${BASE_URL}/glslang/glslang.wasm`,
+      `${BASE_URL}/twgsl/twgsl.js`,
+      `${BASE_URL}/twgsl/twgsl.wasm`,
+    ]);
+    const options = webgpuCtorSpy.mock.calls[0]?.[1];
+    // Babylon 이 요구하는 형태가 서로 다르다 — glslang 은 Promise, twgsl 은 값.
+    expect(options.glslangOptions.glslang).toBeInstanceOf(Promise);
+    await expect(options.glslangOptions.glslang).resolves.toBe(glslang);
+    expect(options.twgslOptions.twgsl).toBe(twgsl);
+    expect(marks).toContain('engine:shader-compilers');
+  });
+
+  it('요청 실패 → WebGPUEngine 을 만들지 않고 webgl2', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+
+    const created = await createEngine(canvas, undefined, BASE_URL);
+
+    expect(created.kind).toBe('webgl2');
+    expect(webgpuCtorSpy).not.toHaveBeenCalled();
+    expect(engineCtorSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('HTTP 오류 응답 → webgl2 (본문을 스크립트로 실행하지 않는다)', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 404 }));
+
+    const created = await createEngine(canvas, undefined, BASE_URL);
+
+    expect(created.kind).toBe('webgl2');
+    expect(webgpuCtorSpy).not.toHaveBeenCalled();
+    expect(loadScriptMock).not.toHaveBeenCalled();
+  });
+
+  it('무응답 → 상한 직전까지 기다리고 상한에서 webgl2', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise(() => {})),
+    );
+
+    let kind: string | undefined;
+    void createEngine(canvas, undefined, BASE_URL).then((created) => {
+      kind = created.kind;
+    });
+    await vi.advanceTimersByTimeAsync(SHADER_COMPILER_TIMEOUT_MS - 1);
+    expect(kind).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(kind).toBe('webgl2');
+    expect(webgpuCtorSpy).not.toHaveBeenCalled();
+  });
+
+  it('WebGPU 를 쓸 수 없으면 변환기를 요청하지 않는다', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    setNavigator({ gpu: { requestAdapter: vi.fn().mockResolvedValue(null) } });
+
+    const created = await createEngine(canvas, undefined, BASE_URL);
+
+    expect(created.kind).toBe('webgl2');
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
