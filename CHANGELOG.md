@@ -5,6 +5,8 @@ Semantic Versioning을 따른다.
 
 ## [Unreleased]
 
+## [0.111.0] - 2026-12-23
+
 ### Changed
 
 - **[#1445] 천체 낮 면의 색 포화를 없앤다** ([#1445](https://github.com/coseo12/astro-simulator/issues/1445)). ADR [`20261223-1445`](docs/decisions/20261223-1445-body-tone-mapping.md) §4 (사용자 결정 Q1–Q6 권고안).
