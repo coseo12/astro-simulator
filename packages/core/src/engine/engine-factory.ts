@@ -51,7 +51,9 @@ export interface CreatedEngine {
  *
  * ⚠️ **상한이 닿지 않는 곳이 하나 남는다** — `engine.initAsync()` 다 (아래 WebGPU 경로).
  * 관측된 미결 표본은 전부 어댑터 조회였고 `initAsync` 는 다른 API 라 이번 처방에 넣지 않았다.
- * 거기서 멈추면 `engine:webgpu-features` 는 찍혔는데 `engine:webgpu-init` 이 없는 형태다.
+ * 거기서 멈추면 `engine:webgpu-features` 와 `engine:shader-compilers` 가 **둘 다** 찍혔는데
+ * `engine:webgpu-init` · `engine:webgpu-failed` 가 없는 형태다. `engine:shader-compilers` 가
+ * 없으면 변환기 로드 중이다 (#1444 — `shaderCompilerBaseUrl` 미지정이면 이 마크는 찍히지 않는다).
  * 그 안쪽도 결국 `navigator.gpu.requestAdapter()` 를 **자기가 다시** 부른다 [실측 —
  * `@babylonjs/core@9.19.0` `Engines/webgpuEngine.pure.js:401`] 는 점에서 같은 실패 모드이지만,
  * 그 호출은 Babylon 소유라 이 예산이 닿지 않는다.

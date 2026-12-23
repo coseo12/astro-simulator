@@ -1,4 +1,12 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,8 +26,11 @@ export function copyShaderCompilers() {
   const baseUrl = `/babylon/${version}`;
   const targetDir = join(PUBLIC_DIR, baseUrl);
 
-  // 이전 버전 정리 — 현재 버전 폴더가 없을 때 = 최초 또는 Babylon 버전 변경.
-  if (!existsSync(targetDir)) rmSync(join(PUBLIC_DIR, 'babylon'), { recursive: true, force: true });
+  // 이전 버전 정리. 여러 프로세스가 동시에 돌 수 있으므로 현재 버전 폴더는 건드리지 않는다.
+  mkdirSync(targetDir, { recursive: true });
+  for (const name of readdirSync(dirname(targetDir))) {
+    if (name !== version) rmSync(join(dirname(targetDir), name), { recursive: true, force: true });
+  }
 
   for (const file of FILES) {
     const target = join(targetDir, file);
