@@ -186,6 +186,15 @@ async function setupPage(browser, baseUrl, query, label, settleOptions = {}) {
   return { context, page, errors, settles: [{ step: 'boot', ...settle }], label };
 }
 
+/**
+ * #1455 — 비교가 끝난 페이지를 닫는다. 열린 채로 두면 소프트웨어 렌더러가 그 장면을 계속 그려 뒤에 여는
+ * 페이지의 부팅이 느려지고 20 초 상한을 넘길 수 있다. `errors` · `settles` 는 Node 쪽 배열이라 닫은 뒤에도
+ * 집계된다 (닫은 뒤에 났을 콘솔 에러는 보지 않는다).
+ */
+async function closePages(...ctxs) {
+  for (const c of ctxs) await c.context.close();
+}
+
 const frames = (page, n = 4) =>
   page.evaluate(
     (k) =>
@@ -878,6 +887,7 @@ async function runMain(browser) {
 
   // ── MN-6 (INJECT=mn6) — §A11.17.3 레시피 + 주입 유효성 V1~V4 (V2 는 §A11.17.9 확정안) ──
   if (INJECT === 'mn6') out.mn6 = await runMn6(pages, img);
+  await closePages(P3, P4);
 
   // ── D7 (1) mid 정착 쌍 ──
   await settleLod(P1, 'mid', 'mid');
@@ -916,10 +926,12 @@ async function runMain(browser) {
     await capture(P2, 'low-P2'),
     'low',
   );
+  await closePages(P2);
 
   // ── D8 rotate=off — P1 독립 두 번째 로드 ↔ P1 주입 전 프레임 ──
   const P1b = await setupPage(browser, BASE_URL, Q.P1, 'P1b');
   out.d8Off = await measureCheckedPair(P1b, await capture(P1b, 'P1b'), P1, p1Pre, 'd8Off');
+  await closePages(P1, P1b);
   // ── D8 rotate ON — 독립 2회 로드 ──
   const R1 = await setupPage(browser, BASE_URL, Q.ROT, 'R1');
   const R2 = await setupPage(browser, BASE_URL, Q.ROT, 'R2');
@@ -930,11 +942,11 @@ async function runMain(browser) {
     await capture(R2, 'R2'),
     'd8On',
   );
+  await closePages(R1, R2);
 
   const all = [P1, P2, P3, P4, P1b, R1, R2];
   out.settles = all.flatMap((p) => p.settles.map((s) => ({ page: p.label, ...s })));
   out.consoleErrors = Object.fromEntries(all.map((p) => [p.label, [...p.errors]]));
-  for (const p of all) await p.context.close();
   return out;
 }
 

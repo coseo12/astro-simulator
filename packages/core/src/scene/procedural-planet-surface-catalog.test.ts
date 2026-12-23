@@ -104,7 +104,6 @@ describe('#1419 §5-A 동결값 (사용자 결정 2026-10-30 — 안 1)', () => 
       terrainAmp: 0.15,
       regionAmp: 0.12,
       regionFreq: 2.0,
-      albedo: 0.68,
     });
     expect(SURFACE_CRATER_PARAMS_BY_BODY.callisto).toEqual({
       density: 22,
@@ -112,7 +111,6 @@ describe('#1419 §5-A 동결값 (사용자 결정 2026-10-30 — 안 1)', () => 
       terrainAmp: 0.12,
       regionAmp: 0,
       regionFreq: 2.0,
-      albedo: 0.69,
     });
     expect(SURFACE_CRATER_PARAMS_BY_BODY.ganymede).toEqual({
       density: 12,
@@ -120,7 +118,6 @@ describe('#1419 §5-A 동결값 (사용자 결정 2026-10-30 — 안 1)', () => 
       terrainAmp: 0.12,
       regionAmp: 0.3,
       regionFreq: 2.0,
-      albedo: 0.61,
     });
   });
 
@@ -133,7 +130,6 @@ describe('#1419 §5-A 동결값 (사용자 결정 2026-10-30 — 안 1)', () => 
       calderaAmp: 0.9,
       accentA: { r: 0.85, g: 0.45, b: 0.15 },
       accentB: { r: 0.12, g: 0.08, b: 0.05 },
-      albedo: 0.4,
     });
     expect(SURFACE_PATTERN_PARAMS_BY_BODY.europa).toEqual({
       type: SurfaceType.Icy,
@@ -143,11 +139,10 @@ describe('#1419 §5-A 동결값 (사용자 결정 2026-10-30 — 안 1)', () => 
       lineCount: 10,
       accentA: { r: 0.62, g: 0.42, b: 0.3 },
       accentB: { r: 0.55, g: 0.32, b: 0.22 },
-      albedo: 0.45,
     });
   });
 
-  it('달 행 == 기존 상수 · regionAmp 0 · albedo 1 (달 픽셀 불변의 전제)', () => {
+  it('달 행 == 기존 상수 · regionAmp 0', () => {
     expect(SURFACE_CRATER_PARAMS_BY_BODY.moon).toBe(MOON_CRATER_PARAMS);
     expect(MOON_CRATER_PARAMS).toEqual({
       density: CRATER_DENSITY,
@@ -155,7 +150,6 @@ describe('#1419 §5-A 동결값 (사용자 결정 2026-10-30 — 안 1)', () => 
       terrainAmp: CRATER_TERRAIN_AMP,
       regionAmp: 0,
       regionFreq: 2.0,
-      albedo: 1,
     });
     // #1419 이전 GLSL 리터럴 값 그대로 (추출 시 값 불변).
     expect(CRATER_TERRAIN_AMP).toBe(0.15);
@@ -199,17 +193,6 @@ describe('#1419 §5-3 불변식 — depth 범위 · 보조색 · lineCount', () 
     expect(rows.some(([, r]) => r.depth < 0)).toBe(true);
   });
 
-  it('albedo 는 (0, 1] (렌더 배율 — 밝히는 방향 없음)', () => {
-    const albedos = [
-      ...Object.entries(SURFACE_CRATER_PARAMS_BY_BODY).map(([id, r]) => [id, r.albedo] as const),
-      ...Object.entries(SURFACE_PATTERN_PARAMS_BY_BODY).map(([id, r]) => [id, r.albedo] as const),
-    ];
-    for (const [id, a] of albedos) {
-      expect(a, id).toBeGreaterThan(0);
-      expect(a, id).toBeLessThanOrEqual(1);
-    }
-  });
-
   it('보조색 {r,g,b} 각 성분 [0,1]', () => {
     for (const [id, row] of Object.entries(SURFACE_PATTERN_PARAMS_BY_BODY)) {
       for (const accent of [row.accentA, row.accentB]) {
@@ -245,7 +228,6 @@ describe('#1419 packPatternParams — 명명 필드 → vec4 (§5-3 표)', () =>
     lineCount: 4,
     accentA: { r: 0, g: 0, b: 0 },
     accentB: { r: 0, g: 0, b: 0 },
-    albedo: 1,
   };
 
   it('Volcanic = (sulfurFreq, sulfurAmp, calderaFreq, calderaAmp)', () => {
@@ -275,7 +257,6 @@ describe('#1419 해석 함수 — 누락 · 초과 · 타입 불일치 throw (�
     terrainAmp: 0.1,
     regionAmp: 0,
     regionFreq: 1,
-    albedo: 1,
   };
 
   it('크레이터 누락 — Cratered 인데 행이 없으면 throw', () => {
@@ -339,14 +320,14 @@ describe('#1419 정적 분석 — GLSL 분기 계약 (§5-4)', () => {
     }
   });
 
-  it('크레이터 분기 — 결 진폭은 uniform (리터럴 0.15 제거) · 지역 항 · albedo 곱', () => {
+  it('크레이터 분기 — 결 진폭은 uniform (리터럴 0.15 제거) · 지역 항', () => {
     const cr = branchBody(3);
     expect(cr).toContain('float terrain = (fbm(p * 5.0) - 0.5) * 2.0 * craterTerrainAmp;');
     expect(cr).toContain(
       'float region = (valueNoise(p * craterRegionFreq) - 0.5) * 2.0 * craterRegionAmp;',
     );
     expect(cr).toContain(
-      'col = baseColor * surfaceAlbedo * (1.0 + terrain + region) * (1.0 - crater * craterDepth);',
+      'col = baseColor * (1.0 + terrain + region) * (1.0 - crater * craterDepth);',
     );
     expect(cr).not.toContain('0.15');
   });
@@ -367,7 +348,7 @@ describe('#1419 정적 분석 — GLSL 분기 계약 (§5-4)', () => {
   it('밤면 자체 발광 없음 — 신규 분기는 col (반사율) 만 쓰고 rim · lights 를 대입하지 않는다', () => {
     for (const n of [5, 6]) {
       const b = branchBody(n);
-      expect(b).toMatch(/col = \w+ \* surfaceAlbedo;/);
+      expect(b).toMatch(/col = \w+;/);
       expect(b).not.toMatch(/\brim\s*=/);
       expect(b).not.toMatch(/\blights\s*=/);
       expect(b).not.toContain('shade');
@@ -384,12 +365,11 @@ describe('#1419 정적 분석 — GLSL 분기 계약 (§5-4)', () => {
     expect(shadeMul).toBeGreaterThan(chainEnd);
   });
 
-  it('uniform 4중 SSoT — 신규 7종이 GLSL 선언 · uniforms 배열 · 바인딩에 모두 있다', () => {
+  it('uniform 4중 SSoT — 신규 6종이 GLSL 선언 · uniforms 배열 · 바인딩에 모두 있다', () => {
     const decls: Array<[string, string]> = [
       ['float', 'craterTerrainAmp'],
       ['float', 'craterRegionAmp'],
       ['float', 'craterRegionFreq'],
-      ['float', 'surfaceAlbedo'],
       ['vec3', 'patternAccentA'],
       ['vec3', 'patternAccentB'],
       ['vec4', 'patternParams'],
@@ -441,7 +421,7 @@ interface BoundStores {
 }
 
 describe('#1419 바인딩 — 등록 body 전건의 uniform == 해석 함수 결과 (NullEngine)', () => {
-  it('크레이터 5 · albedo · 보조색 · patternParams', () => {
+  it('크레이터 5 · 보조색 · patternParams', () => {
     const engine = new NullEngine();
     const scene = new Scene(engine);
     scene.activeCamera = new ArcRotateCamera('cam', 0, Math.PI / 2, 50, Vector3.Zero(), scene);
@@ -472,7 +452,6 @@ describe('#1419 바인딩 — 등록 body 전건의 uniform == 해석 함수 결
           regionAmp: crater.regionAmp,
           regionFreq: crater.regionFreq,
         });
-        expect(s._floats.surfaceAlbedo, id).toBe(pattern?.albedo ?? crater.albedo);
         const v = s._vectors4.patternParams!;
         const a = s._colors3.patternAccentA!;
         const b = s._colors3.patternAccentB!;
@@ -491,7 +470,7 @@ describe('#1419 바인딩 — 등록 body 전건의 uniform == 해석 함수 결
     }
   });
 
-  it('비-Cratered body 의 크레이터 uniform = #1419 이전 바인딩 (달 상수) · albedo 1 (비-패턴)', () => {
+  it('비-Cratered body 의 크레이터 uniform = #1419 이전 바인딩 (달 상수)', () => {
     const engine = new NullEngine();
     const scene = new Scene(engine);
     scene.activeCamera = new ArcRotateCamera('cam', 0, Math.PI / 2, 50, Vector3.Zero(), scene);
@@ -505,7 +484,6 @@ describe('#1419 바인딩 — 등록 body 전건의 uniform == 해석 함수 결
         ) as unknown as BoundStores;
         expect(s._floats.craterDepth, id).toBe(CRATER_DEPTH);
         expect(s._floats.craterDensity, id).toBe(CRATER_DENSITY);
-        expect(s._floats.surfaceAlbedo, id).toBe(1);
       }
     } finally {
       scene.dispose();
@@ -520,8 +498,9 @@ describe('#1419 바인딩 — 등록 body 전건의 uniform == 해석 함수 결
     const scene = new Scene(engine);
     scene.activeCamera = new ArcRotateCamera('cam', 0, Math.PI / 2, 50, Vector3.Zero(), scene);
     try {
-      const ids = Object.keys(SURFACE_TYPE_BY_BODY);
-      expect(ids.length).toBeGreaterThan(0);
+      // 등록 body 전건 + 단색 (`Plain`, #1445) 대표 1.
+      const ids = [...Object.keys(SURFACE_TYPE_BY_BODY), 'venus'];
+      expect(SURFACE_TYPE_BY_BODY.venus).toBeUndefined();
       const snapshot = (mat: unknown) => {
         const s = mat as BoundStores & { _ints: Record<string, number>; getClassName(): string };
         expect(s.getClassName()).toBe('ShaderMaterial');
@@ -546,7 +525,7 @@ describe('#1419 바인딩 — 등록 body 전건의 uniform == 해석 함수 결
         const h = snapshot(high.material);
         const m = snapshot(mid.material);
         // 공허 통과 차단 — 신규 uniform 이 실제로 바인딩돼 있다.
-        expect(h.floats.surfaceAlbedo, id).toBeTypeOf('number');
+        expect(h.floats.craterRegionAmp, id).toBeTypeOf('number');
         expect(h.vectors4.patternParams, id).toHaveLength(4);
         expect(m, id).toEqual(h);
       }
@@ -556,8 +535,8 @@ describe('#1419 바인딩 — 등록 body 전건의 uniform == 해석 함수 결
     }
   });
 
-  // 계수 단언은 두지 않는다 — 다음 uniform 추가마다 깨지는 계수 대신, 중복 0 과 신규 7종 포함을 잰다.
-  it('uniforms 배열 — 중복 0 · #1419 신규 7종 포함 (ADR §5-6)', () => {
+  // 계수 단언은 두지 않는다 — 다음 uniform 추가마다 깨지는 계수 대신, 중복 0 과 신규 6종 포함을 잰다.
+  it('uniforms 배열 — 중복 0 · #1419 신규 6종 포함 (ADR §5-6)', () => {
     const engine = new NullEngine();
     const scene = new Scene(engine);
     scene.activeCamera = new ArcRotateCamera('cam', 0, Math.PI / 2, 50, Vector3.Zero(), scene);
@@ -570,7 +549,6 @@ describe('#1419 바인딩 — 등록 body 전건의 uniform == 해석 함수 결
         'craterTerrainAmp',
         'craterRegionAmp',
         'craterRegionFreq',
-        'surfaceAlbedo',
         'patternAccentA',
         'patternAccentB',
         'patternParams',

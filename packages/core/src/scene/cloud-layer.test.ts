@@ -345,8 +345,8 @@ describe('#1215 (D) createCloudLayer — 메쉬 · 머티리얼 계약 (NullEngi
     const host = MeshBuilder.CreateSphere('earth', { diameter: 2 }, scene);
     const args: SurfaceLightingArgs = {
       lighting: {
-        sunIntensity: 2.5,
-        sunDiffuse: [1, 0.95, 0.8],
+        sunIntensity: 1,
+        sunDiffuse: [1, 1, 1],
         ambientIntensity: 0.3,
         ambientGround: [0.1, 0.1, 0.1],
         ambientSky: [1, 1, 1],

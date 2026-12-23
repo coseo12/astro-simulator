@@ -26,12 +26,14 @@ import {
   type AbstractMesh,
   type Material,
 } from '@babylonjs/core';
+import { getSolarSystem } from '../ephemeris/solar-system-loader.js';
 import { createSolarSystemScene, type SolarSystemSceneHandles } from './solar-system-scene.js';
 import { HOST_FAMILY_RANK, HostFamilyRegistry } from './cloud-layer.js';
 import {
   isProceduralPlanetMaterial,
   NIGHT_LIGHT_STRENGTH,
   SURFACE_TYPE_BY_BODY,
+  SurfaceType,
 } from './procedural-planet-shader.js';
 
 /** 앱 기본 뷰포트와 같은 종횡비 (`procedural-planet-mask-lod.test.ts` 와 같은 값). */
@@ -406,10 +408,16 @@ describe('#1265 isProceduralPlanetMaterial — 생성 함수가 등록한 것만
   });
 });
 
-describe('#1274 D6 (ii) — 전 body high mesh: 절차 표면 ⇔ SURFACE_TYPE_BY_BODY 등록', () => {
-  it('isProceduralPlanetMaterial(material) === (id ∈ SURFACE_TYPE_BY_BODY), 참 · 거짓 각 ≥ 1', () => {
+// #1445 결정 6 — 단색 천체도 같은 셰이더 (`Plain`) 로 그린다. 종전 술어 「절차 표면 ⇔ 테이블 등록」 을 「절차 표면 ⇔ 항성이
+// 아님」 으로 바꿨다. 무늬 유무는 `uSurfaceType` 이 가른다.
+describe('#1274 D6 (ii) · #1445 — 전 body high mesh: 절차 셰이더 ⇔ 항성이 아님', () => {
+  it('isProceduralPlanetMaterial(material) === (kind !== star) · 미등록 body 는 Plain, 참 · 거짓 각 ≥ 1', () => {
     const f = makeScene();
-    const registered = new Set(Object.keys(SURFACE_TYPE_BY_BODY));
+    const registered = new Set(
+      getSolarSystem()
+        .bodies.filter((b) => b.kind !== 'star')
+        .map((b) => b.id),
+    );
     const rows = [...f.handles.meshes].map(([id, mesh]) => ({
       id,
       procedural: isProceduralPlanetMaterial(mesh.material),
@@ -423,5 +431,13 @@ describe('#1274 D6 (ii) — 전 body high mesh: 절차 표면 ⇔ SURFACE_TYPE_B
     for (const id of ['uranus', 'neptune']) {
       expect(rows.find((r) => r.id === id)?.procedural).toBe(true);
     }
+    // 미등록 body 는 무늬 없는 타입으로 바인딩된다 (양성 대조: 등록 body 는 Plain 이 아니다).
+    const typeOf = (id: string): number | undefined =>
+      (f.handles.meshes.get(id)!.material as unknown as { _ints: Record<string, number> })._ints
+        .uSurfaceType;
+    for (const r of rows.filter((x) => x.procedural)) {
+      expect(typeOf(r.id), r.id).toBe(SURFACE_TYPE_BY_BODY[r.id] ?? SurfaceType.Plain);
+    }
+    expect(typeOf('venus')).toBe(SurfaceType.Plain);
   });
 });
