@@ -104,7 +104,7 @@ describe('#1226 N3 — GLSL 배치 (§A11.3)', () => {
       'lightDensity *= smoothstep(nightLightClusterLo, nightLightClusterHi, continents)',
     );
     expect(CODE).toContain('lights = nightLightStrength * nightFactor * lightGate * lightDensity');
-    expect(CODE).toContain('col += nightLightColor * lights');
+    expect(CODE).toContain('col = clamp(bodyTone(col) + nightLightColor * lights, 0.0, 1.0);');
   });
 
   it('D1 전환 장치가 남지 않았다 — 패턴 정수 분기 · 셀 해시 경로 부재', () => {
@@ -125,16 +125,18 @@ describe('#1226 N3 — GLSL 배치 (§A11.3)', () => {
     expect(calcIdx).toBeLessThan(dispatchIdx);
   });
 
-  it('합성은 분기 밖 — col *= shade 뒤 · rim 합성 뒤 · clamp 앞, 가산', () => {
+  it('합성은 분기 밖 — col *= shade 뒤 · rim 합성 뒤 · 밝은 끝 곡선 밖 (#1445), 가산 1회', () => {
     const shadeIdx = CODE.indexOf('col *= shade');
     const rimIdx = CODE.indexOf('col += rimColor * rim');
-    const lightsIdx = CODE.indexOf('col += nightLightColor * lights');
-    const clampIdx = CODE.indexOf('col = clamp(col, 0.0, 1.0)');
+    // 불빛이 `bodyTone(…)` 인자 안으로 들어가면 이 문자열이 사라진다 (불빛이 곡선에 눌리는 변이).
+    const lightsIdx = CODE.indexOf(
+      'col = clamp(bodyTone(col) + nightLightColor * lights, 0.0, 1.0);',
+    );
     const dispatchIdx = CODE.indexOf('} else if (uSurfaceType == 1)');
     expect(lightsIdx).toBeGreaterThan(dispatchIdx);
     expect(lightsIdx).toBeGreaterThan(shadeIdx);
     expect(lightsIdx).toBeGreaterThan(rimIdx);
-    expect(clampIdx).toBeGreaterThan(lightsIdx);
+    expect(CODE.match(/nightLightColor \* lights/g) ?? []).toHaveLength(1);
     expect(CODE).not.toContain('mix(col, nightLightColor');
   });
 

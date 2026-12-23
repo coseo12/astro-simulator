@@ -32,11 +32,11 @@
  * ~7% 과소 — 실측 보정 이력, 둘 다 밴드를 캡 밖으로 어긋나게 함).
  *
  * 측정 축 (§A3.5):
- *  - DoD 1 극관: disk 세로 양극단 12% (낮면 측, 남북 각각) near-white (min(R,G,B)≥140 &&
- *    max−min≤40) 비율 ≥ 50% + OFF(&surface=off) 대비 유의 증가.
+ *  - DoD 1 극관: disk 세로 양극단 12% (낮면 측, 남북 각각) near-white (min(R,G,B)≥80 &&
+ *    max−min≤70 — #1445 재기준, 상수 주석 참조) 비율 ≥ 50% + OFF(&surface=off) 대비 유의 증가.
  *  - DoD 2 biome: 적도 밴드 (|dy|≤0.15R) land 픽셀 평균 G-share > 중위도 밴드 (0.4–0.65R).
  *  - DoD 3 마젠타 0: disk 픽셀 중 R>G+15 && B>G+15 개수 0.
- *  - DoD 4: 밤면 극 휘도 < 낮면 극 휘도 × 1/3 (#773 무회귀 — 극관도 shade 곱 아래).
+ *  - DoD 4: 밤면 극 휘도 × 2 < 낮면 극 휘도 (#773 무회귀 — 극관도 shade 곱 아래. #1445 가 배율 3 → 2).
  *  - **콘솔 축** (#1201): 위 넷은 전부 `hasSimErrors` 를 conjunct 로 갖는다. ON 프레임은 넷 전부에,
  *    OFF 프레임은 DoD 1 (`capPass` 비교항) 에 건다 — 배선 근거는 `runDod` 의 판정 블록 주석.
  *
@@ -71,6 +71,8 @@
  * 것을 막는다.
  *
  * **게이트는 3조건 동시** — D5 `ON >= τ` · D6 `ON − negative >= M` · D6-b `zero − ON >= M`.
+ * #1445 이후 D5 는 단독 판별력이 없다 — 표본에 섞인 구름이 포화하지 않아 깊이 색을 끈 프레임도 갭이 τ 를
+ * 넘는다 (develop `0.0710` → `0.4530`). 깊이 색 회귀는 D6 · D6-b 가 잡는다. 아래 변이 표는 그 전의 기록이다.
  * 부호 비교만으로는 낙차가 `0` 에 임의로 가까워도 통과한다 (#1163
  * 라운드 2 [B4] 반증). 임계는 절대값이 아니라 **상대 성질**이며 ADR `20260705-759` 결정 3 규약을
  * 따른다. 표본 하한은 세 프레임 **전부**에 건다 — 갭이 기대 방향으로 낮거나 높은 이유가 「감쇠가
@@ -131,8 +133,18 @@ const SWIFTSHADER = process.env.SWIFTSHADER === '1';
 
 /** 결정적 프레임 고정 JD — 2000-03-22 (춘분 근방, 태양 ⊥ 패턴 극축 — 헤더 주석 3). */
 const T_JD = 2451626.0;
-const NEAR_WHITE_MIN = 140; // DoD 1 — min(R,G,B) 하한 (/255)
-const NEAR_WHITE_SPREAD = 40; // DoD 1 — 채널 max−min 상한
+/**
+ * DoD 1 near-white 술어 — `min(R,G,B)` 하한 · 채널 `max−min` 상한 (/255).
+ *
+ * #1445 재기준 `140 · 40 → 80 · 70` (ADR `20261223-1445-body-tone-mapping.md` §5-4). 종전 화면은 낮 면이 잘려
+ * (포화) 대기 림의 푸른빛까지 흰색으로 눌러 통과했다. 노출을 낮춘 뒤에는 극관이 덜 밝고 가장자리에 림의 푸른빛이 남는다.
+ * [실측] 최종 상수 (북 / 남, %): `140·40` 58.2 / 20.9 · `80·40` 68.7 / 33.2 · `80·60` 77.1 / 47.3 ·
+ * **`80·70` 79.9 / 51.0** · `80·80` 83.7 / 54.7. 하한 80 에서 두 극이 통과하는 가장 좁은 폭 (10 단위) 이다.
+ */
+const NEAR_WHITE_MIN = 80;
+const NEAR_WHITE_SPREAD = 70;
+/** DoD 4 — 낮면 극 / 밤면 극 휘도비 하한. #1445 로 낮 밤 광원비가 줄어 `3 → 2` (`verify:773` 과 같은 배율). */
+const DAY_NIGHT_POLAR_RATIO = 2;
 const POLAR_BAND = 0.12; // disk 세로 극단 — |dy| ≥ (1−0.12)R (sin-space 0.88 — ICE ramp 0.84~0.92 완료 구간 포함, #783 measurement-first 하향 후 기준)
 const MAGENTA_TAU = 15; // DoD 3 — R>G+τ && B>G+τ
 // disk 픽셀 멤버십 임계 — 성운 배경 (lum ~8–15) 배제, 밤면 ambient (~30) 포함 (실측 보정).
@@ -923,7 +935,7 @@ async function runOcean(browser) {
     for (const e of frame.consoleErrors.slice(0, 10)) console.log(`      ${e}`);
   }
   console.log(
-    `  ↳ negative 프레임에 D5 술어 적용: 갭 ${neg.gap?.toFixed(4)} ≥ τ ${OCEAN_GAP_TAU} → ${neg.gap >= OCEAN_GAP_TAU ? 'PASS (판별력 없음 — 가드 실패)' : 'FAIL (기대대로 — 가드 작동)'}`,
+    `  ↳ [진단·비게이트] negative 프레임에 D5 술어 적용: 갭 ${neg.gap?.toFixed(4)} ≥ τ ${OCEAN_GAP_TAU} → ${neg.gap >= OCEAN_GAP_TAU ? 'PASS (D5 단독으로는 못 가른다 — 판별은 D6 · D6-b)' : 'FAIL (D5 단독으로도 가른다)'}`,
   );
   // 해안 밴드 진단 — **비-게이트**. 결정 2 의 해안 감쇠 항(변이 M-e)을 관측 가능하게 만든다.
   // 기본 focus 에서 이 대역은 sub-pixel 이라 게이트로 걸면 플레이키가 된다.
@@ -1065,7 +1077,7 @@ const OTHER_BODIES = ['mars', 'jupiter', 'moon'];
       const dod2 =
         on.eqGShare !== null && on.midGShare !== null && on.eqGShare > on.midGShare && onConsoleOk;
       const dod3 = on.magenta === 0 && onConsoleOk;
-      const dod4 = on.nightPolarLum < on.dayPolarLum / 3 && onConsoleOk;
+      const dod4 = on.nightPolarLum < on.dayPolarLum / DAY_NIGHT_POLAR_RATIO && onConsoleOk;
       console.log('\n=== 판정 (§A3.5) ===');
       console.log(
         `DoD 1 극관(낮면 남북): N ${on.north.whiteDayPct}% / S ${on.south.whiteDayPct}% (≥50, OFF N ${off.north.whiteDayPct}% / S ${off.south.whiteDayPct}%) · console err ON ${on.consoleErrors.length} / OFF ${off.consoleErrors.length} (== 0) → ${dod1 ? 'PASS' : 'FAIL'}`,
@@ -1077,7 +1089,7 @@ const OTHER_BODIES = ['mars', 'jupiter', 'moon'];
         `DoD 3 마젠타: ${on.magenta} px · console err ON ${on.consoleErrors.length} (== 0) → ${dod3 ? 'PASS' : 'FAIL'}`,
       );
       console.log(
-        `DoD 4 극 휘도: 밤면 ${on.nightPolarLum} < 낮면 ${on.dayPolarLum}/3=${(on.dayPolarLum / 3).toFixed(1)} · console err ON ${on.consoleErrors.length} (== 0) → ${dod4 ? 'PASS' : 'FAIL'}`,
+        `DoD 4 극 휘도: 밤면 ${on.nightPolarLum} < 낮면 ${on.dayPolarLum}/${DAY_NIGHT_POLAR_RATIO}=${(on.dayPolarLum / DAY_NIGHT_POLAR_RATIO).toFixed(1)} · console err ON ${on.consoleErrors.length} (== 0) → ${dod4 ? 'PASS' : 'FAIL'}`,
       );
       // 어느 프레임에서 났는지가 판정과 함께 보여야 한다 — 둘은 별도 context/page 라 서로 다른
       // 표본이고, 「콘솔 에러 N 건」 하나로 뭉뚱그리면 어느 축이 붉은지 로그에서 못 읽는다.

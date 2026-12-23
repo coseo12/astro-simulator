@@ -277,8 +277,10 @@ export const AMBIENT_GROUND_COLOR_RGB = { r: 0.15, g: 0.15, b: 0.18 } as const;
  * AMBIENT_SKY 는 HemisphericLight 의 `diffuse` (Babylon 기본 흰색 (1,1,1)), AMBIENT_UP 은 light
  * direction (0,1,0). 셰이더 hemispheric mix(ground, sky, dot(N,up)*0.5+0.5) 재현용.
  */
-export const SUN_INTENSITY = 2.5;
-export const SUN_DIFFUSE_RGB = { r: 1, g: 0.95, b: 0.8 } as const;
+// #1445 — 태양광 `2.5 → 1.0`, 색은 흰빛 (ADR `20261223-1445-body-tone-mapping.md` §4 결정 2 · 3). 환경광을 더한 낮 면
+// 계수가 최대 `1.3` 이라 `body-tone.ts` 곡선이 밝은 끝을 받을 수 있다. 환경광은 그대로다 (밤 면 불변 조건).
+export const SUN_INTENSITY = 1.0;
+export const SUN_DIFFUSE_RGB = { r: 1, g: 1, b: 1 } as const;
 export const AMBIENT_SKY_COLOR_RGB = { r: 1, g: 1, b: 1 } as const;
 export const AMBIENT_UP_DIR = { x: 0, y: 1, z: 0 } as const;
 
@@ -875,7 +877,7 @@ export interface SolarSystemSceneOptions {
    * 동작 (true 일 때): `SURFACE_TYPE_BY_BODY` 테이블 등록 body (등록 집합 = 그 테이블의 키) 의
    * high/mid variant 머티리얼을 절차 ShaderMaterial 로 교체 (base color = colorHint.hex 위 변조).
    * low (billboard) + tier-c (`forceOverride:'low'`) 는 자동 단색 (별도 코드 0 — ADR §결정 3).
-   * 미등록 body 는 테이블 부재로 자동 단색 (무회귀). ADR `docs/decisions/20260628-756-procedural-planet-surface.md`.
+   * 미등록 body 는 같은 셰이더의 `Plain` 타입 (무늬 없음, #1445). ADR `docs/decisions/20260628-756-procedural-planet-surface.md`.
    */
   surfaceDetail?: boolean;
 
@@ -1822,8 +1824,8 @@ export function createSolarSystemScene(
    * #1360 결정 G4 — 절차 셰이더 `uSunDirection` 의 기준점 (장면 단위). 달만 물리 위치
    * `모체 메시 + physicalLocal × bodyFrame.scale` 을 돌려주고, 그 밖은 `null` (셰이더가 메시 위치를 쓴다 — 현행).
    *
-   * 배율은 메시 위치에만 남고 위상은 배율 전 값을 쓴다 (principles §1 — rendering 시점 분리). 다른 위성은 `StandardMaterial`
-   * · `PointLight` 라 같은 화면 기하 위상이지만 범위 밖이다 — 「독립」 이 아니라 **미처리** (ADR §비-범위).
+   * 배율은 메시 위치에만 남고 위상은 배율 전 값을 쓴다 (principles §1 — rendering 시점 분리). 다른 위성은 메시
+   * 위치 기준이라 화면 기하 위상이지만 범위 밖이다 — 「독립」 이 아니라 **미처리** (ADR §비-범위).
    *
    * `bodyFrame.scale` 은 메시 위치가 마지막으로 쓰인 배율이다 (`updateAt` · `setTier` 두 지점) — 모체 메시 위치와 같은
    * 기준계라 차가 물리적으로 의미를 갖는다 (`syncSunLightPosition` 의 #1204 계약과 같은 논거).

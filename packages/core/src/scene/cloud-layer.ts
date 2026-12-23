@@ -27,6 +27,7 @@ import {
 } from '@babylonjs/core';
 import type { LoadedCelestialBody } from '../ephemeris/solar-system-loader.js';
 import type { SurfaceLightingArgs } from './body-mesh-factory.js';
+import { BODY_TONE_GLSL } from './body-tone.js';
 import { LOG_DEPTH_FRAGMENT_WRITE_GLSL, LOG_DEPTH_VERTEX_Z_GLSL } from './log-depth.js';
 import {
   ECLIPSE_SHADOW_GLSL,
@@ -192,6 +193,7 @@ uniform float cloudFrequency;
 uniform float cloudDetailFreqRatio;
 uniform float cloudDetailWeight;
 ${ECLIPSE_SHADOW_GLSL}
+${BODY_TONE_GLSL}
 // 3D hash — sin-free fract-mix (starfield.ts hash33 답습 — swiftshader/tier-c fps 보호).
 vec3 hash33(vec3 p) {
   p = fract(p * vec3(0.1031, 0.1030, 0.0973));
@@ -236,7 +238,7 @@ void main(void) {
   float hemiFactor = dot(N, ambientUp) * 0.5 + 0.5;
   vec3 ambientShade = ambientIntensity * mix(ambientGround, ambientSky, hemiFactor);
   float ndl = dot(N, uSunDirection);
-  float sunFactor = smoothstep(0.0, softTerminatorWidth, ndl);
+  float sunFactor = bodySunFactor(ndl, softTerminatorWidth);
   vec3 sunShade = sunIntensity * sunDiffuse * sunFactor;
   vec3 shade = ambientShade + sunShade;
   // #1360 PR3 결정 R3 (사용자 결정 Q-C (a)) — 일식 그림자. 표면 셰이더와 같은 함수 (ECLIPSE_SHADOW_GLSL 보간 — 사본 아님) ·
@@ -250,7 +252,8 @@ void main(void) {
   float d = mix(coarse, detail, cloudDetailWeight);
   float density = smoothstep(cloudCover, cloudCover + cloudSharpness, d);
 
-  vec3 col = clamp(cloudColor * shade, 0.0, 1.0);
+  // #1445 — 표면과 같은 곡선 (body-tone.ts 보간). rgb 에만 걸고 alpha 는 건드리지 않는다.
+  vec3 col = bodyTone(cloudColor * shade);
   gl_FragColor = vec4(col, density * cloudOpacity);
 
   // log-depth — 없으면 shell 이 표면 바깥에 있어도 지구 표면에 depth 거부돼 사라진다 (§A10.4 실측).

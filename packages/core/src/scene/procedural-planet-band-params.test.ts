@@ -17,7 +17,6 @@ import {
   GAS_BAND_AMPLITUDE,
   GAS_BAND_COUNT,
   GAS_TURBULENCE,
-  ICE_GIANT_ALBEDO_BY_BODY,
   SURFACE_BAND_PARAMS_BY_BODY,
   SURFACE_TYPE_BY_BODY,
   SurfaceType,
@@ -230,7 +229,7 @@ describe('#1274 — 밴드 uniform 바인딩이 해석 함수를 따른다 (Null
 
 // #1274 D13 육안 승인값 박제 (사용자 2026-10-04, 2라운드) — drift 시 시각 회귀 (#69).
 describe('#1274 D13 — IceGiant 승인값 박제 + 바인딩', () => {
-  const bound = (id: string): { band: SurfaceBandParams; albedo: number } => {
+  const bound = (id: string): SurfaceBandParams => {
     const engine = new NullEngine();
     const scene = new Scene(engine);
     scene.activeCamera = new ArcRotateCamera('cam', 0, Math.PI / 2, 50, Vector3.Zero(), scene);
@@ -239,12 +238,9 @@ describe('#1274 D13 — IceGiant 승인값 박제 + 바인딩', () => {
       const m = createProceduralPlanetMaterial(scene, body, `${id}-approved-mat`);
       const f = (m as unknown as { _floats: Record<string, number> })._floats;
       return {
-        band: {
-          amplitude: f.gasBandAmplitude!,
-          count: f.gasBandCount!,
-          turbulence: f.gasTurbulence!,
-        },
-        albedo: f.iceGiantAlbedo!,
+        amplitude: f.gasBandAmplitude!,
+        count: f.gasBandCount!,
+        turbulence: f.gasTurbulence!,
       };
     } finally {
       scene.dispose();
@@ -252,7 +248,7 @@ describe('#1274 D13 — IceGiant 승인값 박제 + 바인딩', () => {
     }
   };
 
-  it('uranus = 2차 r2b (밴드 0.12 / 6 / 0.06 · albedo 0.45) · neptune = 1차 a (0.10 / 6 / 0.06 · albedo 1)', () => {
+  it('uranus = 2차 r2b (밴드 0.12 / 6 / 0.06) · neptune = 1차 a (0.10 / 6 / 0.06)', () => {
     expect(SURFACE_BAND_PARAMS_BY_BODY.uranus).toEqual({
       amplitude: 0.12,
       count: 6,
@@ -263,32 +259,20 @@ describe('#1274 D13 — IceGiant 승인값 박제 + 바인딩', () => {
       count: 6,
       turbulence: 0.06,
     });
-    expect(ICE_GIANT_ALBEDO_BY_BODY).toEqual({ uranus: 0.45, neptune: 1, saturn: 0.5 });
   });
 
-  // #1419 ADR `20261030-1419` §5-A — saturn 동결값 (안 1 밴드 + albedo 0.50 — §4 Q4 saturn 예외).
-  it('saturn = #1419 §5-A 동결값 (밴드 0.08 / 10 / 0.05 · albedo 0.50) — 테이블 · 바인딩', () => {
+  // #1419 ADR `20261030-1419` §5-A — saturn 동결값 (안 1 밴드). albedo 배율은 #1445 가 지웠다.
+  it('saturn = #1419 §5-A 동결값 (밴드 0.08 / 10 / 0.05) — 테이블 · 바인딩', () => {
     expect(SURFACE_BAND_PARAMS_BY_BODY.saturn).toEqual({
       amplitude: 0.08,
       count: 10,
       turbulence: 0.05,
     });
-    expect(bound('saturn')).toEqual({
-      band: { amplitude: 0.08, count: 10, turbulence: 0.05 },
-      albedo: 0.5,
-    });
+    expect(bound('saturn')).toEqual({ amplitude: 0.08, count: 10, turbulence: 0.05 });
   });
 
   it('바인딩이 승인값을 따른다 (NullEngine — uniform 이 실제로 읽힌다)', () => {
-    expect(bound('uranus')).toEqual({
-      band: { amplitude: 0.12, count: 6, turbulence: 0.06 },
-      albedo: 0.45,
-    });
-    expect(bound('neptune')).toEqual({
-      band: { amplitude: 0.1, count: 6, turbulence: 0.06 },
-      albedo: 1,
-    });
-    // 비-IceGiant 는 albedo 1 (분기 4 밖에서 읽지 않는다).
-    expect(bound('jupiter').albedo).toBe(1);
+    expect(bound('uranus')).toEqual({ amplitude: 0.12, count: 6, turbulence: 0.06 });
+    expect(bound('neptune')).toEqual({ amplitude: 0.1, count: 6, turbulence: 0.06 });
   });
 });
