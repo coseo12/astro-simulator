@@ -1,4 +1,10 @@
-import { coords as coordsApi } from '@astro-simulator/core';
+import {
+  coords as coordsApi,
+  parentRelativePositionAt,
+  siderealPeriodOf,
+  twoBodyMu,
+  type OrbitPositionBody,
+} from '@astro-simulator/core';
 import type { CameraView, ViewDirectionLike } from '@astro-simulator/core/scene';
 import { Vector3 } from '@babylonjs/core';
 
@@ -14,8 +20,11 @@ const DEG = Math.PI / 180;
 const PHASE_RAD = 45 * DEG;
 /** 기울기 — 태양을 축으로 한 원뿔 위에서 가로축으로부터 올라간 각. 고리가 열리고 줄무늬는 거의 가로다 (§3-2). */
 const TILT_RAD = 25 * DEG;
-/** 모행성이 가릴 때 쓰는 큰 기울기. */
-const STEEP_TILT_RAD = 60 * DEG;
+/** 모행성이 가릴 때 기울기를 키우는 간격 · 끝 (태양과 기준 축이 놓인 면 위 — 왼쪽 · 오른쪽이 만난다). */
+const TILT_STEP_RAD = 5 * DEG;
+const MAX_TILT_RAD = 90 * DEG;
+/** 위성 공전 한 바퀴를 나누는 표본 수 (2° 간격 — 표본 사이는 {@link PARENT_RADIUS_MARGIN} 이 덮는다). */
+const ORBIT_SAMPLES = 180;
 /** 고리 법선과 태양이 이보다 나란하면 (지점의 천왕성) 고리 대신 황도 북극을 기준으로 쓴다. */
 const RING_POLE_MAX_ALIGNMENT = 0.98;
 /** 모행성 가림 판정에서 모행성 반경에 두는 여유. */
@@ -35,8 +44,8 @@ export interface SunlitViewInput {
   ringNormal: ViewDirectionLike | null;
   /** 위성만 — 가림을 검사할 모행성. */
   parent: {
-    /** 위성 → 모행성. */
-    toParent: ViewDirectionLike;
+    /** 위성 → 모행성, 공전 한 바퀴 ({@link toParentOverOrbit}). 카메라는 고른 방향 그대로 위성을 따라가므로 지금만 보면 안 된다. */
+    toParentOverOrbit: readonly ViewDirectionLike[];
     parentRadius: number;
     bodyRadius: number;
     /** 카메라가 설 거리. */
@@ -46,15 +55,38 @@ export interface SunlitViewInput {
 
 const toVector = (v: ViewDirectionLike) => new Vector3(v.x, v.y, v.z);
 
-/** 카메라와 위성 사이에 모행성이 오거나 카메라가 모행성 안에 들어가면 참 (시선 선분 ↔ 모행성 구). */
-function isBlockedByParent(
-  direction: Vector3,
-  parent: NonNullable<SunlitViewInput['parent']>,
-): boolean {
-  const toParent = toVector(parent.toParent);
-  const along = Math.min(parent.cameraDistance, Math.max(0, Vector3.Dot(toParent, direction)));
-  const clearance = toParent.subtract(direction.scale(along)).length();
-  return clearance <= parent.parentRadius * PARENT_RADIUS_MARGIN + parent.bodyRadius;
+/**
+ * 위성 → 모행성 벡터의 공전 한 바퀴 표본 (첫 표본 = 지금 장면). 궤도 모양 · 면은 데이터에서, 크기는 지금 장면 거리와의 비로 맞춘다
+ * (위성 궤도 시각 배율 · tier 배율은 한 위성 안에서 상수다). 궤도를 모르면 지금만 돌려준다.
+ */
+export function toParentOverOrbit(
+  body: OrbitPositionBody | undefined,
+  parent: OrbitPositionBody | undefined,
+  julianDate: number,
+  toParentNow: ViewDirectionLike,
+): ViewDirectionLike[] {
+  if (!body?.orbit || !parent) return [toParentNow];
+  const periodDays = siderealPeriodOf(body.orbit, twoBodyMu(parent.mass, body.mass)) / 86_400;
+  const localAt = (jd: number) => parentRelativePositionAt(body, parent, null, jd);
+  const scale = toVector(toParentNow).length() / Math.hypot(...localAt(julianDate));
+  const samples = [toParentNow];
+  for (let i = 1; i < ORBIT_SAMPLES; i++) {
+    const [x, y, z] = coordsApi.toScene(localAt(julianDate + (periodDays * i) / ORBIT_SAMPLES));
+    samples.push({ x: -x * scale, y: -y * scale, z: -z * scale });
+  }
+  return samples;
+}
+
+/** 이 방향으로 서 있을 때 공전 한 바퀴 중 모행성이 시선을 막거나 (선분 ↔ 구) 카메라를 삼키는 표본 수. */
+function countBlocked(direction: Vector3, parent: NonNullable<SunlitViewInput['parent']>): number {
+  const clearRadius = parent.parentRadius * PARENT_RADIUS_MARGIN + parent.bodyRadius;
+  let blocked = 0;
+  for (const sample of parent.toParentOverOrbit) {
+    const toParent = toVector(sample);
+    const along = Math.min(parent.cameraDistance, Math.max(0, Vector3.Dot(toParent, direction)));
+    if (toParent.subtract(direction.scale(along)).length() <= clearRadius) blocked++;
+  }
+  return blocked;
 }
 
 /** 햇빛 구도. 방향을 정할 수 없으면 (태양과 겹침 · 기준 축과 나란함 · 비유한 입력) `undefined`. */
@@ -83,17 +115,21 @@ export function sunlitView(input: SunlitViewInput): CameraView | undefined {
 
   const { parent } = input;
   if (!parent) return { viewDirection: first, viewUp: ECLIPTIC_NORTH_VIEW_UP };
-  // 가리면 반대쪽 → 더 큰 기울기 순으로 바꾼다. 위상각은 지킨다 (§4-2).
-  const candidates = [
-    first,
-    directionAt(TILT_RAD, RIGHT, up),
-    directionAt(STEEP_TILT_RAD, LEFT, up),
-    directionAt(STEEP_TILT_RAD, RIGHT, up),
-    directionAt(STEEP_TILT_RAD, LEFT, -up),
-    directionAt(STEEP_TILT_RAD, RIGHT, -up),
-  ];
-  return {
-    viewDirection: candidates.find((c) => !isBlockedByParent(c, parent)) ?? first,
-    viewUp: ECLIPTIC_NORTH_VIEW_UP,
-  };
+  // 한 바퀴 동안 안 가리는 가장 작은 기울기. 위상각은 지킨다. 없으면 가림이 가장 짧은 후보 (Amendment 1).
+  let best = first;
+  let bestBlocked = Infinity;
+  for (const vertical of [up, -up]) {
+    for (let tilt = TILT_RAD; tilt <= MAX_TILT_RAD + 1e-9; tilt += TILT_STEP_RAD) {
+      for (const side of [LEFT, RIGHT]) {
+        const candidate = directionAt(tilt, side, vertical);
+        const blocked = countBlocked(candidate, parent);
+        if (blocked < bestBlocked) {
+          best = candidate;
+          bestBlocked = blocked;
+        }
+        if (blocked === 0) return { viewDirection: best, viewUp: ECLIPTIC_NORTH_VIEW_UP };
+      }
+    }
+  }
+  return { viewDirection: best, viewUp: ECLIPTIC_NORTH_VIEW_UP };
 }

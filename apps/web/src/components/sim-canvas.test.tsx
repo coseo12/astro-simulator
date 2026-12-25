@@ -191,6 +191,7 @@ describe('resolveEntryView — 적용 우선순위 (#1459)', () => {
     ringNormalOf: (id) =>
       id === 'saturn' ? { x: 0, y: -0.45, z: -Math.sqrt(1 - 0.45 ** 2) } : null,
     visualRadiusOf,
+    toParentOverOrbit: (_id, toParentNow) => [toParentNow],
   };
   const SETTLED = { viewDirection: { x: 1, y: 0, z: 0 }, viewUp: { x: 0, y: 1, z: 0 } };
   const dot = (a: V, b: V) => a.x * b.x + a.y * b.y + a.z * b.z;

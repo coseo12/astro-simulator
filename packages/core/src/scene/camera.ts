@@ -203,8 +203,8 @@ export function attachWasdControl(
 
     const forward = camera.getDirection(Vector3.Forward());
     const viewUp = camera.upVector;
-    // right = forward × viewUp (정규직교 strafe 축).
-    const right = Vector3.Cross(forward, viewUp);
+    // 화면 오른쪽 = viewUp × forward (Babylon 왼손 좌표계). 순서를 바꾸면 D 가 화면 왼쪽으로 간다 (#1459 에서 고쳤다).
+    const right = Vector3.Cross(viewUp, forward);
 
     // 눌린 키 → 방향 합벡터 누적. 대각 이동이 √2/√3 가속되지 않도록 합산 후 정규화.
     const move = Vector3.Zero();

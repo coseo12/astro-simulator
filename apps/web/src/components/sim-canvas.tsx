@@ -5,6 +5,7 @@ import {
   scene as sceneApi,
   gpu as gpuApi,
   coords as coordsApi,
+  ephemeris as ephemerisApi,
   isAbsoluteFocusView,
   isRPhaseFocusable,
   type EventFocusView,
@@ -59,8 +60,9 @@ import {
 import { SimCommandProvider } from '@/core/sim-context';
 import { BodyLabels, type LabelDragThresholdPx } from './layout/body-labels';
 import { useSimStore, type FocusViewRequest } from '@/store/sim-store';
+import { indexBodies } from '@/lib/body-distance';
 import { isFocusInExpandedPopup } from '@/lib/expanded-popup';
-import { ECLIPTIC_NORTH_VIEW_UP, sunlitView } from '@/lib/sunlit-view';
+import { ECLIPTIC_NORTH_VIEW_UP, sunlitView, toParentOverOrbit } from '@/lib/sunlit-view';
 import { getBodyScale, getBodyScaleForP, DEFAULT_BODY_SCALE_P } from '@/constants/body-scale';
 import { parseBodyScaleP } from '@/core/parse-body-scale-p';
 // #1234 C2-H3 — 부팅 단계 계측 (dev 전용 기록기. prod 에서는 호출이 즉시 반환하고
@@ -243,6 +245,8 @@ export interface EntryViewScene extends FocusViewScene {
   ringNormalOf: (bodyId: string) => ViewDirectionLike | null;
   /** 회전과 무관한 보이는 반경 (`resolveMeshVisualRadius`). bounding sphere 는 실제보다 크고 자전에 따라 흔들린다. */
   visualRadiusOf: (bodyId: string) => number;
+  /** 위성 → 모행성의 공전 한 바퀴 표본 (`toParentOverOrbit`). */
+  toParentOverOrbit: (bodyId: string, toParentNow: ViewDirectionLike) => ViewDirectionLike[];
 }
 
 /**
@@ -311,7 +315,7 @@ function resolveSunlitView(
     parent:
       parentId !== null && parent
         ? {
-            toParent: subtract(parent, body),
+            toParentOverOrbit: scene.toParentOverOrbit(bodyId, subtract(parent, body)),
             parentRadius: scene.visualRadiusOf(parentId),
             bodyRadius: scene.visualRadiusOf(bodyId),
             cameraDistance,
@@ -1336,6 +1340,7 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
         // `facing-parent` = 모체 메시 쪽 (월식 — 달의 지구 쪽 반구, #1360 PR3 일식 — 지구의 태양 쪽 반구). 지구 → 달 방향은
         // 위성 배율과 무관하게 물리 방향 그대로라 (배율은 반경 방향 스칼라) 메시 위치의 차로 충분하다 (지구 → 태양은 배율 없음).
         // 요청 소비 (store) 는 여기서, 방향 · 위 방향 계산은 순수 함수 `resolveEntryView` 에서 한다 (단위 테스트 대상).
+        const bodiesById = indexBodies(ephemerisApi.getSolarSystem().bodies);
         const focusViewScene: EntryViewScene = {
           positionOf: (id) => {
             const mesh = solar.meshes.get(id);
@@ -1348,6 +1353,12 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
           visualRadiusOf: (id) => {
             const mesh = solar.meshes.get(id);
             return mesh ? sceneApi.resolveMeshVisualRadius(mesh) : 0;
+          },
+          // 시각은 UTC 그대로 쓴다 — 역학시와의 차 (약 70 초) 는 궤도면을 고르는 데 의미가 없다.
+          toParentOverOrbit: (id, toParentNow) => {
+            const body = bodiesById.get(id);
+            const parent = body?.parentId ? bodiesById.get(body.parentId) : undefined;
+            return toParentOverOrbit(body, parent, instance.time.julianDate, toParentNow);
           },
         };
         const consumeFocusView = (bodyId: string, cameraDistance: number) => {

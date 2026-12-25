@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { coords as coordsApi, ephemeris, resolveBodyChainPosition } from '@astro-simulator/core';
+import {
+  coords as coordsApi,
+  ephemeris,
+  resolveBodyChainPosition,
+  siderealPeriodOf,
+  twoBodyMu,
+} from '@astro-simulator/core';
 import {
   FOCUS_USER_RADIUS_MULTIPLIER_SATELLITE,
   getOrbitVisualScale,
@@ -7,7 +13,7 @@ import {
 } from '@astro-simulator/core/scene';
 import { getBodyScale } from '@/constants/body-scale';
 import { indexBodies } from './body-distance';
-import { sunlitView, type SunlitViewInput } from './sunlit-view';
+import { sunlitView, toParentOverOrbit, type SunlitViewInput } from './sunlit-view';
 
 /**
  * #1459 — 햇빛 구도 (ADR `20261224-1459` §4-1 · §4-2 · §4-6). 기대값은 식을 다시 쓰지 않고 계약 (위상각 · 화면에서 태양 · 북극이 오는
@@ -106,40 +112,56 @@ describe('#1459 §4-2 — 위성은 모행성에 가리지 않는다', () => {
   const renderRadius = (id: string) => bodies.get(id)!.radius * getBodyScale(id);
   /** box 외접구 (`boundingSphere.radiusWorld` 의 최솟값) — 카메라 거리의 기준 반경. */
   const BOUNDING_FACTOR = Math.sqrt(3);
-  const SAMPLES = 400;
-  const STEP_DAYS = 0.913;
+  /** 고르는 시각 — 목성 공전 (11.9년) 을 넘게 훑는다. */
+  const PICKS = 24;
+  const PICK_STEP_DAYS = 197.3;
+  /** 고른 뒤 한 바퀴를 나누는 수 — 구현의 표본 (180) 과 어긋나게 잡는다. */
+  const PHASES = 97;
 
   it('표본이 비어 있지 않다 (공허 통과 방지)', () => {
     expect(satellites.length).toBeGreaterThanOrEqual(16);
   });
 
   it.each(satellites.map((s) => s.id))(
-    '%s — 여러 시각에서 시선이 모행성을 지나지 않고 위상각 45° 를 지킨다',
+    '%s — 고른 방향을 그대로 두고 한 바퀴 공전해도 시선이 모행성을 지나지 않고 위상각은 45° 다',
     (id) => {
-      const parentId = bodies.get(id)!.parentId!;
+      const body = bodies.get(id)!;
+      const parentId = body.parentId!;
       const parentRadius = renderRadius(parentId);
       const bodyRadius = renderRadius(id);
       const cameraDistance = bodyRadius * BOUNDING_FACTOR * FOCUS_USER_RADIUS_MULTIPLIER_SATELLITE;
+      const periodDays =
+        siderealPeriodOf(body.orbit!, twoBodyMu(bodies.get(parentId)!.mass, body.mass)) / 86_400;
+      // 장면과 같은 배치 — 모행성은 물리 위치, 위성은 모행성 기준 위치 × 궤도 시각 배율.
+      const toParentAt = (jd: number) => {
+        const [x, y, z] = resolveBodyChainPosition(bodies, id, jd)!.local!;
+        return scale(fromData(x, y, z), -getOrbitVisualScale(parentId, id));
+      };
       let blocked = 0;
-      for (let i = 0; i < SAMPLES; i++) {
-        const jd = 2461399 + i * STEP_DAYS;
-        // 장면과 같은 배치 — 모행성은 물리 위치, 위성은 모행성 기준 위치 × 궤도 시각 배율.
+      for (let i = 0; i < PICKS; i++) {
+        const jd = 2461399 + i * PICK_STEP_DAYS;
         const [px, py, pz] = resolveBodyChainPosition(bodies, parentId, jd)!.world;
-        const [lx, ly, lz] = resolveBodyChainPosition(bodies, id, jd)!.local!;
-        const toParent = scale(fromData(lx, ly, lz), -getOrbitVisualScale(parentId, id));
-        const toSun = sub(toParent, fromData(px, py, pz));
+        const toSun = sub(toParentAt(jd), fromData(px, py, pz));
         const { viewDirection } = sunlitView({
           toSun,
           ringNormal: null,
-          parent: { toParent, parentRadius, bodyRadius, cameraDistance },
+          parent: {
+            toParentOverOrbit: toParentOverOrbit(body, bodies.get(parentId), jd, toParentAt(jd)),
+            parentRadius,
+            bodyRadius,
+            cameraDistance,
+          },
         })!;
         expect(Math.acos(dot(viewDirection, unit(toSun))) * DEG).toBeCloseTo(45, 5);
-        // 카메라 → 위성 선분을 잘게 나눠 모행성 표면까지의 거리를 직접 잰다.
-        for (let k = 0; k <= 200; k++) {
-          const point = scale(viewDirection, (cameraDistance * k) / 200);
-          if (len(sub(point, toParent)) <= parentRadius) {
-            blocked++;
-            break;
+        for (let n = 0; n < PHASES; n++) {
+          const toParent = toParentAt(jd + (periodDays * n) / PHASES);
+          // 카메라 → 위성 선분을 잘게 나눠 모행성 표면까지의 거리를 직접 잰다.
+          for (let k = 0; k <= 60; k++) {
+            const point = scale(viewDirection, (cameraDistance * k) / 60);
+            if (len(sub(point, toParent)) <= parentRadius) {
+              blocked++;
+              break;
+            }
           }
         }
       }
@@ -147,31 +169,55 @@ describe('#1459 §4-2 — 위성은 모행성에 가리지 않는다', () => {
     },
   );
 
-  it('첫 구도가 가리면 반대쪽 → 큰 기울기 순서로 바꾼다', () => {
+  it('첫 구도가 가리면 반대쪽 → 5° 씩 큰 기울기 순서로 바꾼다', () => {
     const toSun = sunAt(0);
-    const viewWithParentAt = (direction: V, parentRadius: number) =>
+    const viewWithParentsAt = (directions: readonly V[], parentRadius: number) =>
       sunlitView({
         toSun,
         ringNormal: null,
         parent: {
-          toParent: scale(unit(direction), 10),
+          toParentOverOrbit: directions.map((d) => scale(unit(d), 10)),
           parentRadius,
           bodyRadius: 0.1,
           cameraDistance: 50,
         },
       })!.viewDirection;
     const sunOnScreenRight = (dir: V) => dot(screenAxes(dir, NORTH).right, toSun) > 0;
+    const elevationAtTilt = (tilt: number) => Math.sin(45 / DEG) * Math.sin(tilt / DEG);
 
     const first = sunlitView(plain(toSun))!.viewDirection;
     // 첫 구도 정면의 작은 모행성 → 같은 기울기의 반대쪽.
-    const second = viewWithParentAt(first, 1);
+    const second = viewWithParentsAt([first], 1);
     expect(sunOnScreenRight(second)).toBe(true);
-    expect(dot(second, NORTH)).toBeCloseTo(dot(first, NORTH), 9);
-    // 두 구도를 아래쪽에서 함께 덮는 큰 모행성 → 기울기를 키운 왼쪽. 위상각은 그대로다.
-    const below = sub(scale(toSun, Math.cos(30 / DEG)), scale(NORTH, Math.sin(30 / DEG)));
-    const third = viewWithParentAt(below, 8.27);
+    expect(dot(second, NORTH)).toBeCloseTo(elevationAtTilt(25), 9);
+    // 지금은 비어 있어도 한 바퀴 안에 양쪽을 모두 지나면 → 기울기를 키운 왼쪽.
+    const away = scale(toSun, -1);
+    const third = viewWithParentsAt([away, first, second], 0.6);
     expect(sunOnScreenRight(third)).toBe(false);
-    expect(dot(third, NORTH)).toBeCloseTo(Math.sin(45 / DEG) * Math.sin(60 / DEG), 9);
+    expect(dot(third, NORTH)).toBeCloseTo(elevationAtTilt(35), 9);
     expect(Math.acos(dot(third, toSun)) * DEG).toBeCloseTo(45, 6);
+  });
+
+  it('어느 후보로도 피할 수 없으면 가림이 가장 짧은 후보를 고른다', () => {
+    const toSun = sunAt(0);
+    const first = sunlitView(plain(toSun))!.viewDirection;
+    const at = (d: V, k: number) => scale(unit(d), k);
+    // 모행성 안에 있는 시각 하나는 어떤 방향으로도 못 피하고, 첫 구도 정면은 피할 수 있다.
+    const { viewDirection } = sunlitView({
+      toSun,
+      ringNormal: null,
+      parent: {
+        toParentOverOrbit: [at(toSun, 0.5), at(first, 10)],
+        parentRadius: 1,
+        bodyRadius: 0.1,
+        cameraDistance: 50,
+      },
+    })!;
+    expect(dot(viewDirection, first)).toBeLessThan(0.99);
+  });
+
+  it('궤도를 모르면 지금 위치만 본다', () => {
+    const now = { x: 1, y: 2, z: 3 };
+    expect(toParentOverOrbit(undefined, undefined, 2461399, now)).toEqual([now]);
   });
 });
