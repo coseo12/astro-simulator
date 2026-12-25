@@ -18,7 +18,7 @@ import { orbitMu } from '../physics/kepler.js';
 import { elementsAt, parentRelativePositionAt } from '../physics/orbit-elements-at.js';
 import { clockJdToTt } from '../time/delta-t.js';
 import { FloatingOrigin } from '../coords/floating-origin.js';
-import { axialToScene, fromSceneZ, toSceneZ } from '../coords/scene-handedness.js';
+import { axialToScene, fromSceneZ, SCENE_Z_SIGN, toSceneZ } from '../coords/scene-handedness.js';
 import type { Vec3Double } from '../coords/vec3.js';
 import {
   NBodyEngine,
@@ -460,6 +460,11 @@ export interface SolarSystemSceneHandles {
    * 사용. id 미존재 시 `undefined` 반환 (호출자 fallback). ADR §Amendment 3 §식 후보 2 정합.
    */
   getBodyParentId: (id: string) => string | null | undefined;
+  /**
+   * #1459 — 고리 천체의 고리 면 법선 (장면 좌표 단위 벡터, 황도 북쪽을 향한 면). 고리가 없으면 `null`.
+   * `sim-canvas.tsx` 의 햇빛 시점이 기울기 기준으로 쓴다 (ADR `20261224-1459` §4-2).
+   */
+  getRingNormal: (id: string) => Vector3 | null;
   /** 런타임 엔진 전환. 현재 jd에서 Newton 초기 상태 재빌드 (심리스). */
   setPhysicsEngine: (kind: PhysicsEngineKind) => void;
   /** 현재 활성 엔진 */
@@ -1224,6 +1229,8 @@ export function createSolarSystemScene(
   // ring-anchor: ring 있는 body 의 ring disc 를 host 자전에서 격리하는 비회전 tilt-only 노드
   // (ADR §A2.3 결정 1 — wobble 구조적 0). host 자전은 host mesh 에 직접, ring 은 이 anchor 자식으로.
   const ringAnchors = new Map<string, TransformNode>();
+  // #1459 — 고리 면 법선 조회용. 한 천체의 고리 층은 모두 같은 면이라 첫 층만 둔다.
+  const ringDiscs = new Map<string, Mesh>();
   // 자전각 quaternion 재사용 버퍼 (매 프레임 alloc 0 — cross-validate 고유 발견 1). body 별 out 은 각
   // mesh.rotationQuaternion 이 소유하므로 여기선 spin/tilt 중간 버퍼만 공유 (단일 프레임 순차 계산).
   const tmpSpinQuat = new Quaternion();
@@ -1381,6 +1388,7 @@ export function createSolarSystemScene(
       });
     }
     disposables.push({ dispose: () => handles.dispose() });
+    if (handles.meshes[0]) ringDiscs.set(body.id, handles.meshes[0]);
 
     // #782 §A2.3 결정 1 — ring wobble 격리. selfRotation + 이 body 가 자전하면 host mesh 가 spin 하는데
     // ring disc 가 host 자식이면 함께 spin → ring tilt 가 자전축 주위로 wobble (R8 세로 고리 붕괴).
@@ -3965,6 +3973,15 @@ export function createSolarSystemScene(
   // 첫 `updateAt` — 전 body 위치 해석 + mesh/궤도선 좌표 반영 (프레임 경로와 같은 함수).
   phase('scene:initial-update');
 
+  const getRingNormal = (id: string): Vector3 | null => {
+    const disc = ringDiscs.get(id);
+    if (!disc) return null;
+    disc.computeWorldMatrix(true);
+    // disc 의 local 법선은 Z 다 (ring-shader `RING_DISC_BASE_TILT_X`). 양면이라 부호가 없으므로 황도 북쪽 면으로 맞춘다.
+    const normal = disc.getDirection(Vector3.Forward()).normalize();
+    return normal.z * SCENE_Z_SIGN < 0 ? normal.negate() : normal;
+  };
+
   // R4 #539 Amendment 3 — body id → parentId lookup (focus multiplier 분기 입력).
   // sim-canvas syncFocusToScene 의 식 후보 2 적용 SSoT. id 미존재 시 undefined 반환.
   const getBodyParentId = (id: string): string | null | undefined => {
@@ -3992,6 +4009,7 @@ export function createSolarSystemScene(
     updateTierByCamera,
     getBodyState,
     getBodyParentId,
+    getRingNormal,
     setPhysicsEngine,
     getPhysicsEngine,
     setBodyMassMultiplier,

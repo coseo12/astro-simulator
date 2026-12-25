@@ -26,10 +26,12 @@ export {
   // #790 — focus body 시각 반경 기반 lowerRadiusLimit 하한 (mesh 내부 진입 암전 차단).
   FOCUS_LOWER_RADIUS_SURFACE_MARGIN,
   computeFocusLowerRadiusFloor,
+  // #1459 — 햇빛 시점의 모행성 가림 판정 (회전과 무관한 보이는 반경).
+  resolveMeshVisualRadius,
   // #1390 Amendment 1 — 고정 시점 각 → `viewDirection`.
   arcAnglesToViewDirection,
 } from './camera-controller.js';
-export type { FocusTarget, ViewDirectionLike } from './camera-controller.js';
+export type { CameraView, FocusTarget, ViewDirectionLike } from './camera-controller.js';
 // R4 #539 Amendment 3 — satellite focus multiplier 분기 SSoT.
 export {
   FOCUS_USER_RADIUS_MULTIPLIER_SATELLITE,

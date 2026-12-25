@@ -56,6 +56,7 @@ import {
   hideDomOverlays,
   launchBrowser,
   resolveBaseUrl,
+  pinFirstScreenView,
   waitForLodSettle,
   withBrowser,
 } from '../../../scripts/browser-verify-utils.mjs';
@@ -174,6 +175,8 @@ async function setupPage(browser, baseUrl, query, label, settleOptions = {}) {
   // #1219 · #1228 B1 — 캔버스 위 DOM (HUD · 토스트) 이 캡처에 섞이지 않게 숨긴다 (캔버스 개수 fail-fast 포함).
   // 페이지 스타일 규칙이라 이후 등장하는 토스트 (focus 1500ms 뒤) 에도 적용된다.
   await hideDomOverlays(page);
+  // #1459 — 햇빛 시점 대신 첫 화면 각에서 잰다 (임계 무변경).
+  await pinFirstScreenView(page);
   await page.evaluate((jd) => {
     window.__simCore.command({ type: 'jumpToJulianDate', julianDate: jd });
     window.__simCore.command({ type: 'pause' });

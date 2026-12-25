@@ -210,6 +210,28 @@ describe('#699 Q/E 월드 절대 up', () => {
   });
 });
 
+describe('#1459 — 이동 축은 camera.upVector 를 따른다', () => {
+  // 햇빛 시점: 화면 위 = 황도 북극 (장면 −Z), 시선은 황도면에서 25° 아래로.
+  const UP = new Vector3(0, 0, -1);
+  const FORWARD = new Vector3(Math.cos(0.436), 0, Math.sin(0.436));
+
+  it('Q 는 화면 위 축 (−Z), D 는 시선과 그 축에 모두 수직인 방향으로 움직인다', () => {
+    const h = makeHarness({ forward: FORWARD, radius: 100, deltaTimeMs: 16, upVector: UP });
+    h.handle.setEnabled(true);
+    h.press('q');
+    h.frame();
+    const vertical = h.camera.target.normalizeToNew();
+    expect(Vector3.Dot(vertical, UP)).toBeCloseTo(1, 9);
+
+    h.handle.clearKeys();
+    h.camera.target.setAll(0);
+    h.press('d');
+    h.frame();
+    const strafe = h.camera.target.normalizeToNew();
+    expect(Vector3.Dot(strafe, Vector3.Cross(FORWARD, UP).normalize())).toBeCloseTo(1, 9);
+  });
+});
+
 describe('#699 토글 + reset(clearKeys) + detach', () => {
   it('setEnabled(false) → 이동 0 (focus follow 충돌 회피)', () => {
     const h = makeHarness({ forward: new Vector3(0, 0, 1), radius: 100, deltaTimeMs: 16 });

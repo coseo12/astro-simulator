@@ -3,9 +3,10 @@
  *
  * - 변환식이 Babylon ArcRotate 위치식의 역이다 — 각을 넣어 만든 카메라 위치의 방향이 요청 방향과 같다.
  * - `alpha` 는 짧은 쪽으로 돈다 (`|Δ| ≤ π`) · `beta` 는 카메라 한계로 잘린다 · 극 방향은 `alpha` 유지.
- * - `focusOn` 은 `viewDirection` 이 있을 때만 alpha · beta 애니메이션을 더한다 (생략 = 현행 — 시점 각 유지).
+ * - `focusOn` · `reset` 은 `viewDirection` 이 있을 때만 시점 자세를 돌린다. #1459 — 시선과 화면 위를 한 묶음으로 구면 보간하므로 도중
+ *   프레임과 끝 자세를 실제 렌더 프레임을 돌려 확인한다.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ArcRotateCamera, MeshBuilder, NullEngine, Scene, Vector3 } from '@babylonjs/core';
 import {
   arcAnglesToViewDirection,
@@ -18,7 +19,31 @@ import { DEFAULT_CAMERA_ALPHA, DEFAULT_CAMERA_BETA } from './camera.js';
 const disposers: Array<() => void> = [];
 afterEach(() => {
   for (const d of disposers.splice(0)) d();
+  vi.useRealTimers();
 });
+
+/** 전환 시간 (`TRANSITION_MS` 300) 보다 넉넉히 긴 프레임 수 (16 ms 간격). */
+const SETTLE_FRAMES = 25;
+
+/** 16 ms 간격으로 렌더 프레임을 돌린다. `vi.useFakeTimers()` 뒤에 부른다 (Babylon 애니메이션 시계 = `Date.now`). */
+function renderFrames(scene: Scene, count: number, onFrame?: () => void): void {
+  for (let i = 0; i < count; i++) {
+    vi.advanceTimersByTime(16);
+    scene.render();
+    onFrame?.();
+  }
+}
+
+/** 화면에 실제로 쓰인 시선 (대상 → 카메라) 과 화면 위 (둘 다 world). */
+function screenFrame(camera: ArcRotateCamera): { dir: Vector3; up: Vector3 } {
+  camera.getViewMatrix(true);
+  return {
+    dir: camera.position.subtract(camera.target).normalize(),
+    up: camera.getDirection(Vector3.Up()).normalize(),
+  };
+}
+const angleDeg = (a: Vector3, b: Vector3) =>
+  (Math.acos(Math.min(1, Math.max(-1, Vector3.Dot(a, b)))) * 180) / Math.PI;
 
 function makeCamera() {
   const engine = new NullEngine();
@@ -79,35 +104,38 @@ describe('#1360 PR2 — viewDirectionToArcAngles', () => {
   });
 });
 
-describe('#1360 PR2 — CameraController.focusOn viewDirection', () => {
-  function animatedProperties(scene: Scene, camera: ArcRotateCamera): Map<string, number> {
-    const out = new Map<string, number>();
-    for (const animatable of scene.getAllAnimatablesByTarget(camera)) {
-      for (const runtime of animatable.getAnimations()) {
-        const keys = runtime.animation.getKeys();
-        out.set(runtime.animation.targetProperty, keys[keys.length - 1]!.value as number);
-      }
+/** 카메라에 걸린 애니메이션의 (속성 → 끝 값). */
+function animatedProperties(scene: Scene, camera: ArcRotateCamera): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const animatable of scene.getAllAnimatablesByTarget(camera)) {
+    for (const runtime of animatable.getAnimations()) {
+      const keys = runtime.animation.getKeys();
+      out.set(runtime.animation.targetProperty, keys[keys.length - 1]!.value as number);
     }
-    return out;
   }
+  return out;
+}
 
-  it('viewDirection 이 있으면 alpha · beta 를 그 방향 각으로 애니메이션한다', () => {
+describe('#1360 PR2 — CameraController.focusOn viewDirection', () => {
+  it('viewDirection 이 있으면 전환이 끝났을 때 alpha · beta 가 그 방향 각이다', () => {
+    vi.useFakeTimers();
     const { scene, camera } = makeCamera();
     const mesh = MeshBuilder.CreateSphere('m', { diameter: 2 }, scene);
     mesh.position.set(5, 0, 0);
     const controller = new CameraController(camera, scene);
     const dir = new Vector3(-0.6, -0.72, 0.35);
-    controller.focusOn({ mesh, radius: 8, viewDirection: dir });
-    const props = animatedProperties(scene, camera);
     const expected = viewDirectionToArcAngles(
       dir,
       0.3,
       camera.lowerBetaLimit,
       camera.upperBetaLimit,
     );
-    expect(props.get('alpha')).toBeCloseTo(expected.alpha, 12);
-    expect(props.get('beta')).toBeCloseTo(expected.beta, 12);
-    expect(props.get('radius')).toBe(8);
+    controller.focusOn({ mesh, radius: 8, viewDirection: dir });
+    renderFrames(scene, SETTLE_FRAMES);
+    expect(camera.alpha).toBeCloseTo(expected.alpha, 12);
+    expect(camera.beta).toBeCloseTo(expected.beta, 12);
+    expect(camera.radius).toBe(8);
+    expect(camera.target.subtract(mesh.absolutePosition).length()).toBeLessThan(1e-9);
   });
 
   it('viewDirection 생략 — alpha · beta 애니메이션 없음 (현행 — 시점 각 유지)', () => {
@@ -123,17 +151,6 @@ describe('#1360 PR2 — CameraController.focusOn viewDirection', () => {
 });
 
 describe('#1390 Amendment 1 — arcAnglesToViewDirection · CameraController.reset viewDirection', () => {
-  function animatedProperties(scene: Scene, camera: ArcRotateCamera): Map<string, number> {
-    const out = new Map<string, number>();
-    for (const animatable of scene.getAllAnimatablesByTarget(camera)) {
-      for (const runtime of animatable.getAnimations()) {
-        const keys = runtime.animation.getKeys();
-        out.set(runtime.animation.targetProperty, keys[keys.length - 1]!.value as number);
-      }
-    }
-    return out;
-  }
-
   it('각 → 방향 → 각 왕복 (앱 첫 화면 각) — Babylon 위치 방향과 같다', () => {
     const { camera } = makeCamera();
     const angles = { alpha: DEFAULT_CAMERA_ALPHA, beta: DEFAULT_CAMERA_BETA };
@@ -146,7 +163,8 @@ describe('#1390 Amendment 1 — arcAnglesToViewDirection · CameraController.res
     expect(back.beta).toBeCloseTo(DEFAULT_CAMERA_BETA, 12);
   });
 
-  it('reset 에 viewDirection 을 주면 시작 각과 무관하게 같은 alpha · beta 로 애니메이션한다', () => {
+  it('reset 에 viewDirection 을 주면 시작 각과 무관하게 같은 alpha · beta 로 끝난다', () => {
+    vi.useFakeTimers();
     const angles = { alpha: DEFAULT_CAMERA_ALPHA, beta: DEFAULT_CAMERA_BETA };
     for (const [alpha0, beta0] of [
       [0.3, 1.1],
@@ -158,16 +176,14 @@ describe('#1390 Amendment 1 — arcAnglesToViewDirection · CameraController.res
       camera.beta = beta0;
       const controller = new CameraController(camera, scene);
       controller.reset(35, undefined, arcAnglesToViewDirection(angles));
-      const props = animatedProperties(scene, camera);
-      expect(props.get('beta')).toBeCloseTo(DEFAULT_CAMERA_BETA, 12);
-      // alpha 는 짧은 쪽 — 2π 배수 차이까지 같은 방향.
-      const k = (props.get('alpha')! - DEFAULT_CAMERA_ALPHA) / (2 * Math.PI);
-      expect(k).toBeCloseTo(Math.round(k), 9);
-      expect(props.get('radius')).toBe(35);
+      renderFrames(scene, SETTLE_FRAMES);
+      expect(camera.beta).toBeCloseTo(DEFAULT_CAMERA_BETA, 12);
+      expect(camera.alpha).toBeCloseTo(DEFAULT_CAMERA_ALPHA, 12);
+      expect(camera.radius).toBe(35);
     }
   });
 
-  it('reset 인자 생략 — alpha · beta 애니메이션 없음 (관찰 · 연구 모드 reset 현행 유지)', () => {
+  it('reset 인자 생략 — alpha · beta 애니메이션 없음 (각을 지정하지 않는 계약)', () => {
     const { scene, camera } = makeCamera();
     const controller = new CameraController(camera, scene);
     controller.reset(35);
@@ -183,54 +199,31 @@ describe('#1390 PR3 (Amendment 2) — FocusTarget.viewUp (from-sun 의 황도 �
   /** 황도 북극 (장면 — #1366 `S_z`). */
   const ECLIPTIC_NORTH = new Vector3(0, 0, -1);
 
-  function finalAngles(scene: Scene, camera: ArcRotateCamera): { alpha: number; beta: number } {
-    const out = { alpha: camera.alpha, beta: camera.beta };
-    for (const animatable of scene.getAllAnimatablesByTarget(camera)) {
-      for (const runtime of animatable.getAnimations()) {
-        const keys = runtime.animation.getKeys();
-        const v = keys[keys.length - 1]!.value as number;
-        if (runtime.animation.targetProperty === 'alpha') out.alpha = v;
-        if (runtime.animation.targetProperty === 'beta') out.beta = v;
-      }
-    }
-    return out;
-  }
-
-  /** 애니메이션 끝 각을 카메라에 넣고 (대상 → 카메라 방향, 카메라 공간의 위 방향) 을 읽는다. */
-  function settledView(scene: Scene, camera: ArcRotateCamera) {
-    const { alpha, beta } = finalAngles(scene, camera);
-    scene.stopAllAnimations();
-    camera.alpha = alpha;
-    camera.beta = beta;
-    camera.getViewMatrix(true);
-    const dir = camera.position.subtract(camera.target).normalize();
-    return { dir, view: camera.getViewMatrix() };
-  }
-
   it('지점 (至點) 처럼 시점 방향이 장면 +Y 와 평행해도 정확히 그 방향이고, 황도 북극이 화면 위다', () => {
     // 기본 위 (+Y) 로는 beta 가 한계 0.01 rad 에 잘려 0.57° 벗어나고 alpha 가 이전 값에 묶인다 (실측 — 사이각 0.189°).
+    vi.useFakeTimers();
     for (const d of [new Vector3(0.006, 1, 0), new Vector3(-0.006, -1, 0), new Vector3(1, 0, 0)]) {
       const { scene, camera } = makeCamera();
       const mesh = MeshBuilder.CreateSphere('m', { diameter: 2 }, scene);
       const controller = new CameraController(camera, scene);
       controller.focusOn({ mesh, radius: 8, viewDirection: d, viewUp: ECLIPTIC_NORTH });
+      renderFrames(scene, SETTLE_FRAMES);
       expect(camera.upVector.equalsWithEpsilon(ECLIPTIC_NORTH, 1e-12)).toBe(true);
-      const { dir, view } = settledView(scene, camera);
+      const { dir, up } = screenFrame(camera);
       expect(Vector3.Dot(dir, d.normalizeToNew())).toBeCloseTo(1, 9);
-      // 카메라 공간 (Babylon 왼손 — +y 화면 위) 에서 황도 북극의 방향.
-      const up = Vector3.TransformNormal(ECLIPTIC_NORTH, view);
-      expect(up.y).toBeGreaterThan(0.999);
+      expect(Vector3.Dot(up, ECLIPTIC_NORTH)).toBeGreaterThan(0.999);
     }
   });
 
-  it('viewUp 생략 (다른 포커스 · reset) 은 기본 +Y 로 되돌리고, 그 순간 카메라 위치는 움직이지 않는다', () => {
+  it('viewDirection · viewUp 을 모두 생략하면 기본 +Y 로 되돌리고, 그 순간 카메라 위치는 움직이지 않는다', () => {
+    vi.useFakeTimers();
     const { scene, camera } = makeCamera();
     const mesh = MeshBuilder.CreateSphere('m', { diameter: 2 }, scene);
     const controller = new CameraController(camera, scene);
     // 회전축 (X) 위가 아닌 방향이어야 두 프레임의 같은 각이 다른 위치가 된다 — 하지 방향 (거의 +Y).
     const solstice = new Vector3(0.006, 1, 0.2);
     controller.focusOn({ mesh, radius: 8, viewDirection: solstice, viewUp: ECLIPTIC_NORTH });
-    settledView(scene, camera);
+    renderFrames(scene, SETTLE_FRAMES);
     const before = camera.position.clone();
     controller.focusOn({ mesh, radius: 8 });
     expect(camera.upVector.equals(Vector3.Up())).toBe(true);
@@ -243,22 +236,133 @@ describe('#1390 PR3 (Amendment 2) — FocusTarget.viewUp (from-sun 의 황도 �
       viewDirection: new Vector3(1, 0, 0),
       viewUp: ECLIPTIC_NORTH,
     });
+    renderFrames(scene, SETTLE_FRAMES);
     controller.reset(35);
     expect(camera.upVector.equals(Vector3.Up())).toBe(true);
   });
 
-  it('기본 위 방향 경로는 upVector 를 쓰지 않는다 — toCameraUpFrame 항등 · 종전 각과 비트 동일', () => {
+  it('기본 위 방향 (viewUp 생략) — toCameraUpFrame 항등 · 끝 각이 종전 각과 비트 동일 · 끝 upVector 는 정확히 +Y', () => {
+    vi.useFakeTimers();
     const d = { x: -0.6, y: -0.72, z: 0.35 };
     expect(toCameraUpFrame(d, { x: 0, y: 1, z: 0 })).toBe(d);
     const { scene, camera } = makeCamera();
     const mesh = MeshBuilder.CreateSphere('m', { diameter: 2 }, scene);
     const controller = new CameraController(camera, scene);
-    const upBefore = camera.upVector;
-    controller.focusOn({ mesh, radius: 8, viewDirection: new Vector3(d.x, d.y, d.z) });
-    expect(camera.upVector).toBe(upBefore);
     const expected = viewDirectionToArcAngles(d, 0.3, camera.lowerBetaLimit, camera.upperBetaLimit);
-    const got = finalAngles(scene, camera);
-    expect(got.alpha).toBe(expected.alpha);
-    expect(got.beta).toBe(expected.beta);
+    controller.focusOn({ mesh, radius: 8, viewDirection: new Vector3(d.x, d.y, d.z) });
+    renderFrames(scene, SETTLE_FRAMES);
+    expect(camera.upVector.equals(Vector3.Up())).toBe(true);
+    expect(camera.alpha).toBe(expected.alpha);
+    expect(camera.beta).toBe(expected.beta);
+  });
+});
+
+describe('#1459 §4-5 — 시선 · 화면 위 묶음 전환', () => {
+  const NORTH = new Vector3(0, 0, -1);
+  /** 첫 화면 각에서 시작하는 장면 + 구 2개. */
+  function setup() {
+    vi.useFakeTimers();
+    const { scene, camera } = makeCamera();
+    camera.alpha = DEFAULT_CAMERA_ALPHA;
+    camera.beta = DEFAULT_CAMERA_BETA;
+    const a = MeshBuilder.CreateSphere('a', { diameter: 2 }, scene);
+    a.position.set(30, 0, 0);
+    const b = MeshBuilder.CreateSphere('b', { diameter: 2 }, scene);
+    b.position.set(0, 60, 0);
+    const controller = new CameraController(camera, scene);
+    renderFrames(scene, 1);
+    return { scene, camera, a, b, controller };
+  }
+  const SUNLIT = { viewDirection: new Vector3(-0.7, 0.6, -0.3), viewUp: NORTH };
+
+  it('도중 프레임에서 시선과 화면 위가 함께 돌고, 한 프레임에 한꺼번에 바뀌지 않는다', () => {
+    const { scene, camera, a, controller } = setup();
+    const start = screenFrame(camera);
+    controller.focusOn({ mesh: a, radius: 8, ...SUNLIT });
+    let prev = start;
+    let maxStep = 0;
+    renderFrames(scene, SETTLE_FRAMES, () => {
+      const now = screenFrame(camera);
+      maxStep = Math.max(maxStep, angleDeg(prev.dir, now.dir), angleDeg(prev.up, now.up));
+      prev = now;
+    });
+    // 전체 회전은 크지만 (화면 위 > 60°) 60 fps 한 프레임은 그 일부다.
+    expect(angleDeg(start.up, prev.up)).toBeGreaterThan(60);
+    expect(maxStep).toBeLessThan(20);
+    expect(angleDeg(prev.dir, SUNLIT.viewDirection.normalizeToNew())).toBeLessThan(1e-3);
+    expect(camera.upVector.equals(NORTH)).toBe(true);
+  });
+
+  it('도중에 다른 천체를 고르면 그 순간의 자세에서 이어지고 새 대상에서 끝난다', () => {
+    const { scene, camera, a, b, controller } = setup();
+    controller.focusOn({ mesh: a, radius: 8, ...SUNLIT });
+    renderFrames(scene, 8);
+    const mid = screenFrame(camera);
+    const next = new Vector3(0.2, -0.9, -0.3);
+    controller.focusOn({ mesh: b, radius: 5, viewDirection: next, viewUp: NORTH });
+    renderFrames(scene, 1);
+    expect(angleDeg(screenFrame(camera).up, mid.up)).toBeLessThan(1);
+    expect(angleDeg(screenFrame(camera).dir, mid.dir)).toBeLessThan(1);
+    // 옛 전환이 끝났을 시각을 지나도 새 대상을 따라간다.
+    renderFrames(scene, SETTLE_FRAMES);
+    expect(camera.target.subtract(b.absolutePosition).length()).toBeLessThan(1e-9);
+    expect(camera.radius).toBe(5);
+    expect(angleDeg(screenFrame(camera).dir, next.normalizeToNew())).toBeLessThan(1e-3);
+  });
+
+  it('도중에 개요로 돌아가면 첫 화면 각 · 원점에서 끝난다 (옛 대상으로 다시 끌려가지 않는다)', () => {
+    const { scene, camera, a, controller } = setup();
+    controller.focusOn({ mesh: a, radius: 8, ...SUNLIT });
+    renderFrames(scene, 8);
+    controller.reset(
+      35,
+      undefined,
+      arcAnglesToViewDirection({ alpha: DEFAULT_CAMERA_ALPHA, beta: DEFAULT_CAMERA_BETA }),
+    );
+    renderFrames(scene, SETTLE_FRAMES);
+    expect(camera.alpha).toBeCloseTo(DEFAULT_CAMERA_ALPHA, 12);
+    expect(camera.beta).toBeCloseTo(DEFAULT_CAMERA_BETA, 12);
+    expect(camera.upVector.equals(Vector3.Up())).toBe(true);
+    expect(camera.target.length()).toBeLessThan(1e-9);
+    expect(camera.radius).toBe(35);
+  });
+
+  it('도중에 자유 시점으로 들어가면 끝 위치 · 끝 자세로 바로 맞추고 더 움직이지 않는다', () => {
+    const { scene, camera, a, controller } = setup();
+    controller.focusOn({ mesh: a, radius: 8, ...SUNLIT });
+    renderFrames(scene, 8);
+    controller.clearFollow();
+    const check = () => {
+      expect(camera.upVector.equals(NORTH)).toBe(true);
+      expect(angleDeg(screenFrame(camera).dir, SUNLIT.viewDirection.normalizeToNew())).toBeLessThan(
+        1e-3,
+      );
+      expect(camera.target.subtract(new Vector3(30, 0, 0)).length()).toBeLessThan(1e-9);
+      expect(camera.radius).toBe(8);
+    };
+    check();
+    a.position.set(99, 0, 0); // follow 가 남아 있으면 target 이 따라간다.
+    renderFrames(scene, SETTLE_FRAMES);
+    check();
+  });
+
+  it('settledView — 멈춘 상태는 지금 자세, 전환 도중은 끝 자세. 그대로 넘기면 화면이 움직이지 않는다', () => {
+    const { scene, camera, a, b, controller } = setup();
+    controller.focusOn({ mesh: a, radius: 8, ...SUNLIT });
+    renderFrames(scene, 8);
+    const during = controller.settledView();
+    expect(during.viewUp).toMatchObject({ x: 0, y: 0, z: -1 });
+    renderFrames(scene, SETTLE_FRAMES);
+    const settled = screenFrame(camera);
+    const d = during.viewDirection;
+    expect(angleDeg(new Vector3(d.x, d.y, d.z), settled.dir)).toBeLessThan(1e-3);
+
+    controller.focusOn({ mesh: b, radius: 5, ...controller.settledView() });
+    let drift = 0;
+    renderFrames(scene, SETTLE_FRAMES, () => {
+      const now = screenFrame(camera);
+      drift = Math.max(drift, angleDeg(now.dir, settled.dir), angleDeg(now.up, settled.up));
+    });
+    expect(drift).toBeLessThan(1e-2);
   });
 });
