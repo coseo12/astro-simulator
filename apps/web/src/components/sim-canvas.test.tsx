@@ -4,8 +4,10 @@ import { coords as coordsApi } from '@astro-simulator/core';
 import {
   absoluteViewDirection,
   resetCameraToOverview,
+  resolveEntryView,
   resolveFocusView,
   shouldPreserveFocus,
+  type EntryViewScene,
   type FocusViewScene,
 } from './sim-canvas';
 
@@ -50,48 +52,53 @@ describe('shouldPreserveFocus — 펼쳐진 팝업 (#1380)', () => {
 
 /**
  * #1390 Amendment 1 — 개요 reset 의 시점 요청 소비 (PR #1396 리뷰 권고 4 · cross-validate ①). 이 함수의 배선이 끊기면 (리뷰어 변이
- * M2 — 요청을 소비하지 않고 `viewDirection` 없이 reset) 투어 개요 단계의 시점 각이 진입 경로를 따라간다.
+ * M2 — 요청을 소비하지 않고 `viewDirection` 없이 reset) 투어 개요 단계의 시점 각이 진입 경로를 따라간다. #1459 §4-4 — 요청이 없어도
+ * 늘 첫 화면 각으로 돌아온다.
  */
 describe('resetCameraToOverview · absoluteViewDirection (#1390 Amendment 1)', () => {
   beforeEach(() => {
     useSimStore.setState({ focusViewRequest: null });
   });
 
-  it('개요 요청 (bodyId null · ecliptic-oblique) — 소비하고 앱 첫 화면 각 방향으로 reset', () => {
-    useSimStore.setState({ focusViewRequest: { bodyId: null, view: 'ecliptic-oblique' } });
-    const reset = vi.fn();
-    resetCameraToOverview({ reset });
+  /** 앱 첫 화면 각 (alpha −90°, beta 72°) 의 방향 = (cos α sin β, cos β, sin α sin β) = (0, 0.309, −0.951). */
+  function expectFirstScreenReset(reset: ReturnType<typeof vi.fn>): void {
     expect(reset).toHaveBeenCalledTimes(1);
     const [radius, target, dir] = reset.mock.calls[0]!;
     expect(radius).toBe(35);
     expect(target).toBeUndefined();
-    // (alpha −90°, beta 72°) → (cos α sin β, cos β, sin α sin β) = (0, 0.309, −0.951).
     expect(dir.x).toBeCloseTo(0, 9);
     expect(dir.y).toBeCloseTo(Math.cos(Math.PI / 2.5), 9);
     expect(dir.z).toBeCloseTo(-Math.sin(Math.PI / 2.5), 9);
+  }
+
+  it('개요 요청 (bodyId null · ecliptic-oblique) — 소비하고 앱 첫 화면 각 방향으로 reset', () => {
+    useSimStore.setState({ focusViewRequest: { bodyId: null, view: 'ecliptic-oblique' } });
+    const reset = vi.fn();
+    resetCameraToOverview({ reset });
+    expectFirstScreenReset(reset);
     expect(useSimStore.getState().focusViewRequest).toBeNull();
   });
 
-  it('대상이 있는 요청은 남기고 각을 지정하지 않는다 (사건 선택 · 투어 천체 단계 — 그 포커스 진입이 소비)', () => {
+  it('대상이 있는 요청은 남기고 첫 화면 각으로 돌아온다 (사건 선택 · 투어 천체 단계 — 그 포커스 진입이 소비)', () => {
     const request = { bodyId: 'moon', view: 'facing-parent' } as const;
     useSimStore.setState({ focusViewRequest: request });
     const reset = vi.fn();
     resetCameraToOverview({ reset });
-    expect(reset).toHaveBeenCalledWith(35, undefined, undefined);
+    expectFirstScreenReset(reset);
     expect(useSimStore.getState().focusViewRequest).toBe(request);
   });
 
-  it('요청 없음 (관찰 · 연구 모드 reset) — 종전과 같이 각을 지정하지 않는다', () => {
+  it('요청 없음 (관찰 · 연구 모드 reset) — 첫 화면 각으로 돌아온다 (#1459 §8 Q4)', () => {
     const reset = vi.fn();
     resetCameraToOverview({ reset });
-    expect(reset).toHaveBeenCalledWith(35, undefined, undefined);
+    expectFirstScreenReset(reset);
   });
 
-  it('개요 + 상대 시점 요청 — 소비하되 방향은 없다 (대상이 없어 셈할 수 없음)', () => {
+  it('개요 + 상대 시점 요청 — 소비하고 첫 화면 각으로 돌아온다 (대상이 없어 셈할 수 없음)', () => {
     useSimStore.setState({ focusViewRequest: { bodyId: null, view: 'facing-parent' } });
     const reset = vi.fn();
     resetCameraToOverview({ reset });
-    expect(reset).toHaveBeenCalledWith(35, undefined, undefined);
+    expectFirstScreenReset(reset);
     expect(useSimStore.getState().focusViewRequest).toBeNull();
     expect(absoluteViewDirection('facing-parent')).toBeUndefined();
   });
@@ -153,5 +160,98 @@ describe('resolveFocusView — from-sun · facing-parent (#1390 PR3)', () => {
   it('대상이 이번 포커스가 아니거나 위치를 모르면 시점을 내지 않는다', () => {
     expect(resolveFocusView({ bodyId: 'earth', view: 'from-sun' }, 'mars', scene)).toBeUndefined();
     expect(resolveFocusView({ bodyId: 'pluto', view: 'from-sun' }, 'pluto', scene)).toBeUndefined();
+  });
+});
+
+/**
+ * #1459 §4-6 — 천체 포커스 진입의 시점 우선순위 (`resolveEntryView`). 햇빛 구도의 식은 `lib/sunlit-view.test.ts` 가 본다. 여기서는
+ * 장면 입력 배선과 「요청 → 태양 유지 → 햇빛 구도 → 정할 수 없으면 유지」 순서를 본다.
+ */
+describe('resolveEntryView — 적용 우선순위 (#1459)', () => {
+  type V = { x: number; y: number; z: number };
+  const POS: Record<string, V> = {
+    sun: { x: 0, y: 0, z: 0 },
+    earth: { x: 200, y: 0, z: 0 },
+    saturn: { x: 0, y: 900, z: 0 },
+    // 첫 구도 (햇빛 왼쪽) 의 시선 위에 지구가 놓이는 달.
+    moon: { x: 200, y: 0, z: 0 },
+    stuck: { x: 0, y: 0, z: 0 },
+  };
+  const PARENT: Record<string, string | null> = {
+    sun: null,
+    earth: 'sun',
+    saturn: 'sun',
+    moon: 'earth',
+    stuck: 'sun',
+  };
+  const visualRadiusOf = vi.fn((id: string) => (id === 'earth' ? 5 : 1));
+  const scene: EntryViewScene = {
+    positionOf: (id) => POS[id] ?? null,
+    parentIdOf: (id) => PARENT[id] ?? null,
+    ringNormalOf: (id) =>
+      id === 'saturn' ? { x: 0, y: -0.45, z: -Math.sqrt(1 - 0.45 ** 2) } : null,
+    visualRadiusOf,
+    toParentOverOrbit: (_id, toParentNow) => [toParentNow],
+  };
+  const SETTLED = { viewDirection: { x: 1, y: 0, z: 0 }, viewUp: { x: 0, y: 1, z: 0 } };
+  const dot = (a: V, b: V) => a.x * b.x + a.y * b.y + a.z * b.z;
+  const phaseDeg = (id: string, dir: V) => {
+    const p = POS[id]!;
+    return (
+      (Math.acos(dot(dir, { x: -p.x, y: -p.y, z: -p.z }) / Math.hypot(p.x, p.y, p.z)) * 180) /
+      Math.PI
+    );
+  };
+  const entry = (
+    request: Parameters<typeof resolveEntryView>[0],
+    id: string,
+    settled: () => typeof SETTLED = () => SETTLED,
+  ) => resolveEntryView(request, id, 50, scene, settled);
+
+  it('요청이 없으면 햇빛 구도 (위상각 45° · 황도 북극 위) — 지금 시점은 읽지 않는다', () => {
+    const settled = vi.fn(() => SETTLED);
+    const got = entry(null, 'earth', settled);
+    expect(phaseDeg('earth', got.viewDirection!)).toBeCloseTo(45, 6);
+    expect(got.viewUp).toMatchObject({ x: 0, y: 0, z: -1 });
+    expect(settled).not.toHaveBeenCalled();
+  });
+
+  it('시점 요청 (식 · 투어) 이 이긴다 — resolveFocusView 결과 그대로', () => {
+    for (const view of ['facing-parent', 'from-sun', 'ecliptic-oblique'] as const) {
+      const request = { bodyId: 'earth', view };
+      expect(entry(request, 'earth')).toEqual(resolveFocusView(request, 'earth', scene));
+    }
+  });
+
+  it('다른 천체의 묵은 요청은 버리고 햇빛 구도를 쓴다', () => {
+    const got = entry({ bodyId: 'mars', view: 'facing-parent' }, 'earth');
+    expect(phaseDeg('earth', got.viewDirection!)).toBeCloseTo(45, 6);
+  });
+
+  it('태양 · 구도를 정할 수 없는 천체는 지금 시점을 명시해서 돌려준다 (생략하면 화면 위가 +Y 로 돌아간다)', () => {
+    expect(entry(null, 'sun')).toBe(SETTLED);
+    expect(entry(null, 'stuck')).toBe(SETTLED);
+    expect(entry(null, 'unknown')).toBe(SETTLED);
+  });
+
+  it('고리 천체는 고리 면 기준 — 태양이 있는 쪽 면을 본다', () => {
+    const got = entry(null, 'saturn');
+    const normal = scene.ringNormalOf('saturn')!;
+    const sunSide = Math.sign(dot(normal, { x: 0, y: -900, z: 0 }));
+    expect(Math.sign(dot(got.viewDirection!, normal))).toBe(sunSide);
+    expect(Math.abs(dot(got.viewDirection!, normal))).toBeGreaterThan(
+      Math.sin((15 * Math.PI) / 180),
+    );
+  });
+
+  it('위성은 모행성 위치 · 보이는 반경으로 가림을 검사한다 (행성은 태양을 모행성으로 보지 않는다)', () => {
+    const open = entry(null, 'earth').viewDirection!;
+    expect(visualRadiusOf).not.toHaveBeenCalled();
+    POS.earth = { x: 200 + open.x * 20, y: open.y * 20, z: open.z * 20 };
+    const got = entry(null, 'moon').viewDirection!;
+    POS.earth = { x: 200, y: 0, z: 0 };
+    expect(visualRadiusOf).toHaveBeenCalledWith('earth');
+    expect(dot(got, open)).toBeLessThan(0.9);
+    expect(phaseDeg('moon', got)).toBeCloseTo(45, 6);
   });
 });

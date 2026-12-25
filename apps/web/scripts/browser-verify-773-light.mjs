@@ -99,7 +99,7 @@
  */
 
 import { chromium } from 'playwright';
-import { withBrowser } from '../../../scripts/browser-verify-utils.mjs';
+import { pinFirstScreenView, withBrowser } from '../../../scripts/browser-verify-utils.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -249,6 +249,8 @@ async function setupPage(browser, query) {
     { timeout: 20_000 },
   );
   await page.waitForTimeout(2800); // mesh 생성 + 첫 LOD pass + focus tween 정착
+  // #1459 — 햇빛 시점 대신 첫 화면 각에서 잰다 (임계 무변경).
+  await pinFirstScreenView(page);
   return { context, page, consoleErrors, consoleWarns };
 }
 

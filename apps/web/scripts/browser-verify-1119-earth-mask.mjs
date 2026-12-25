@@ -34,6 +34,7 @@ import { chromium } from 'playwright';
 import {
   hasSimErrors,
   hideDomOverlays,
+  pinFirstScreenView,
   waitForLodSettle,
   withBrowser,
 } from '../../../scripts/browser-verify-utils.mjs';
@@ -243,6 +244,8 @@ async function setupPage(browser, query, { equatorialView = true, julianDate = T
   // 쓰므로 판정량이 바뀌지 않아야 한다 — 전·후 실행으로 확인 (`docs/reports/1228-mid-lod-mask/`).
   await hideDomOverlays(page);
   await page.waitForTimeout(2800); // mesh 생성 + focus tween + LOD 정착
+  // #1459 — 햇빛 시점 대신 첫 화면 각에서 잰다 (임계 무변경).
+  await pinFirstScreenView(page);
   await page.evaluate((jd) => {
     window.__simCore.command({ type: 'jumpToJulianDate', julianDate: jd });
     window.__simCore.command({ type: 'pause' });

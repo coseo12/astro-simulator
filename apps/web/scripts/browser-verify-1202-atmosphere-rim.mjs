@@ -53,7 +53,7 @@
 import { chromium } from 'playwright';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { waitForLodSettle } from '../../../scripts/browser-verify-utils.mjs';
+import { pinFirstScreenView, waitForLodSettle } from '../../../scripts/browser-verify-utils.mjs';
 
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:3000';
 const CAPTURE_DIR = process.env.CAPTURE_DIR ?? null;
@@ -247,6 +247,8 @@ async function setupPage(browser, query = FOCUS_QUERY) {
     { timeout: 20_000 },
   );
   await page.waitForTimeout(2800);
+  // #1459 — 햇빛 시점 대신 첫 화면 각에서 잰다 (임계 무변경).
+  await pinFirstScreenView(page);
   await page.evaluate((jd) => {
     window.__simCore.command({ type: 'jumpToJulianDate', julianDate: jd });
     window.__simCore.command({ type: 'pause' });

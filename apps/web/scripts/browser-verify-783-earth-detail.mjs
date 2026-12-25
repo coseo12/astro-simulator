@@ -117,6 +117,7 @@
 import { chromium } from 'playwright';
 import {
   hasSimErrors,
+  pinFirstScreenView,
   waitForLodSettle,
   withBrowser,
 } from '../../../scripts/browser-verify-utils.mjs';
@@ -240,6 +241,8 @@ async function setupPage(browser, query) {
     { timeout: 20_000 },
   );
   await page.waitForTimeout(2800); // mesh 생성 + focus tween + LOD 정착
+  // #1459 — 햇빛 시점 대신 첫 화면 각에서 잰다 (임계 무변경).
+  await pinFirstScreenView(page);
   // 결정적 프레임: 고정 JD 점프 + pause (동기 연속 — 사이 tick 0). 헤더 주석 레시피 2.
   await page.evaluate((jd) => {
     window.__simCore.command({ type: 'jumpToJulianDate', julianDate: jd });

@@ -5,11 +5,12 @@ import {
   scene as sceneApi,
   gpu as gpuApi,
   coords as coordsApi,
+  ephemeris as ephemerisApi,
   isAbsoluteFocusView,
   isRPhaseFocusable,
   type EventFocusView,
 } from '@astro-simulator/core';
-import type { FocusTarget, ViewDirectionLike } from '@astro-simulator/core/scene';
+import type { CameraView, FocusTarget, ViewDirectionLike } from '@astro-simulator/core/scene';
 // #713 — canvas 클릭/터치 picking. PointerEventTypes 는 web Babylon (^9) 에서 직접 import.
 import { PointerEventTypes, Vector3 } from '@babylonjs/core';
 import type { Tier } from '@astro-simulator/core/scene';
@@ -59,7 +60,9 @@ import {
 import { SimCommandProvider } from '@/core/sim-context';
 import { BodyLabels, type LabelDragThresholdPx } from './layout/body-labels';
 import { useSimStore, type FocusViewRequest } from '@/store/sim-store';
+import { indexBodies } from '@/lib/body-distance';
 import { isFocusInExpandedPopup } from '@/lib/expanded-popup';
+import { ECLIPTIC_NORTH_VIEW_UP, sunlitView, toParentOverOrbit } from '@/lib/sunlit-view';
 import { getBodyScale, getBodyScaleForP, DEFAULT_BODY_SCALE_P } from '@/constants/body-scale';
 import { parseBodyScaleP } from '@/core/parse-body-scale-p';
 // #1234 C2-H3 — 부팅 단계 계측 (dev 전용 기록기. prod 에서는 호출이 즉시 반환하고
@@ -222,19 +225,28 @@ export function absoluteViewDirection(view: EventFocusView): ViewDirectionLike |
 const FOCUS_VIEW_TILT_RAD = (15 * Math.PI) / 180;
 /** 모체 방향이 카메라 위 방향과 거의 평행하면 기울이지 않는다 (기울일 축의 길이 하한). */
 const FOCUS_VIEW_TILT_MIN_AXIS = 1e-6;
-/** #1390 PR3 — `from-sun` 시점의 기준 천체 (태양 메시 id). */
+/** #1390 PR3 — `from-sun` · 햇빛 시점 (#1459) 의 기준 천체 (태양 메시 id). */
 const SUN_BODY_ID = 'sun';
 /**
  * #1390 PR3 (Amendment 2) — `from-sun` 시점의 화면 위 = 황도 북극 (데이터 +Z → 장면 `S_z`, #1366 — 장면 −Z). 장면 기본 위 (+Y) 는
  * 황도면 **안**이라 태양 → 지구 선 (황도면 안) 을 따라 보면 황도 북극이 화면 옆으로 눕고, 지점 (至點) 에는 그 선이 +Y 와 거의 평행해
  * 카메라 `beta` 한계 (0.01 rad) 에 걸린다 (실측 — 사이각 0.189°, 북극 화면각 ±89.75°).
  */
-const FROM_SUN_VIEW_UP: ViewDirectionLike = { x: 0, y: 0, z: coordsApi.SCENE_Z_SIGN };
+const FROM_SUN_VIEW_UP = ECLIPTIC_NORTH_VIEW_UP;
 
 /** {@link resolveFocusView} 가 읽는 장면 — 천체 world 위치 (Floating Origin 이후 절대 장면 좌표) · 모체 id. */
 export interface FocusViewScene {
   positionOf: (bodyId: string) => ViewDirectionLike | null;
   parentIdOf: (bodyId: string) => string | null;
+}
+
+/** {@link resolveEntryView} 가 더 읽는 장면 — 고리 면 법선 · 보이는 반경 (#1459). */
+export interface EntryViewScene extends FocusViewScene {
+  ringNormalOf: (bodyId: string) => ViewDirectionLike | null;
+  /** 회전과 무관한 보이는 반경 (`resolveMeshVisualRadius`). bounding sphere 는 실제보다 크고 자전에 따라 흔들린다. */
+  visualRadiusOf: (bodyId: string) => number;
+  /** 위성 → 모행성의 공전 한 바퀴 표본 (`toParentOverOrbit`). */
+  toParentOverOrbit: (bodyId: string, toParentNow: ViewDirectionLike) => ViewDirectionLike[];
 }
 
 /**
@@ -280,9 +292,59 @@ export function resolveFocusView(
   };
 }
 
+const subtract = (a: ViewDirectionLike, b: ViewDirectionLike): ViewDirectionLike => ({
+  x: a.x - b.x,
+  y: a.y - b.y,
+  z: a.z - b.z,
+});
+
+/** #1459 — 장면에서 햇빛 구도 (`sunlitView`) 의 입력을 모은다. 위치를 모르면 `undefined`. */
+function resolveSunlitView(
+  bodyId: string,
+  cameraDistance: number,
+  scene: EntryViewScene,
+): CameraView | undefined {
+  const body = scene.positionOf(bodyId);
+  const sun = scene.positionOf(SUN_BODY_ID);
+  if (!body || !sun) return undefined;
+  const parentId = scene.parentIdOf(bodyId);
+  const parent = parentId !== null && parentId !== SUN_BODY_ID ? scene.positionOf(parentId) : null;
+  return sunlitView({
+    toSun: subtract(sun, body),
+    ringNormal: scene.ringNormalOf(bodyId),
+    parent:
+      parentId !== null && parent
+        ? {
+            toParentOverOrbit: scene.toParentOverOrbit(bodyId, subtract(parent, body)),
+            parentRadius: scene.visualRadiusOf(parentId),
+            bodyRadius: scene.visualRadiusOf(bodyId),
+            cameraDistance,
+          }
+        : null,
+  });
+}
+
 /**
- * 개요 복귀 reset (#1390 Amendment 1). 개요 시점 요청 (`bodyId: null`) 이 있을 때만 그 요청을 소비해 alpha · beta 까지 맞춘다.
- * 대상이 있는 요청은 그 포커스 진입이 소비하도록 남긴다. 관찰 · 연구 모드 reset 은 요청이 없어 종전과 같다 (각을 지정하지 않음).
+ * #1459 §4-6 — 천체 포커스 진입의 시점. 시점 요청 (식 · 투어) → 태양이면 지금 시점 유지 → 햇빛 구도 순서다.
+ * 태양과 구도를 정할 수 없는 입력은 지금 시점 (`settledView`) 을 **명시해서** 돌려준다 — 생략하면 화면 위가 +Y 로 되돌아가 화면이 돈다.
+ */
+export function resolveEntryView(
+  request: FocusViewRequest | null,
+  bodyId: string,
+  cameraDistance: number,
+  scene: EntryViewScene,
+  settledView: () => CameraView,
+): Pick<FocusTarget, 'viewDirection' | 'viewUp'> {
+  const requested = request ? resolveFocusView(request, bodyId, scene) : undefined;
+  if (requested) return requested;
+  if (bodyId === SUN_BODY_ID) return settledView();
+  return resolveSunlitView(bodyId, cameraDistance, scene) ?? settledView();
+}
+
+/**
+ * 개요 복귀 reset (#1390 Amendment 1). 개요 시점 요청 (`bodyId: null`) 이 있으면 소비한다. 대상이 있는 요청은 그 포커스 진입이
+ * 소비하도록 남긴다. #1459 §4-4 — 요청이 없어도 늘 첫 화면 각 (`ecliptic-oblique`) 으로 돌아온다. 햇빛 시점에서 각을 두고 돌아오면
+ * 태양계가 옆에서 납작하게 보인다.
  */
 export function resetCameraToOverview(
   controller: {
@@ -296,7 +358,11 @@ export function resetCameraToOverview(
     store.getState().setFocusViewRequest(null);
     viewDirection = absoluteViewDirection(request.view);
   }
-  controller.reset(OVERVIEW_RESET_RADIUS, undefined, viewDirection);
+  controller.reset(
+    OVERVIEW_RESET_RADIUS,
+    undefined,
+    viewDirection ?? absoluteViewDirection('ecliptic-oblique'),
+  );
 }
 
 /**
@@ -1268,12 +1334,14 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
         //  - id !== null  → solar.setFocusOrigin(id) + controller.focusOn(mesh) (mesh 존재 시)
         //  - id === null  → solar.clearFocus() + controller.reset(35)
         //                   ("focus 해제 = 카메라 reset" 박제 — ADR §결정 3).
-        // #1360 PR2 결정 C3 — 포커스 시점 요청 (store `focusViewRequest`) 소비. 대상이 이번 포커스 body 면 시점 방향
-        // (대상 → 카메라 world) 을 돌려주고, 아니면 버린다 — 어느 쪽이든 비운다 (다음 무관한 포커스에 새지 않게).
+        // #1360 PR2 결정 C3 — 포커스 시점 요청 (store `focusViewRequest`) 소비. 대상이 이번 포커스 body 면 그 시점 방향
+        // (대상 → 카메라 world) 을, 아니면 요청을 버리고 햇빛 구도 (#1459) 를 돌려준다 — 어느 쪽이든 비운다 (다음 무관한 포커스에
+        // 새지 않게).
         // `facing-parent` = 모체 메시 쪽 (월식 — 달의 지구 쪽 반구, #1360 PR3 일식 — 지구의 태양 쪽 반구). 지구 → 달 방향은
         // 위성 배율과 무관하게 물리 방향 그대로라 (배율은 반경 방향 스칼라) 메시 위치의 차로 충분하다 (지구 → 태양은 배율 없음).
-        // 요청 소비 (store) 는 여기서, 방향 · 위 방향 계산은 순수 함수 `resolveFocusView` 에서 한다 (#1390 PR3 — 단위 테스트 대상).
-        const focusViewScene: FocusViewScene = {
+        // 요청 소비 (store) 는 여기서, 방향 · 위 방향 계산은 순수 함수 `resolveEntryView` 에서 한다 (단위 테스트 대상).
+        const bodiesById = indexBodies(ephemerisApi.getSolarSystem().bodies);
+        const focusViewScene: EntryViewScene = {
           positionOf: (id) => {
             const mesh = solar.meshes.get(id);
             if (!mesh) return null;
@@ -1281,14 +1349,24 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
             return mesh.getAbsolutePosition();
           },
           parentIdOf: (id) => solar.getBodyParentId(id) ?? null,
+          ringNormalOf: solar.getRingNormal,
+          visualRadiusOf: (id) => {
+            const mesh = solar.meshes.get(id);
+            return mesh ? sceneApi.resolveMeshVisualRadius(mesh) : 0;
+          },
+          // 시각은 UTC 그대로 쓴다 — 역학시와의 차 (약 70 초) 는 궤도면을 고르는 데 의미가 없다.
+          toParentOverOrbit: (id, toParentNow) => {
+            const body = bodiesById.get(id);
+            const parent = body?.parentId ? bodiesById.get(body.parentId) : undefined;
+            return toParentOverOrbit(body, parent, instance.time.julianDate, toParentNow);
+          },
         };
-        const consumeFocusView = (
-          bodyId: string | null,
-        ): Pick<FocusTarget, 'viewDirection' | 'viewUp'> | undefined => {
+        const consumeFocusView = (bodyId: string, cameraDistance: number) => {
           const request = useSimStore.getState().focusViewRequest;
-          if (request === null) return undefined;
-          useSimStore.getState().setFocusViewRequest(null);
-          return resolveFocusView(request, bodyId, focusViewScene);
+          if (request !== null) useSimStore.getState().setFocusViewRequest(null);
+          return resolveEntryView(request, bodyId, cameraDistance, focusViewScene, () =>
+            controller.settledView(),
+          );
         };
 
         const syncFocusToScene = (bodyId: string | null) => {
@@ -1352,11 +1430,11 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
 
               // controller.focusOn 도 동일 식 적용 (sim-canvas SSoT 단일). 명시적 radius 전달로
               // camera-controller 내부 default 식 (×5) 우회 — Amendment 3 satellite 분기 정합.
-              // #1360 PR2 결정 C3 — 사건 선택이 시점을 요청했으면 같은 전환으로 alpha · beta 도 맞춘다.
+              // #1459 — 시점 (요청 또는 햇빛 구도) 도 같은 전환으로 맞춘다. 선택한 순간에 한 번만 정한다.
               controller.focusOn({
                 mesh,
                 radius: desiredRadius,
-                ...consumeFocusView(bodyId),
+                ...consumeFocusView(bodyId, desiredRadius),
               });
               // #693 — focus 진입 시 패닝 비활성 (ADR §결정 3 옵션 A). focus 중 followObserver 가
               // 매 프레임 target 을 덮어쓰므로 패닝 무의미 + jitter. free-fly 진입 시 재활성.

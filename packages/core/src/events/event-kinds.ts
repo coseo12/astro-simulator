@@ -86,7 +86,7 @@ export interface EventKindDef {
    * 지구–행성 선이 그려지고 줌아웃하면 태양–지구–행성 정렬이 보인다. 식은 지구–달 선 (#1354 사용자 결정 S (a)).
    */
   autoRulerAnchorEarth: boolean;
-  /** 선택 시 카메라 시점 ({@link EventFocusView}). 생략 = 시점 각 유지 (ADR 1347 D6 현행). */
+  /** 선택 시 카메라 시점 ({@link EventFocusView}). 생략 = 천체 직접 선택과 같은 햇빛 시점 (ADR 1347 Amendment 4). */
   focusView?: EventFocusView;
   /**
    * #1360 PR3 결정 C3 — 선택 시 포커스 천체. 생략 = {@link subjectId} (ADR 1347 D6 현행). 일식은 주체 (계산 대상) 가 달이지만

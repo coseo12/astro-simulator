@@ -170,6 +170,7 @@ import {
   hideDomOverlays,
   launchBrowser,
   resolveBaseUrl,
+  pinFirstScreenView,
   waitForLodSettle,
   withBrowser,
 } from '../../../scripts/browser-verify-utils.mjs';
@@ -353,6 +354,8 @@ async function setupPage(browser, pages, query, label, jd, { hideOverlays = true
   pages.push(ctx);
   // #1219 — 캔버스 위 DOM 이 캡처에 섞이지 않게 숨긴다 (캔버스 개수 fail-fast 포함).
   if (hideOverlays) await hideDomOverlays(page);
+  // #1459 — 햇빛 시점 대신 첫 화면 각에서 잰다 (임계 무변경).
+  await pinFirstScreenView(page);
   await page.evaluate((j) => {
     window.__simCore.command({ type: 'jumpToJulianDate', julianDate: j });
     window.__simCore.command({ type: 'pause' });

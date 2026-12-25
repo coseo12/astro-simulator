@@ -38,6 +38,8 @@ describe.each(TOURS.map((t) => [t.id, t] as const))('투어 %s', (_id, tour) => 
     } else {
       expect(isRPhaseFocusable(step.camera.focus)).toBe(true);
     }
+    // 전 단계가 시점을 명시한다 — 생략하면 천체 직접 선택의 햇빛 시점 (#1459) 이 끼어든다.
+    expect(step.camera.view).toBeDefined();
     // 사건 id 존재.
     if (step.time && 'eventId' in step.time) {
       expect(EVENT_IDS.has(step.time.eventId)).toBe(true);

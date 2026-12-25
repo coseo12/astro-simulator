@@ -7,15 +7,15 @@
  * 검증 대상 (Babylon 엔진/WebGL 불필요 — 실 `Observable`/`Vector3` + duck-typed 카메라·엔진 모킹):
  *  - WASD_DELTA_PERCENTAGE 박제값 0.015 (D-T2 튜닝 SSoT — 구 0.05 에서 ⅓ 하향)
  *  - MAX_MOVE_STEP clamp (큰 radius 에서 상한 적용 — 줌아웃 극단 과속 안전망)
- *  - 이동 벡터 산출: W=+forward / S=−forward / D=+right / A=−right / Q=+worldUp / E=−worldUp
+ *  - 이동 벡터 산출: W=+forward / S=−forward / D=화면 오른쪽 / A=화면 왼쪽 / Q=+viewUp / E=−viewUp
  *  - deltaTime 정규화 (deltaTime/(1/60) — 16ms vs 32ms 이동량 2배, 동일 시간 동일 이동)
  *  - 대각 정규화 (W+D 합벡터 정규화 → 단일 키와 동일 step, √2 아님)
- *  - Q/E 월드 절대 up (시점 기울어도 항상 월드 +Y/−Y)
+ *  - Q/E 는 `camera.upVector` 를 따른다 (시선이 기울어도 고정된 축. 기본은 월드 +Y, #1459)
  *  - 토글 (setEnabled false → 이동 0 / focus follow 충돌 회피) + reset(clearKeys)
  *  - detach 후 키 이벤트 무시 (observer 해제)
  */
 import { describe, it, expect, beforeEach } from 'vitest';
-import { Vector3 } from '@babylonjs/core';
+import { Matrix, Vector3 } from '@babylonjs/core';
 import { WASD_DELTA_PERCENTAGE, MAX_MOVE_STEP, attachWasdControl } from './camera.js';
 // #849 — 키보드 씬 하니스는 공용 헬퍼로 추출 (SUT 배선은 본 파일 책임 — volt #120).
 import {
@@ -40,7 +40,7 @@ describe('#699 WASD_DELTA_PERCENTAGE / MAX_MOVE_STEP 박제값', () => {
 });
 
 describe('#699 이동 벡터 산출 (방향 매핑)', () => {
-  // forward = +Z, worldUp = +Y → right = forward × up = (+Z) × (+Y) = −X.
+  // forward = +Z, worldUp = +Y → 화면 오른쪽 = +X (Babylon 왼손 좌표계).
   const FORWARD = new Vector3(0, 0, 1);
   const RADIUS = 100;
   const DELTA = 16;
@@ -75,16 +75,16 @@ describe('#699 이동 벡터 산출 (방향 매핑)', () => {
     expect(h.camera.target.z).toBeCloseTo(-STEP, 6);
   });
 
-  it('D → +right (= −X)', () => {
+  it('D → 화면 오른쪽 (= +X)', () => {
     h.press('d');
     h.frame();
-    expect(h.camera.target.x).toBeCloseTo(-STEP, 6);
+    expect(h.camera.target.x).toBeCloseTo(STEP, 6);
   });
 
-  it('A → −right (= +X)', () => {
+  it('A → 화면 왼쪽 (= −X)', () => {
     h.press('a');
     h.frame();
-    expect(h.camera.target.x).toBeCloseTo(STEP, 6);
+    expect(h.camera.target.x).toBeCloseTo(-STEP, 6);
   });
 
   it('Q → +worldUp (+Y)', () => {
@@ -207,6 +207,30 @@ describe('#699 Q/E 월드 절대 up', () => {
 
     expect(h.camera.target.y).toBeGreaterThan(0); // 월드 +Y (위로) — 정상.
     expect(h.camera.target.x).toBeCloseTo(0, 6); // local up(+X) 미사용 → 수평 이동 0.
+  });
+});
+
+describe('#1459 — 이동 축은 camera.upVector 를 따른다', () => {
+  // 햇빛 시점: 화면 위 = 황도 북극 (장면 −Z), 시선은 황도면에서 25° 아래로.
+  const UP = new Vector3(0, 0, -1);
+  const FORWARD = new Vector3(Math.cos(0.436), 0, Math.sin(0.436));
+
+  it('Q 는 화면 위 축 (−Z), D 는 화면 오른쪽으로 움직인다', () => {
+    const h = makeHarness({ forward: FORWARD, radius: 100, deltaTimeMs: 16, upVector: UP });
+    h.handle.setEnabled(true);
+    h.press('q');
+    h.frame();
+    const vertical = h.camera.target.normalizeToNew();
+    expect(Vector3.Dot(vertical, UP)).toBeCloseTo(1, 9);
+
+    h.handle.clearKeys();
+    h.camera.target.setAll(0);
+    h.press('d');
+    h.frame();
+    const strafe = h.camera.target.normalizeToNew();
+    // 화면 오른쪽은 시점 행렬에서 읽는다 (외적 순서를 다시 쓰지 않는다).
+    const m = Matrix.LookAtLH(Vector3.Zero(), FORWARD, UP).m;
+    expect(Vector3.Dot(strafe, new Vector3(m[0], m[4], m[8]))).toBeCloseTo(1, 9);
   });
 });
 

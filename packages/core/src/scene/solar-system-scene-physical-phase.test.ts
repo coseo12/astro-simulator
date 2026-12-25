@@ -374,3 +374,35 @@ describe('#1370 — 초기 N-body 엔진 상태는 TT 에서 만든다', () => {
     expect(bitsEqual(got, expected)).toBe(true);
   });
 });
+
+describe('#1459 — getRingNormal (햇빛 시점의 고리 면 기준)', () => {
+  const SCENE_NORTH = new Vector3(0, 0, -1);
+  const ringed = system.bodies.filter((b) => (b.rings?.length ?? 0) > 0);
+
+  it('고리 천체 4개 — 황도 북쪽 면의 단위 법선이고 황도와의 각이 데이터 자전축 기울기와 같다', () => {
+    const { handles } = makeScene();
+    expect(ringed.map((b) => b.id).sort()).toEqual(['jupiter', 'neptune', 'saturn', 'uranus']);
+    for (const b of ringed) {
+      const normal = handles.getRingNormal(b.id)!;
+      expect(normal.length(), b.id).toBeCloseTo(1, 9);
+      const tilt = b.axialTiltDeg!;
+      const expected = tilt > 90 ? 180 - tilt : tilt;
+      const got = Math.acos(Vector3.Dot(normal, SCENE_NORTH)) * RAD_TO_DEG;
+      expect(got, b.id).toBeCloseTo(expected, 4);
+    }
+  });
+
+  it('자전과 무관하다 (고리는 자전에서 격리된 노드에 붙는다)', () => {
+    const still = makeScene({ selfRotation: true }).handles.getRingNormal('saturn')!;
+    const later = makeScene({ selfRotation: true, jd: J2000 + 0.2 }).handles.getRingNormal(
+      'saturn',
+    )!;
+    expect(Vector3.Dot(still, later)).toBeCloseTo(1, 12);
+  });
+
+  it('고리가 없거나 없는 id 는 null', () => {
+    const { handles } = makeScene();
+    expect(handles.getRingNormal('earth')).toBeNull();
+    expect(handles.getRingNormal('nope')).toBeNull();
+  });
+});

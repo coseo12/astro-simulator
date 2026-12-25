@@ -853,6 +853,31 @@ export async function waitForLodSettle(page, options = {}) {
   };
 }
 
+/**
+ * #1459 — 카메라를 앱 첫 화면 각 (alpha −90° · beta 72° · 화면 위 +Y) 으로 고정한다.
+ *
+ * `?focus=` 진입은 햇빛 시점으로 끝난다 (ADR `20261224-1459`). 첫 화면 각과 「화면 세로축 = +Y」 를 전제로 임계를 정한 가드가 종전과
+ * 같은 프레임을 재도록, 부팅 정착 뒤 한 번 부른다. 전환 도중에 쓰면 다음 프레임이 덮으므로 카메라 전환 (`cam-*`) 이 끝나기를 기다린다.
+ *
+ * @param {import('playwright').Page} page
+ */
+export async function pinFirstScreenView(page) {
+  await page.waitForFunction(
+    () =>
+      !window.__simCore.scene.animatables.some((a) =>
+        a.getAnimations().some((r) => r.animation.name.startsWith('cam-')),
+      ),
+    undefined,
+    { timeout: 20_000 },
+  );
+  await page.evaluate(() => {
+    const camera = window.__simCore.scene.activeCamera;
+    camera.upVector = camera.position.constructor.Up();
+    camera.alpha = -Math.PI / 2;
+    camera.beta = Math.PI / 2.5;
+  });
+}
+
 /** #1219 — DOM 숨김 스타일 적용 후 다음 페인트 여유 (ms). `verify:675-glow-marker` 가 쓰던 값. */
 export const DOM_OVERLAY_POST_HIDE_WAIT_MS = 200;
 

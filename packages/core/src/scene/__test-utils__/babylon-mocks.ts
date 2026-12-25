@@ -158,6 +158,8 @@ export interface KeyboardSceneHarnessOptions {
    * 기울인 local up (예: +X 수평) 을 주입해 "local up 미사용" 을 판별한다.
    */
   localUp?: Vector3 | undefined;
+  /** `camera.upVector` (기본 월드 +Y). #1459 햇빛 시점은 황도 북극이다. */
+  upVector?: Vector3 | undefined;
 }
 
 export interface KeyboardSceneHarness {
@@ -193,6 +195,7 @@ export function makeKeyboardSceneHarness(
     target: Vector3.Zero(),
     position: forward.scale(-(opts.radius ?? 100)), // position = target − forward×radius
     radius: opts.radius ?? 100,
+    upVector: opts.upVector ?? Vector3.Up(),
     getDirection: (axis: Vector3) =>
       axis.equals(Vector3.Forward()) ? forward.clone() : localUp.clone(),
     onDisposeObservable: new Observable<unknown>(),

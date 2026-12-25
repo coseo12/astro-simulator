@@ -64,6 +64,7 @@ import {
   hasSimErrors,
   launchBrowser,
   resolveBaseUrl,
+  pinFirstScreenView,
   waitForLodSettle,
   withBrowser,
 } from '../../../scripts/browser-verify-utils.mjs';
@@ -151,6 +152,8 @@ async function setupPage(browser, query, label) {
     // #1234 C1 — `[boot]` 계측 로그에 실을 페이지 라벨 (판정 무관 진단).
     label,
   });
+  // #1459 — 햇빛 시점 대신 첫 화면 각에서 잰다 (임계 무변경).
+  await pinFirstScreenView(page);
   await page.evaluate((jd) => {
     window.__simCore.command({ type: 'jumpToJulianDate', julianDate: jd });
     window.__simCore.command({ type: 'pause' });
