@@ -7,10 +7,10 @@
  * 검증 대상 (Babylon 엔진/WebGL 불필요 — 실 `Observable`/`Vector3` + duck-typed 카메라·엔진 모킹):
  *  - WASD_DELTA_PERCENTAGE 박제값 0.015 (D-T2 튜닝 SSoT — 구 0.05 에서 ⅓ 하향)
  *  - MAX_MOVE_STEP clamp (큰 radius 에서 상한 적용 — 줌아웃 극단 과속 안전망)
- *  - 이동 벡터 산출: W=+forward / S=−forward / D=화면 오른쪽 / A=화면 왼쪽 / Q=+worldUp / E=−worldUp
+ *  - 이동 벡터 산출: W=+forward / S=−forward / D=화면 오른쪽 / A=화면 왼쪽 / Q=+viewUp / E=−viewUp
  *  - deltaTime 정규화 (deltaTime/(1/60) — 16ms vs 32ms 이동량 2배, 동일 시간 동일 이동)
  *  - 대각 정규화 (W+D 합벡터 정규화 → 단일 키와 동일 step, √2 아님)
- *  - Q/E 월드 절대 up (시점 기울어도 항상 월드 +Y/−Y)
+ *  - Q/E 는 `camera.upVector` 를 따른다 (시선이 기울어도 고정된 축. 기본은 월드 +Y, #1459)
  *  - 토글 (setEnabled false → 이동 0 / focus follow 충돌 회피) + reset(clearKeys)
  *  - detach 후 키 이벤트 무시 (observer 해제)
  */
