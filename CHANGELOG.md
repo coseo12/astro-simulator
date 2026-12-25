@@ -5,6 +5,8 @@ Semantic Versioning을 따른다.
 
 ## [Unreleased]
 
+## [0.112.0] - 2026-12-25
+
 ### Changed
 
 - **[#1459] 천체를 고르면 햇빛 쪽에서 본다** ([#1459](https://github.com/coseo12/astro-simulator/issues/1459)). ADR [`20261224-1459`](docs/decisions/20261224-1459-sunlit-focus-view.md) §4 (사용자 결정 Q1–Q4 추천안).
