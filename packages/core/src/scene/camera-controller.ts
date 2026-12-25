@@ -3,7 +3,9 @@ import {
   EasingFunction,
   ExponentialEase,
   Matrix,
+  Quaternion,
   Vector3,
+  type Animatable,
   type ArcRotateCamera,
   type Mesh,
   type Observer,
@@ -157,14 +159,15 @@ export interface FocusTarget {
   /** 메쉬로부터의 기본 거리 (씬 단위). 기본: 메쉬 반경 × 5 */
   radius?: number;
   /**
-   * #1360 PR2 결정 C3 (ADR 1354 Q-S Amendment) — 시점 방향: 대상 → 카메라 world 방향 (정규화 불요). 주면 카메라 `alpha` ·
-   * `beta` 도 같은 전환 시간으로 그 방향에 맞춘다 (`alpha` 는 짧은 쪽으로 돈다). 생략하면 현행대로 시점 각을 유지한다.
+   * #1360 PR2 결정 C3 (ADR 1354 Q-S Amendment) — 시점 방향: 대상 → 카메라 world 방향 (정규화 불요). 주면 시선과 화면 위를
+   * 한 묶음으로 같은 전환 시간에 그 방향까지 돌린다 (#1459 — 구면 보간). 생략하면 각을 지정하지 않는다.
    */
   viewDirection?: ViewDirectionLike;
   /**
-   * #1390 PR3 (ADR `20261021-1390` Amendment 2) — 화면 위로 둘 world 방향 (정규화 불요). 주면 카메라 `upVector` 를 그 방향으로
-   * 바꾸고 `alpha` · `beta` 를 그 축 기준으로 다시 센다 (카메라 위치는 그대로 — 화면 롤만 바뀐다). 생략하면 장면 기본 위 방향 (+Y)
-   * 으로 되돌린다. 시점 방향과 평행하면 화면 위가 정의되지 않으므로 호출자가 평행하지 않은 방향을 준다.
+   * #1390 PR3 (ADR `20261021-1390` Amendment 2) — 화면 위로 둘 world 방향 (정규화 불요). 전환이 끝나면 카메라 `upVector` 가 이
+   * 방향이고 `alpha` · `beta` 는 그 축 기준이다. 생략하면 장면 기본 위 방향 (+Y) 으로 되돌린다. `viewDirection` 과 함께 주면 화면 롤도
+   * 전환 시간 동안 돌고 (#1459), 혼자 주면 카메라 위치를 고정한 채 즉시 바뀐다. 시점 방향과 평행하면 화면 위가 정의되지 않으므로
+   * 호출자가 평행하지 않은 방향을 준다.
    */
   viewUp?: ViewDirectionLike;
 }
@@ -226,6 +229,43 @@ export function toCameraUpFrame(dir: ViewDirectionLike, up: ViewDirectionLike): 
   return Vector3.TransformNormal(new Vector3(dir.x, dir.y, dir.z), m);
 }
 
+/** #1459 — {@link toCameraUpFrame} 의 역: 카메라 위 방향 기준 프레임 → world. */
+function fromCameraUpFrame(dir: ViewDirectionLike, up: ViewDirectionLike): ViewDirectionLike {
+  if (up.x === 0 && up.y === 1 && up.z === 0) return dir;
+  const m = new Matrix();
+  Matrix.RotationAlignToRef(Vector3.Up(), new Vector3(up.x, up.y, up.z).normalize(), m);
+  return Vector3.TransformNormal(new Vector3(dir.x, dir.y, dir.z), m);
+}
+
+/** #1459 — 시점 자세: 대상 → 카메라 방향과 화면 위 방향 (둘 다 world 단위 벡터). */
+export interface CameraView {
+  viewDirection: ViewDirectionLike;
+  viewUp: ViewDirectionLike;
+}
+
+/** 전환이 끝났을 때의 카메라 자세 — `alpha` · `beta` 는 `up` 축 기준. */
+interface EndPose {
+  up: ViewDirectionLike;
+  alpha: number;
+  beta: number;
+  view: CameraView;
+}
+
+/** 시선 (`+Z`) · 화면 위 (`+Y`) 를 축으로 하는 회전. 화면 위는 시선에 수직인 성분만 쓴다. */
+function viewToQuaternion({ viewDirection, viewUp }: CameraView): Quaternion {
+  const d = new Vector3(viewDirection.x, viewDirection.y, viewDirection.z).normalize();
+  const u = new Vector3(viewUp.x, viewUp.y, viewUp.z);
+  u.subtractInPlace(d.scale(Vector3.Dot(u, d))).normalize();
+  return Quaternion.RotationQuaternionFromAxis(Vector3.Cross(u, d), u, d);
+}
+
+/** 각을 (−π, π] 로 감싼다. */
+function wrapAngle(angle: number): number {
+  if (angle > -Math.PI && angle <= Math.PI) return angle;
+  const wrapped = angle - TWO_PI * Math.round(angle / TWO_PI);
+  return wrapped === -Math.PI ? Math.PI : wrapped;
+}
+
 /**
  * #1390 Amendment 1 — ArcRotate 각 → 시점 방향 (대상 → 카메라, 단위 벡터). {@link viewDirectionToArcAngles} 의 역이다 (같은 위치식).
  * 고정 시점 각 (예: 앱 첫 화면 각) 을 `viewDirection` 계약으로 넘길 때 쓴다.
@@ -270,6 +310,15 @@ export class CameraController {
    */
   #followObserver: Observer<Scene> | null = null;
 
+  /**
+   * #1459 §4-5 — 진행 중인 위치 전환 (`camera.target` · `camera.radius`). 새 명령이 오면 `animatables` 를 멈추고, 자유 시점에
+   * 들어갈 때는 끝 값으로 바로 맞춘다. 끝나거나 tier 전환이 가로채면 `null`.
+   */
+  #move: { target: () => Vector3; radius: number; animatables: Animatable[] } | null = null;
+
+  /** #1459 §4-5 — 진행 중인 자세 전환과 그 끝 자세. */
+  #turn: { animatable: Animatable | null; end: EndPose } | null = null;
+
   constructor(camera: ArcRotateCamera, scene: Scene) {
     this.camera = camera;
     this.#scene = scene;
@@ -290,9 +339,57 @@ export class CameraController {
    *
    * `reset()` 은 follow detach + Animation 동반이지만 free-fly 는 시점 유지 필수 →
    * Animation 없이 follow 만 해제하는 public 진입점. 호출자 책임으로 한 번만 호출.
+   *
+   * #1459 §4-5 — 전환 도중이면 끝 위치 · 끝 자세로 바로 맞춘 뒤 해제한다. 기울어진 중간 자세로 자유 시점에 남지 않고, 남은 전환이
+   * 자유 시점의 카메라를 다시 끌고 가지도 않는다.
    */
   clearFollow(): void {
+    this.#finishTurn();
+    const move = this.#move;
+    if (move) {
+      this.#cancelMove();
+      // focus 진입의 tier 전환이 같은 시간 동안 radius 를 함께 쓴다 — 남기면 다음 프레임에 덮는다.
+      this.#scene.stopAnimation(this.camera, 'tier-transition-radius');
+      this.camera.target.copyFrom(move.target());
+      this.camera.radius = move.radius;
+    }
     this.#detachFollow();
+  }
+
+  /**
+   * #1459 — 현재 시점 자세. 전환 도중이면 **끝 자세**다 — 태양처럼 「지금 시점 그대로」 를 요청하는 호출자가 기울어진 중간 자세를
+   * 목표로 삼지 않게 한다. `camera.position` 은 tier 전환 직후 낡아 있어 쓰지 않고 `alpha` · `beta` · `upVector` 로 구한다.
+   */
+  settledView(): CameraView {
+    return this.#turn ? this.#turn.end.view : this.#currentView();
+  }
+
+  #currentView(): CameraView {
+    const up = this.camera.upVector.clone();
+    return {
+      viewDirection: fromCameraUpFrame(arcAnglesToViewDirection(this.camera), up),
+      viewUp: up,
+    };
+  }
+
+  #cancelMove(): void {
+    const move = this.#move;
+    this.#move = null;
+    // skipOnAnimationEnd — 옛 대상의 follow observer 가 붙지 않게 한다.
+    for (const a of move?.animatables ?? []) a.stop(undefined, undefined, false, true);
+  }
+
+  #cancelTurn(): void {
+    const turn = this.#turn;
+    this.#turn = null;
+    turn?.animatable?.stop(undefined, undefined, false, true);
+  }
+
+  #finishTurn(): void {
+    const turn = this.#turn;
+    if (!turn) return;
+    this.#cancelTurn();
+    this.#setPose(turn.end.up, turn.end.alpha, turn.end.beta);
   }
 
   #attachFollow(mesh: Mesh): void {
@@ -346,8 +443,11 @@ export class CameraController {
    */
   focusOn(target: FocusTarget): void {
     const { mesh } = target;
-    // #1390 PR3 — 위 방향을 먼저 맞춘다 (아래 시점 방향 → 각 환산이 그 축 기준이다). 생략 = 기본 (+Y) 복원.
-    this.#applyViewUp(target.viewUp);
+    // #1459 §4-5 — 진행 중인 전환이 있으면 멈추고 그 순간의 위치 · 자세에서 새 전환을 시작한다.
+    this.#cancelMove();
+    const endPose = this.#resolveEndPose(target.viewDirection, target.viewUp);
+    // #1390 PR3 — 시점 방향이 없으면 위 방향만 맞춘다. 생략 = 기본 (+Y) 복원.
+    if (!endPose) this.#applyViewUp(target.viewUp);
     // #378 옵션 B (defense-in-depth) — boundingInfo 명시 갱신.
     // mesh.scaling 이 setTier 등에서 갱신된 직후 boundingSphere.radiusWorld 가 다음 frame 의
     // world matrix 갱신 전까지 잔존 값을 반환하는 timing race 방지. focusOn 호출자
@@ -397,7 +497,7 @@ export class CameraController {
     this.#detachFollow();
 
     // 현재 target → 새 target으로 애니메이션 (camera.target)
-    Animation.CreateAndStartAnimation(
+    const targetTween = Animation.CreateAndStartAnimation(
       'cam-target',
       this.camera,
       'target',
@@ -411,12 +511,14 @@ export class CameraController {
         // R-Phase #507 — onAnimationEnd: Animation 종료 후 follow observer attach.
         // Animation 도중 attach 하면 매 프레임 target.copyFrom 이 Animation 보간값을 덮어써
         // 부드러운 진입 효과 손실. 종료 후 attach 로 race 0.
+        // tier 전환이 도중에 이 애니메이션을 멈춘 경우도 여기로 온다 — 이후 위치는 tier 전환 · follow 가 맡는다.
+        this.#move = null;
         this.#attachFollow(mesh);
       },
     );
 
     // 반지름 애니메이션
-    Animation.CreateAndStartAnimation(
+    const radiusTween = Animation.CreateAndStartAnimation(
       'cam-radius',
       this.camera,
       'radius',
@@ -427,9 +529,16 @@ export class CameraController {
       Animation.ANIMATIONLOOPMODE_CONSTANT,
       this.#easing,
     );
-
-    // #1360 PR2 결정 C3 — 선택적 시점 방향. 같은 전환 시간 · easing 으로 alpha · beta 를 맞춘다.
-    if (target.viewDirection) this.#animateViewDirection(target.viewDirection);
+    this.#move = {
+      target: () => {
+        mesh.computeWorldMatrix(true);
+        return mesh.absolutePosition;
+      },
+      radius: desiredRadius,
+      animatables: [targetTween, radiusTween].filter((a) => a !== null),
+    };
+    // 위치 애니메이션 **뒤에** 시작한다 — target 을 쓰면 Babylon 이 각을 다시 세므로 자세가 나중에 써야 한다.
+    if (endPose) this.#turnTo(endPose);
   }
 
   /**
@@ -440,6 +549,8 @@ export class CameraController {
    * `rebuildAnglesAndRadius` 로 **현재 위치를 고정한 채** 각을 다시 센다 — 화면의 롤만 바뀐다.
    */
   #applyViewUp(up: ViewDirectionLike | undefined): void {
+    // 도는 중이었다면 끝 자세에서 바꾼다 — 기울어진 중간 자세로 멈추지 않는다 (#1459 §4-5).
+    this.#finishTurn();
     const want = up ?? DEFAULT_VIEW_UP;
     const len = Math.hypot(want.x, want.y, want.z);
     if (!(len > 0)) return;
@@ -457,38 +568,96 @@ export class CameraController {
     this.camera.rebuildAnglesAndRadius();
   }
 
-  /** 시점 방향 (대상 → 카메라) 으로 alpha · beta 를 전환 시간 · easing 에 맞춰 옮긴다. 방향이 영벡터면 아무것도 하지 않는다. */
-  #animateViewDirection(viewDirection: ViewDirectionLike): void {
-    const angles = viewDirectionToArcAngles(
-      toCameraUpFrame(viewDirection, this.camera.upVector),
+  /**
+   * 시점 방향 · 화면 위 → 전환이 끝났을 때의 `upVector` · `alpha` · `beta`. `up` 생략 = +Y, `beta` 는 카메라 한계로 자른다. 방향이 없거나
+   * 영벡터 · 비유한이면 `null` (시선을 바꾸지 않는다).
+   */
+  #resolveEndPose(
+    viewDirection: ViewDirectionLike | undefined,
+    viewUp: ViewDirectionLike | undefined,
+  ): EndPose | null {
+    if (!viewDirection) return null;
+    const want = viewUp ?? DEFAULT_VIEW_UP;
+    const len = Math.hypot(want.x, want.y, want.z);
+    if (!(len > 0)) return null;
+    const up = { x: want.x / len, y: want.y / len, z: want.z / len };
+    const { alpha, beta } = viewDirectionToArcAngles(
+      toCameraUpFrame(viewDirection, up),
       this.camera.alpha,
       this.camera.lowerBetaLimit,
       this.camera.upperBetaLimit,
     );
-    if (!Number.isFinite(angles.beta)) return;
-    for (const [name, from, to] of [
-      ['alpha', this.camera.alpha, angles.alpha],
-      ['beta', this.camera.beta, angles.beta],
-    ] as const) {
-      Animation.CreateAndStartAnimation(
-        `cam-${name}`,
-        this.camera,
-        name,
-        FRAMES_PER_SECOND,
-        (TRANSITION_MS / 1000) * FRAMES_PER_SECOND,
-        from,
-        to,
-        Animation.ANIMATIONLOOPMODE_CONSTANT,
-        this.#easing,
+    if (!Number.isFinite(alpha) || !Number.isFinite(beta)) return null;
+    return {
+      up,
+      alpha: wrapAngle(alpha),
+      beta,
+      view: {
+        viewDirection: fromCameraUpFrame(arcAnglesToViewDirection({ alpha, beta }), up),
+        viewUp: up,
+      },
+    };
+  }
+
+  /**
+   * #1459 §4-5 — 시선과 화면 위를 **한 묶음으로** 구면 보간해 끝 자세로 돌린다. 화면 위만 즉시 바꾸면 한 프레임에 화면이 크게 돈다
+   * (첫 화면 → 지구 99° 실측). 도중에는 `upVector` 를 시선에 수직인 화면 위로 두므로 `beta` 가 늘 90° 라 극 근처 한계에 걸리지 않는다.
+   * 자세는 매 프레임 통째로 덮어쓴다 — 드래그는 전환이 끝난 뒤부터 먹는다.
+   */
+  #turnTo(end: EndPose): void {
+    const from = viewToQuaternion(this.#currentView());
+    const to = viewToQuaternion(end.view);
+    this.#cancelTurn();
+    const orientation = new Quaternion();
+    const apply = (t: number) => {
+      const eased = t * t * (3 - 2 * t);
+      Quaternion.SlerpToRef(from, to, eased, orientation);
+      const dir = Vector3.Forward().applyRotationQuaternionInPlace(orientation);
+      const up = Vector3.Up().applyRotationQuaternionInPlace(orientation);
+      const angles = viewDirectionToArcAngles(
+        toCameraUpFrame(dir, up),
+        this.camera.alpha,
+        null,
+        null,
       );
-    }
+      this.#setPose(up, angles.alpha, angles.beta);
+    };
+    // Babylon 애니메이션이 `progress` 를 쓰면 자세를 적용한다 — 위치 애니메이션과 같은 시계로 돌고 같은 프레임에 끝난다.
+    const driver = {
+      get progress(): number {
+        return 0;
+      },
+      set progress(t: number) {
+        apply(t);
+      },
+    };
+    const animatable = Animation.CreateAndStartAnimation(
+      'cam-view',
+      driver,
+      'progress',
+      FRAMES_PER_SECOND,
+      (TRANSITION_MS / 1000) * FRAMES_PER_SECOND,
+      0,
+      1,
+      Animation.ANIMATIONLOOPMODE_CONSTANT,
+      undefined,
+      () => this.#finishTurn(),
+      this.#scene,
+    );
+    this.#turn = { animatable, end };
+  }
+
+  #setPose(up: ViewDirectionLike, alpha: number, beta: number): void {
+    this.camera.upVector = new Vector3(up.x, up.y, up.z);
+    this.camera.alpha = alpha;
+    this.camera.beta = beta;
   }
 
   /**
    * 카메라 reset — 기본 위치로 복귀.
    *
-   * #1390 Amendment 1 — `viewDirection` 을 주면 alpha · beta 도 같은 전환으로 그 방향에 맞춘다 (`focusOn` 의 `viewDirection` 과
-   * 같은 계약). 생략하면 현행대로 alpha · beta 를 애니메이션하지 않는다 — 관찰 · 연구 모드의 reset 은 인자를 주지 않는다.
+   * #1390 Amendment 1 — `viewDirection` 을 주면 시점 자세도 같은 전환으로 그 방향에 맞춘다 (`focusOn` 의 `viewDirection` 과
+   * 같은 계약, 화면 위는 +Y). 생략하면 각을 지정하지 않는다 — 앱의 개요 복귀는 늘 첫 화면 각을 준다 (#1459 §4-4).
    * 생략이 시점 각 보존을 뜻하지는 않는다 — target tween 이 Babylon `setTarget` (`rebuildAnglesAndRadius`) 을 거쳐 카메라 위치를
    * 고정한 채 각을 다시 셈하므로, 화면의 각은 직전 카메라 위치가 정한다 (PR #1396 리뷰 실측).
    */
@@ -500,10 +669,12 @@ export class CameraController {
     // R-Phase #507 — focus 해제 시 follow observer detach. observer 잔존 시 Animation 의
     // target=(0,0,0) 을 매 프레임 mesh 위치로 덮어써 reset 자체가 무효화됨.
     this.#detachFollow();
+    this.#cancelMove();
     // #1390 PR3 — 개요는 기본 위 방향 (+Y) 이다 (`viewDirection` 각도 그 축 기준 — `DEFAULT_CAMERA_*`).
-    this.#applyViewUp(undefined);
+    const endPose = this.#resolveEndPose(viewDirection, undefined);
+    if (!endPose) this.#applyViewUp(undefined);
 
-    Animation.CreateAndStartAnimation(
+    const targetTween = Animation.CreateAndStartAnimation(
       'cam-reset-target',
       this.camera,
       'target',
@@ -513,8 +684,11 @@ export class CameraController {
       target,
       Animation.ANIMATIONLOOPMODE_CONSTANT,
       this.#easing,
+      () => {
+        this.#move = null;
+      },
     );
-    Animation.CreateAndStartAnimation(
+    const radiusTween = Animation.CreateAndStartAnimation(
       'cam-reset-radius',
       this.camera,
       'radius',
@@ -525,10 +699,17 @@ export class CameraController {
       Animation.ANIMATIONLOOPMODE_CONSTANT,
       this.#easing,
     );
-    if (viewDirection) this.#animateViewDirection(viewDirection);
+    this.#move = {
+      target: () => target,
+      radius: targetRadius,
+      animatables: [targetTween, radiusTween].filter((a) => a !== null),
+    };
+    if (endPose) this.#turnTo(endPose);
   }
 
   dispose(): void {
+    this.#cancelMove();
+    this.#cancelTurn();
     this.#detachFollow();
     this.#scene.stopAllAnimations();
   }

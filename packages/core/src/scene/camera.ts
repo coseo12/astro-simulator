@@ -146,8 +146,9 @@ export interface WasdControlHandle {
  *
  * 좌표계: target + position 을 **동시 평행이동**(dolly 아님 — radius/α/β offset 보존). free-fly
  * originOffset=[0,0,0] 불변식상 #631 `cameraFromSunMeters` 가산식이 그대로 정합 → 좌표 보정 0
- * (#693 §1 측정). forward/right 는 카메라 로컬, **Q/E 상하는 월드 절대 up**(`Vector3.Up()`) 사용 —
- * 수직 하향 시점(pitch≈−π/2)에서 local up 이 수평으로 둔갑하는 비직관 회피.
+ * (#693 §1 측정). forward/right 는 카메라 로컬, **Q/E 상하는 카메라 위 축**(`camera.upVector`) 사용 — 시선이 아니라 고정된 축이라
+ * 수직 하향 시점(pitch≈−π/2)에서 local up 이 수평으로 둔갑하는 비직관을 피한다. #1459 — 위 축은 기본 월드 +Y 지만 햇빛 시점 ·
+ * `from-sun` 뒤에는 황도 북극이다. +Y 로 고정하면 그 시점에서 키 방향이 화면과 어긋난다 (좌우 107° · 상하 78° 실측).
  *
  * 산식 (ADR §5-4 — deltaTime 정규화로 144Hz↔60Hz 속도 불일치 회귀 방지):
  *   step = clamp(radius × WASD_DELTA_PERCENTAGE, MAX_MOVE_STEP) × (deltaTime / (1/60))
@@ -201,9 +202,9 @@ export function attachWasdControl(
     }
 
     const forward = camera.getDirection(Vector3.Forward());
-    const worldUp = Vector3.Up();
-    // right = forward × worldUp (정규직교 strafe 축).
-    const right = Vector3.Cross(forward, worldUp);
+    const viewUp = camera.upVector;
+    // 화면 오른쪽 = viewUp × forward (Babylon 왼손 좌표계). 순서를 바꾸면 D 가 화면 왼쪽으로 간다 (#1459 에서 고쳤다).
+    const right = Vector3.Cross(viewUp, forward);
 
     // 눌린 키 → 방향 합벡터 누적. 대각 이동이 √2/√3 가속되지 않도록 합산 후 정규화.
     const move = Vector3.Zero();
@@ -211,8 +212,8 @@ export function attachWasdControl(
     if (pressed.has('s')) move.subtractInPlace(forward);
     if (pressed.has('d')) move.addInPlace(right);
     if (pressed.has('a')) move.subtractInPlace(right);
-    if (pressed.has('q')) move.addInPlace(worldUp);
-    if (pressed.has('e')) move.subtractInPlace(worldUp);
+    if (pressed.has('q')) move.addInPlace(viewUp);
+    if (pressed.has('e')) move.subtractInPlace(viewUp);
     if (move.lengthSquared() === 0) return; // W+S 등 상쇄로 합벡터 0.
     move.normalize();
 

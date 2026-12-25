@@ -16,7 +16,7 @@ const SHADOW_SWEEP_TIME_SCALE = 600;
  * 구간 — 를 가장 많이 덮는 투어라 엔진 계약을 첫 PR 에서 실증한다 (Q8).
  *
  * ⚠️ 2 → 3 은 같은 천체 (지구) 연속 단계다 — 카메라를 다시 잡으려면 `view` 가 있어야 한다 (`types.ts` `TourCamera.view`).
- * 1 은 `view` 를 두지 않는다 (지구를 어느 쪽에서 보든 일직선 장면이 성립 — 시점 각 유지).
+ * 1 은 `ecliptic-oblique` — 황도 북쪽에서 내려다봐 일직선이 보인다. `view` 가 없으면 햇빛 시점 (#1459) 이 적용된다.
  *
  * 표시 — 시점 방향 단계 (2~5) 는 궤도선을 끈다. 태양 쪽에서 지구 · 달을 가까이 보면 다른 천체의 궤도선이 화면을 가로질러
  * 그림자 장면을 가린다 (PR1 실 GPU 스크린샷 — ADR T4 가 별자리 단계에서 궤도선을 끄는 것과 같은 이유). 1 은 달 궤도 원이
@@ -35,7 +35,7 @@ export const ECLIPSE_TOUR = {
       id: 'alignment',
       title: '일식의 순간',
       body: '2024년 4월 8일, 달이 태양과 지구 사이에 거의 일직선으로 들어왔습니다. 거리 자가 지구와 달 사이 거리를 보여 줍니다. 화면의 달은 보기 쉽게 실제보다 크고 멀리 그렸습니다.',
-      camera: { focus: 'earth' },
+      camera: { focus: 'earth', view: 'ecliptic-oblique' },
       time: { eventId: 'solar-eclipse:2024-04-08' },
       ruler: 'moon',
     },
