@@ -116,6 +116,10 @@ export function ScaleControl() {
         }, wait);
         return;
       }
+      if (trailing !== null) {
+        clearTimeout(trailing);
+        trailing = null;
+      }
       lastUpdate = performance.now();
       sync();
     };

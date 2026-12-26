@@ -368,7 +368,7 @@ describe('#1459 §4-5 — 시선 · 화면 위 묶음 전환', () => {
 });
 
 describe('#1464 — 개요 복귀 진행 표식 (isResetting)', () => {
-  it('reset 부터 끝난 프레임의 렌더가 마칠 때까지 참 — 도중 onBeforeRender 가 볼 카메라 위치가 끝 위치가 된 뒤에야 풀린다', () => {
+  it('reset 전환 동안 참 — 풀린 프레임의 onBeforeRender 가 보는 카메라 위치는 이미 끝 위치다', () => {
     vi.useFakeTimers();
     const { scene, camera } = makeCamera();
     const controller = new CameraController(camera, scene);
