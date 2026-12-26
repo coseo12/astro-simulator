@@ -476,31 +476,18 @@ export class CameraController {
         meshRadius + FOCUS_USER_RADIUS_MIN_PADDING,
       );
 
-    // #378 옵션 A — focus 트리거 한정 lowerRadiusLimit 동적 완화.
-    // T1 시점 desiredRadius (~0.01 unit) 가 ArcRotateCamera default lowerRadiusLimit (0.5) 미만
-    // 이면 카메라 radius 가 0.5 로 clamp 되어 mesh 내부에 박힘 → tier 전환 후 mesh 외각이 카메라
-    // frustum 밖으로 빠져 venus 관찰 모드 "허공" 회귀 (D-T2 라운드 3 보고).
-    // tier-transition.ts 의 #380 이전 한 방향 완화와 동일 패턴 (그쪽은 현재 가드 A
-    // `computeLowerRadiusLimit` 양방향 동기로 대체 — #845 라인 앵커화).
-    // focus 트리거 한정 완화 (manual zoom 영향 0).
-    if (this.camera.lowerRadiusLimit != null && desiredRadius < this.camera.lowerRadiusLimit) {
-      this.camera.lowerRadiusLimit = Math.max(this.camera.minZ, desiredRadius * 0.5);
-    }
-
-    // #790 — focus 트리거 한정 lowerRadiusLimit 시각 반경 하한 (상향).
-    // #378 완화(하향)와 반대 방향: default 0.5 (또는 tier 전환의 targetRadius×0.01) 가 focus
-    // body 시각 반경보다 작으면 최대 줌인 시 카메라가 mesh 내부 진입 → backface culling 암전
-    // (#774 qa 실측 sun 2.92 vs 0.5 — 대조표상 32 body 전수 침범). 회전 불변 시각 반경 × 1.05
-    // 를 하한으로 올려 카메라가 항상 mesh 표면 밖에 머물게 한다. desiredRadius clamp 로 focus
-    // 프레이밍 도달성 보존. free-fly / reset 진입 시 sim-canvas 가 default 로 원복 (기존 동작).
+    // focus 트리거 한정 lowerRadiusLimit — 대상의 시각 반경 × 1.05 로 **매번 새로** 정한다.
+    //  - #378 (하향): T1 시점 desiredRadius (~0.01 unit) 가 default 0.5 미만이면 카메라가 0.5 로 clamp 되어 mesh 안에
+    //    박힌다. floor 는 desiredRadius 이하라 프레이밍 거리는 늘 도달 가능하다.
+    //  - #790 (상향): default 0.5 · tier 전환의 targetRadius×0.01 이 시각 반경보다 작으면 최대 줌인 시 카메라가 mesh 내부로
+    //    들어가 암전된다 (#774 qa 실측 sun 2.92 vs 0.5).
+    //  - #1466: 종전에는 올리기만 해서 직전에 본 큰 천체의 한계가 남았다 (타이탄 → 프로테우스: 최근접의 13배 거리에서 멈춤).
+    // free-fly / reset 진입 시 sim-canvas 가 default 로 원복 (기존 동작).
     if (this.camera.lowerRadiusLimit != null) {
-      const surfaceFloor = computeFocusLowerRadiusFloor(
-        resolveMeshVisualRadius(mesh),
-        desiredRadius,
+      this.camera.lowerRadiusLimit = Math.max(
+        this.camera.minZ,
+        computeFocusLowerRadiusFloor(resolveMeshVisualRadius(mesh), desiredRadius),
       );
-      if (this.camera.lowerRadiusLimit < surfaceFloor) {
-        this.camera.lowerRadiusLimit = surfaceFloor;
-      }
     }
 
     const targetPos = mesh.absolutePosition.clone();

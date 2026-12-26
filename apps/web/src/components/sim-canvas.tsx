@@ -11,6 +11,7 @@ import {
   type EventFocusView,
 } from '@astro-simulator/core';
 import type { CameraView, FocusTarget, ViewDirectionLike } from '@astro-simulator/core/scene';
+import { AU } from '@astro-simulator/shared';
 // #713 — canvas 클릭/터치 picking. PointerEventTypes 는 web Babylon (^9) 에서 직접 import.
 import { PointerEventTypes, Vector3 } from '@babylonjs/core';
 import type { Tier } from '@astro-simulator/core/scene';
@@ -58,6 +59,7 @@ import {
   type WebglRendererReadout,
 } from '@/core/tier-renderer-signal';
 import { SimCommandProvider } from '@/core/sim-context';
+import { resolveDistanceRange, type CameraDistanceRange } from './layout/scale-control-utils';
 import { BodyLabels, type LabelDragThresholdPx } from './layout/body-labels';
 import { useSimStore, type FocusViewRequest } from '@/store/sim-store';
 import { indexBodies } from '@/lib/body-distance';
@@ -386,6 +388,7 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
   const [cameraTierApi, setCameraTierApi] = useState<{
     camera: CameraSyncSurface;
     getActiveTier: () => Tier;
+    getCameraDistanceRange: () => CameraDistanceRange;
     getBodyState: BodyStateFn;
     // #1293 — 라벨 오버레이 (`BodyLabels`) 용 화면 투영 pull API.
     getBodyScreenInfo: BodyScreenInfoFn;
@@ -1015,6 +1018,18 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
           setCameraTierApi({
             camera,
             getActiveTier: solar.getTier,
+            // #1466 — 슬라이더 범위. 선택 천체 (미선택 개요는 태양) 가 화면을 채우는 거리부터 태양계 전체까지.
+            getCameraDistanceRange: () => {
+              const metersPerUnit = 1 / sceneApi.renderScaleForTier(solar.getTier());
+              const toAU = (unit: number) => (unit * metersPerUnit) / AU;
+              const mesh = freeFlyActive
+                ? undefined
+                : solar.meshes.get(useSimStore.getState().selectedBodyId ?? SUN_BODY_ID);
+              return resolveDistanceRange(
+                mesh ? toAU(sceneApi.resolveMeshVisualRadius(mesh)) : null,
+                toAU(camera.upperRadiusLimit ?? Number.POSITIVE_INFINITY),
+              );
+            },
             getBodyState: solar.getBodyState,
             getBodyScreenInfo: solar.getBodyScreenInfo,
             getConstellationScreenInfo: solar.getConstellationScreenInfo,
@@ -1610,6 +1625,13 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
           }
         });
 
+        // #1466 — 이미 개요 상태 (선택 없음 · 자유 시점 아님) 에서 누른 전체 보기. store 값이 바뀌지 않아 위 구독이 돌지
+        // 않으므로 여기서 복귀시킨다. store 를 쓰는 어댑터가 먼저 등록돼 있어, 위 구독이 이미 복귀를 시작했다면
+        // `isResetting` 이 참이다 — 시점 요청을 두 번 소비하지 않게 건너뛴다.
+        instance.on('bodySelected', ({ id }) => {
+          if (id === null && !controller.isResetting) syncFocusToScene(null);
+        });
+
         // #704 — free-fly 감도 zoom / zoomoutFactor push 구독 (ADR §결정 1 축 1-A).
         //
         // WASD/패닝은 pull(getter/매 프레임) 경로라 자체 갱신되지만, zoom(카메라 속성)·zoomoutFactor
@@ -1861,6 +1883,7 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
         core={core}
         camera={cameraTierApi?.camera ?? null}
         getActiveTier={cameraTierApi?.getActiveTier ?? null}
+        getCameraDistanceRange={cameraTierApi?.getCameraDistanceRange ?? null}
         getBodyState={cameraTierApi?.getBodyState ?? null}
         getBodyScreenInfo={cameraTierApi?.getBodyScreenInfo ?? null}
         getConstellationScreenInfo={cameraTierApi?.getConstellationScreenInfo ?? null}

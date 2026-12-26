@@ -1,8 +1,15 @@
-import { render, screen, act, cleanup } from '@testing-library/react';
+import { render, screen, act, cleanup, fireEvent } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CoreCommand } from '@astro-simulator/shared';
 import { useSimStore } from '@/store/sim-store';
 import { ScaleControl, SYNC_THROTTLE_MS } from './scale-control';
+import {
+  MAX_CAMERA_DISTANCE_AU,
+  auToSceneUnit,
+  sceneUnitToAU,
+  type CameraDistanceRange,
+} from './scale-control-utils';
+import { AU } from '@astro-simulator/shared';
 
 /**
  * #400 ADR `20260512-au-slider-semantics.md` — ScaleControl 단위 테스트.
@@ -54,6 +61,12 @@ function createMockCamera(initialRadius = 35) {
 let sentCommands: CoreCommand[] = [];
 let mockCamera: ReturnType<typeof createMockCamera> | null = null;
 let mockTier: 'solar' | 'inner' | 'body' = 'solar';
+const DEFAULT_RANGE: CameraDistanceRange = { minAU: 0.2, maxAU: MAX_CAMERA_DISTANCE_AU };
+let mockRange: CameraDistanceRange = DEFAULT_RANGE;
+
+/** scene unit (현재 mockTier) → thumb 값 (log10 AU). */
+const logAU = (sceneUnit: number) => Math.log10(sceneUnitToAU({ sceneUnit, tier: mockTier, AU }));
+const thumbValue = () => Number(screen.getByTestId('scale-thumb').getAttribute('aria-valuenow'));
 
 vi.mock('@/core/sim-context', () => ({
   useSimCommand: () => (cmd: CoreCommand) => {
@@ -62,6 +75,7 @@ vi.mock('@/core/sim-context', () => ({
   useSimCameraTier: () => ({
     camera: mockCamera,
     getActiveTier: () => mockTier,
+    getCameraDistanceRange: () => mockRange,
   }),
 }));
 
@@ -73,6 +87,7 @@ afterEach(() => {
   sentCommands = [];
   mockCamera = null;
   mockTier = 'solar';
+  mockRange = DEFAULT_RANGE;
   vi.restoreAllMocks();
   performance.now = realPerfNow;
 });
@@ -80,6 +95,7 @@ afterEach(() => {
 beforeEach(() => {
   useSimStore.setState({
     selectedBodyId: null,
+    freeFlyMode: false,
   });
 });
 
@@ -90,10 +106,10 @@ describe('ScaleControl — 렌더 + 초기 sync (DoD-3)', () => {
     mockCamera = createMockCamera(50); // 카메라가 이미 50 unit 에 있는 상태로 마운트
     mockTier = 'solar';
     render(<ScaleControl />);
-    // 슬라이더 thumb 의 aria-valuenow 가 log10(50) ≈ 1.7 근처면 sync 성공.
+    // 슬라이더 thumb 의 aria-valuenow 가 log10(50 unit → AU) ≈ 0.6 근처면 sync 성공.
     const thumb = screen.getByTestId('scale-thumb');
     const valueNow = Number(thumb.getAttribute('aria-valuenow'));
-    expect(valueNow).toBeCloseTo(Math.log10(50), 2);
+    expect(valueNow).toBeCloseTo(logAU(50), 2);
   });
 
   it('#1390 — 래퍼의 투명 영역은 탭을 받지 않고 라벨 · 슬라이더만 받는다 (375 투어 바텀시트 「×」 · 「접기」 가림 — PR #1394 qa)', () => {
@@ -118,7 +134,7 @@ describe('ScaleControl — 렌더 + 초기 sync (DoD-3)', () => {
     render(<ScaleControl />);
     const thumb = screen.getByTestId('scale-thumb');
     const valueNow = Number(thumb.getAttribute('aria-valuenow'));
-    expect(valueNow).toBeCloseTo(Math.log10(35), 2);
+    expect(valueNow).toBeCloseTo(logAU(35), 2);
   });
 });
 
@@ -203,7 +219,7 @@ describe('ScaleControl — 양방향 sync (ADR 결정 B)', () => {
 
     // 초기 thumb.
     const thumbBefore = Number(screen.getByTestId('scale-thumb').getAttribute('aria-valuenow'));
-    expect(thumbBefore).toBeCloseTo(Math.log10(35), 2);
+    expect(thumbBefore).toBeCloseTo(logAU(35), 2);
 
     // 외부에서 camera.radius 변경 (마우스 휠 시뮬레이션) — throttle 우회 위해 시간 충분 대기.
     // 실 카메라에서는 Babylon 이 mutate 후 fire. 여기서는 mutateRadius helper 가 동일 동작.
@@ -215,21 +231,16 @@ describe('ScaleControl — 양방향 sync (ADR 결정 B)', () => {
 
     const thumbAfter = Number(screen.getByTestId('scale-thumb').getAttribute('aria-valuenow'));
     // throttle 첫 호출은 즉시 (lastUpdate 0 → now > 33ms 자명).
-    expect(thumbAfter).toBeCloseTo(Math.log10(80), 2);
+    expect(thumbAfter).toBeCloseTo(logAU(80), 2);
   });
 
-  it('camera 가 LOG_MAX 초과로 줌아웃 → thumb 은 LOG_MAX (=2) 에 clamp', () => {
+  it('camera 가 슬라이더 최대 거리를 넘으면 thumb 은 위쪽 끝에 멈춘다', () => {
     mockCamera = createMockCamera(35);
-    mockTier = 'solar';
     render(<ScaleControl />);
-
-    act(() => {
-      // LOG_MAX = 2 → camera.radius = 100 이 슬라이더 상한. 그 이상은 clamp.
-      mockCamera!.mutateRadius(1000);
-    });
-
-    const thumb = Number(screen.getByTestId('scale-thumb').getAttribute('aria-valuenow'));
-    expect(thumb).toBeCloseTo(2, 2); // LOG_MAX
+    act(() => mockCamera!.mutateRadius(5000));
+    const thumb = screen.getByTestId('scale-thumb');
+    expect(thumbValue()).toBeCloseTo(Math.log10(MAX_CAMERA_DISTANCE_AU), 1);
+    expect(thumb.getAttribute('aria-valuenow')).toBe(thumb.getAttribute('aria-valuemax'));
   });
 
   it('throttle 33ms 미만 호출은 무시 (mutateRadius 두번 연속 시 마지막만 무시)', () => {
@@ -247,7 +258,7 @@ describe('ScaleControl — 양방향 sync (ADR 결정 B)', () => {
       mockCamera!.mutateRadius(50);
     });
     const t1 = Number(screen.getByTestId('scale-thumb').getAttribute('aria-valuenow'));
-    expect(t1).toBeCloseTo(Math.log10(50), 2);
+    expect(t1).toBeCloseTo(logAU(50), 2);
 
     // 16ms 후 두 번째 mutate — throttle 차단되어 thumb 변화 없음.
     mockTime = 1016;
@@ -256,7 +267,7 @@ describe('ScaleControl — 양방향 sync (ADR 결정 B)', () => {
     });
     const t2 = Number(screen.getByTestId('scale-thumb').getAttribute('aria-valuenow'));
     // 50 그대로 — 80 반영 안 됨.
-    expect(t2).toBeCloseTo(Math.log10(50), 2);
+    expect(t2).toBeCloseTo(logAU(50), 2);
 
     // 추가 30ms 후 (총 46ms 경과) 세 번째 mutate — throttle 통과.
     mockTime = 1046;
@@ -264,7 +275,7 @@ describe('ScaleControl — 양방향 sync (ADR 결정 B)', () => {
       mockCamera!.mutateRadius(80);
     });
     const t3 = Number(screen.getByTestId('scale-thumb').getAttribute('aria-valuenow'));
-    expect(t3).toBeCloseTo(Math.log10(80), 2);
+    expect(t3).toBeCloseTo(logAU(80), 2);
   });
 
   it('unmount 시 observable 구독 해제 (메모리 누수 방지)', () => {
@@ -282,7 +293,7 @@ describe('ScaleControl — 양방향 sync (ADR 결정 B)', () => {
 describe('ScaleControl — 라벨은 슬라이더 범위와 무관한 실제 거리 (#1464)', () => {
   const labelText = () => screen.getByTestId('scale-label').textContent ?? '';
 
-  it('슬라이더 상한 (100 unit) 을 넘는 거리도 그대로 표시하고, 줌하면 바뀐다', () => {
+  it('슬라이더 범위를 벗어난 거리도 그대로 표시하고, 줌하면 바뀐다', () => {
     mockCamera = createMockCamera(200_000);
     mockTier = 'body';
     useSimStore.setState({ selectedBodyId: 'moon' });
@@ -291,7 +302,9 @@ describe('ScaleControl — 라벨은 슬라이더 범위와 무관한 실제 거
     expect(labelText()).toMatch(/^53 mAU/);
     act(() => mockCamera!.mutateRadius(100_000));
     expect(labelText()).toMatch(/^27 mAU/);
-    expect(Number(screen.getByTestId('scale-thumb').getAttribute('aria-valuenow'))).toBe(2);
+    expect(screen.getByTestId('scale-thumb').getAttribute('aria-valuenow')).toBe(
+      screen.getByTestId('scale-thumb').getAttribute('aria-valuemin'),
+    );
   });
 
   it('throttle 창 안에서 온 마지막 변경 (거리 · tier) 도 창이 끝나면 반영한다', () => {
@@ -337,5 +350,85 @@ describe('ScaleControl — setCameraRadius 명령 (회귀 가드)', () => {
     mockTier = 'solar';
     render(<ScaleControl />);
     expect(sentCommands.filter((c) => c.type === 'setCameraRadius')).toEqual([]);
+  });
+});
+
+// ----- 슬라이더 값 = 실제 거리 (#1466) -----
+
+describe('ScaleControl — tier 와 무관한 실제 거리 슬라이더 (#1466)', () => {
+  const lastRadius = () => {
+    const c = sentCommands.filter((c) => c.type === 'setCameraRadius').at(-1);
+    return c?.type === 'setCameraRadius' ? c.radius : Number.NaN;
+  };
+
+  it('같은 실제 거리면 tier 가 달라도 thumb 위치가 같다', () => {
+    const values = (['solar', 'inner', 'body'] as const).map((tier) => {
+      mockTier = tier;
+      mockCamera = createMockCamera(auToSceneUnit(2, tier));
+      render(<ScaleControl />);
+      const v = thumbValue();
+      cleanup();
+      return v;
+    });
+    for (const v of values) expect(v).toBeCloseTo(Math.log10(2), 6);
+  });
+
+  it('한 단계 조작은 조작 순간의 tier 로 환산해 거리를 약 2.3% 만 바꾼다 — 도중에 tier 가 바뀌어도 이어진다', () => {
+    mockCamera = createMockCamera(auToSceneUnit(2, 'solar'));
+    render(<ScaleControl />);
+    const thumb = screen.getByTestId('scale-thumb');
+    fireEvent.keyDown(thumb, { key: 'ArrowDown' });
+    const first = lastRadius() / auToSceneUnit(1, 'solar');
+    expect(first / 2).toBeGreaterThan(0.96);
+    expect(first / 2).toBeLessThan(1);
+    // 카메라가 inner tier 로 넘어간 직후의 다음 조작.
+    mockTier = 'inner';
+    fireEvent.keyDown(thumb, { key: 'ArrowDown' });
+    const second = lastRadius() / auToSceneUnit(1, 'inner');
+    expect(second / first).toBeCloseTo(10 ** -0.01, 3);
+  });
+
+  it('천체를 고르면 그 천체의 범위를 쓴다', () => {
+    mockTier = 'body';
+    mockCamera = createMockCamera(auToSceneUnit(0.048, 'body'));
+    render(<ScaleControl />);
+    expect(thumbValue()).toBeCloseTo(Math.log10(0.2), 1);
+    mockRange = { minAU: 0.001, maxAU: MAX_CAMERA_DISTANCE_AU };
+    act(() => useSimStore.setState({ selectedBodyId: 'moon' }));
+    expect(thumbValue()).toBeCloseTo(Math.log10(0.048), 2);
+  });
+
+  it('위쪽 끝에서 끌었다 되돌린 뒤 (Radix 가 commit 을 부르지 않음) 에도 thumb 이 카메라를 다시 따라간다', async () => {
+    // jsdom 에 없는 pointer capture 와 슬라이더 크기를 흉내 낸다.
+    const proto = HTMLElement.prototype;
+    Object.assign(proto, {
+      setPointerCapture: () => {},
+      releasePointerCapture: () => {},
+      hasPointerCapture: () => true,
+    });
+    const height = 192;
+    vi.spyOn(proto, 'getBoundingClientRect').mockReturnValue({
+      ...{ x: 0, y: 0, left: 0, top: 0, right: 20, bottom: height, width: 20, height },
+      toJSON: () => ({}),
+    });
+    mockRange = { minAU: 0.1, maxAU: 100 };
+    mockCamera = createMockCamera(auToSceneUnit(300, 'solar')); /* 최대 거리 밖 */
+    render(<ScaleControl />);
+    const slider = screen.getByTestId('scale-slider');
+    const yOf = (logDistance: number) => height * (1 - (logDistance + 1) / 3);
+    const drag = (type: 'pointerDown' | 'pointerMove' | 'pointerUp', logDistance: number) =>
+      fireEvent(
+        type === 'pointerDown' ? screen.getByTestId('scale-thumb') : slider,
+        new MouseEvent(type.toLowerCase(), { bubbles: true, clientY: yOf(logDistance) }),
+      );
+    drag('pointerDown', 2);
+    drag('pointerMove', 1.5);
+    drag('pointerMove', 2);
+    drag('pointerUp', 2);
+    fireEvent.lostPointerCapture(slider);
+    expect(sentCommands.filter((c) => c.type === 'setCameraRadius')).toHaveLength(2);
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    act(() => mockCamera!.mutateRadius(auToSceneUnit(20, 'solar')));
+    expect(thumbValue()).toBeCloseTo(Math.log10(20), 2);
   });
 });

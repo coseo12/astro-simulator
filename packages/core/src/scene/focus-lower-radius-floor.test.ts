@@ -171,6 +171,14 @@ describe('#790 CameraController.focusOn — lowerRadiusLimit 시각 반경 하�
     expect(camera.lowerRadiusLimit).toBeCloseTo(4720 * 1.05, 0);
   });
 
+  it('#1466 — 직전에 본 큰 천체의 한계가 남지 않는다 (타이탄 → 프로테우스)', () => {
+    const camera = mockArcRotateCamera({ lowerRadiusLimit: 0.5 });
+    const controller = new CameraController(camera, mockControlScene());
+    controller.focusOn({ mesh: mockMesh(19_000), radius: 660_000 });
+    controller.focusOn({ mesh: mockMesh(1_420), radius: 48_000 });
+    expect(camera.lowerRadiusLimit).toBeCloseTo(1_420 * 1.05, 0);
+  });
+
   it('프레이밍 도달성: 상향 후에도 lowerRadiusLimit ≤ desiredRadius', () => {
     const camera = mockArcRotateCamera({ lowerRadiusLimit: 0.5 });
     const controller = new CameraController(camera, mockControlScene());
