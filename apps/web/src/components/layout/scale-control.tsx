@@ -3,6 +3,7 @@
 import * as Slider from '@radix-ui/react-slider';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AU } from '@astro-simulator/shared';
+import type { Tier } from '@astro-simulator/core/scene';
 import { useSimCameraTier, useSimCommand } from '@/core/sim-context';
 import { useSimStore } from '@/store/sim-store';
 import { useBodyInfo } from '@/hooks/use-body-info';
@@ -35,7 +36,10 @@ import { formatScaleLabel, sceneUnitToAU, type SceneUnitToAUDeps } from './scale
  *    - sun focus: sun 위치 = 원점이므로 free-fly 와 값 동일, 텍스트만 분기 (값 변화 0)
  *    - focus target null 자동 free-fly 복귀 — `isRPhaseFocusable` 가드와 정합
  *  - **무한 피드백 루프 가드**: 슬라이더 드래그 중 (`isDraggingRef`) 일 때 observable callback
- *    이 fire 해도 setValue 를 skip. 드래그 종료 후 throttle 시점에 자연 동기화.
+ *    이 fire 해도 thumb (`setValue`) 갱신을 skip. 드래그 종료 다음 프레임에 카메라 값으로 다시 맞춘다.
+ *  - **라벨은 thumb 과 별개 (#1464, Amendment 2)**: 라벨은 늘 카메라에서 읽은 실제 거리다. thumb 은
+ *    LOG_MIN..LOG_MAX 로 잘리므로 thumb 값에서 라벨을 셈하면 범위 밖 (body tier 전체 · 목성 · 토성) 에서
+ *    상한값이 고정 표시된다.
  *
  * ## 결정 C — R4 viewport-aware scaling 진입 시 재평가
  *  - 본 구현은 결정 A 환산식 `1 / renderScaleForTier(tier)` 에 의존. R4 진입 시 ADR Amendment
@@ -68,32 +72,59 @@ export function ScaleControl() {
   // onValueChange 가 호출되는 동안 observable fire → setValue → thumb 변경 ↻ 차단.
   const isDraggingRef = useRef(false);
 
+  // 라벨이 보여 주는 실제 카메라 거리 (scene unit) 와 그 값을 읽은 시점의 tier — 둘은 같은 순간의 짝이어야
+  // 환산이 맞으므로 함께 저장한다. `null` = 카메라 마운트 전 (thumb 초기값으로 대신한다).
+  const [reading, setReading] = useState<{ radius: number; tier: Tier } | null>(null);
+  const getActiveTierRef = useRef(getActiveTier);
+  useEffect(() => {
+    getActiveTierRef.current = getActiveTier;
+  }, [getActiveTier]);
+  const syncThumbRef = useRef<() => void>(() => {});
+
   // 양방향 sync: camera.onViewMatrixChangedObservable + throttle.
   useEffect(() => {
     if (!camera) return;
 
-    // throttle: lastUpdate 는 직전 sync 시각. 음수로 초기화하면 첫 외부 fire 가 자명히 통과.
-    let lastUpdate = Number.NEGATIVE_INFINITY;
-    const syncFromCamera = (options?: { bypassThrottle?: boolean }) => {
+    const syncThumb = () => {
       // 드래그 중에는 observable fire 가 자신의 setCameraRadius 결과일 가능성이 높아 skip.
       // 드래그 종료 후 다음 외부 변경 (휠/핀치/focus URL) 부터 다시 동기화.
       if (isDraggingRef.current) return;
-      if (!options?.bypassThrottle) {
-        const now = performance.now();
-        if (now - lastUpdate < SYNC_THROTTLE_MS) return;
-        lastUpdate = now;
-      }
-      // camera.radius 는 scene unit. log10 변환 후 LOG_MIN..LOG_MAX clamp.
-      const next = Math.log10(camera.radius);
       // clamp — camera 가 슬라이더 범위 밖으로 줌인/아웃하면 슬라이더 thumb 은 경계에 멈춤.
-      const clamped = Math.max(LOG_MIN, Math.min(LOG_MAX, next));
-      setValue(clamped);
+      setValue(Math.max(LOG_MIN, Math.min(LOG_MAX, Math.log10(camera.radius))));
     };
-    // DoD-3 — 마운트 직후 1회 동기화. throttle 우회 (`bypassThrottle: true`) 로 lastUpdate 도
-    // 갱신하지 않아, 첫 외부 fire 가 throttle 차단 없이 통과한다 (테스트 회귀 가드).
-    syncFromCamera({ bypassThrottle: true });
-    const obs = camera.onViewMatrixChangedObservable.add(() => syncFromCamera());
+    syncThumbRef.current = syncThumb;
+    const sync = () => {
+      const radius = camera.radius;
+      const tier = getActiveTierRef.current?.() ?? 'solar';
+      setReading((prev) =>
+        prev && prev.radius === radius && prev.tier === tier ? prev : { radius, tier },
+      );
+      syncThumb();
+    };
+
+    // throttle: lastUpdate 는 직전 sync 시각. 음수로 초기화하면 첫 외부 fire 가 자명히 통과.
+    let lastUpdate = Number.NEGATIVE_INFINITY;
+    // throttle 창 안에서 온 마지막 변경 — 버리면 카메라가 멈춘 뒤 라벨이 중간값에 남는다 (#1464).
+    let trailing: ReturnType<typeof setTimeout> | null = null;
+    const syncThrottled = () => {
+      const wait = SYNC_THROTTLE_MS - (performance.now() - lastUpdate);
+      if (wait > 0) {
+        trailing ??= setTimeout(() => {
+          trailing = null;
+          lastUpdate = performance.now();
+          sync();
+        }, wait);
+        return;
+      }
+      lastUpdate = performance.now();
+      sync();
+    };
+    // DoD-3 — 마운트 직후 1회 동기화. throttle 을 거치지 않아 lastUpdate 도 갱신하지 않으므로, 첫 외부
+    // fire 가 throttle 차단 없이 통과한다 (테스트 회귀 가드).
+    sync();
+    const obs = camera.onViewMatrixChangedObservable.add(syncThrottled);
     return () => {
+      if (trailing !== null) clearTimeout(trailing);
       camera.onViewMatrixChangedObservable.remove(obs);
     };
   }, [camera]);
@@ -111,17 +142,16 @@ export function ScaleControl() {
   const handleCommit = useCallback(() => {
     // 다음 외부 변경부터 sync 재개. requestAnimationFrame 으로 한 프레임 delay — 드래그 종료
     // 시점의 마지막 setCameraRadius 가 trigger 한 onViewMatrixChangedObservable 한 번을 더
-    // skip 한 뒤 재개 (race 차단).
+    // skip 한 뒤 재개 (race 차단). 카메라가 거리 제한에 걸려 요청대로 못 갔을 수 있어 thumb 을 실제 값에 맞춘다.
     requestAnimationFrame(() => {
       isDraggingRef.current = false;
+      syncThumbRef.current();
     });
   }, []);
 
-  // tier 는 매 render 마다 snapshot — onViewMatrixChangedObservable 가 fire 할 때마다 value 가
-  // 갱신되므로 자연스럽게 latest tier 가 반영 (별도 subscribe 불요).
   const deps: SceneUnitToAUDeps = {
-    sceneUnit: Math.pow(10, value),
-    tier: getActiveTier ? getActiveTier() : 'solar',
+    sceneUnit: reading?.radius ?? Math.pow(10, value),
+    tier: reading?.tier ?? 'solar',
     AU,
   };
   const radiusAU = sceneUnitToAU(deps);

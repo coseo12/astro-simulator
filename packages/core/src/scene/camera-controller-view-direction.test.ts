@@ -366,3 +366,38 @@ describe('#1459 §4-5 — 시선 · 화면 위 묶음 전환', () => {
     expect(drift).toBeLessThan(1e-2);
   });
 });
+
+describe('#1464 — 개요 복귀 진행 표식 (isResetting)', () => {
+  it('reset 부터 끝난 프레임의 렌더가 마칠 때까지 참 — 도중 onBeforeRender 가 볼 카메라 위치가 끝 위치가 된 뒤에야 풀린다', () => {
+    vi.useFakeTimers();
+    const { scene, camera } = makeCamera();
+    const controller = new CameraController(camera, scene);
+    const radiusWhenFree: number[] = [];
+    scene.onBeforeRenderObservable.add(() => {
+      if (!controller.isResetting) {
+        radiusWhenFree.push(Vector3.Distance(camera.globalPosition, camera.target));
+      }
+    });
+    controller.reset(35);
+    expect(controller.isResetting).toBe(true);
+    renderFrames(scene, SETTLE_FRAMES);
+    expect(controller.isResetting).toBe(false);
+    expect(radiusWhenFree.length).toBeGreaterThan(0);
+    for (const r of radiusWhenFree) expect(r).toBeCloseTo(35, 3);
+  });
+
+  it('도중에 다른 천체를 선택하거나 자유 시점에 들어가면 바로 풀린다', () => {
+    vi.useFakeTimers();
+    const { scene, camera } = makeCamera();
+    const controller = new CameraController(camera, scene);
+    const mesh = MeshBuilder.CreateSphere('body', { diameter: 1 }, scene);
+    controller.reset(35);
+    renderFrames(scene, 3);
+    controller.focusOn({ mesh, radius: 5 });
+    expect(controller.isResetting).toBe(false);
+    controller.reset(35);
+    renderFrames(scene, 3);
+    controller.clearFollow();
+    expect(controller.isResetting).toBe(false);
+  });
+});

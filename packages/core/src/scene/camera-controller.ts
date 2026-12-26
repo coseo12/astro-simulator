@@ -316,6 +316,9 @@ export class CameraController {
    */
   #move: { target: () => Vector3; radius: number; animatables: Animatable[] } | null = null;
 
+  /** #1464 — 개요 복귀 (`reset`) 진행 표식. 다음 이동 명령이 오면 새 값으로 바뀌거나 `null` 이 된다. */
+  #resetMove: object | null = null;
+
   /** #1459 §4-5 — 진행 중인 자세 전환과 그 끝 자세. */
   #turn: { animatable: Animatable | null; end: EndPose } | null = null;
 
@@ -364,6 +367,15 @@ export class CameraController {
     return this.#turn ? this.#turn.end.view : this.#currentView();
   }
 
+  /**
+   * #1464 — 개요 복귀 전환이 진행 중인가. 도중에는 카메라가 태양 근처를 지날 수 있는데, 그 순간 거리로 tier 를 다시 정하면
+   * tier 전환이 복귀 애니메이션을 멈춰 개요 거리에 도달하지 못한다 — 매 프레임 tier 재판정은 이 값이 참인 동안 쉬어야 한다.
+   * 끝난 프레임의 렌더가 마칠 때까지 참이다 (`camera.globalPosition` 은 렌더 뒤에야 끝 위치가 된다).
+   */
+  get isResetting(): boolean {
+    return this.#resetMove !== null;
+  }
+
   #currentView(): CameraView {
     const up = this.camera.upVector.clone();
     return {
@@ -375,6 +387,7 @@ export class CameraController {
   #cancelMove(): void {
     const move = this.#move;
     this.#move = null;
+    this.#resetMove = null;
     // skipOnAnimationEnd — 옛 대상의 follow observer 가 붙지 않게 한다.
     for (const a of move?.animatables ?? []) a.stop(undefined, undefined, false, true);
   }
@@ -673,6 +686,8 @@ export class CameraController {
     // #1390 PR3 — 개요는 기본 위 방향 (+Y) 이다 (`viewDirection` 각도 그 축 기준 — `DEFAULT_CAMERA_*`).
     const endPose = this.#resolveEndPose(viewDirection, undefined);
     if (!endPose) this.#applyViewUp(undefined);
+    const resetMove = {};
+    this.#resetMove = resetMove;
 
     const targetTween = Animation.CreateAndStartAnimation(
       'cam-reset-target',
@@ -686,6 +701,9 @@ export class CameraController {
       this.#easing,
       () => {
         this.#move = null;
+        this.#scene.onAfterRenderObservable.addOnce(() => {
+          if (this.#resetMove === resetMove) this.#resetMove = null;
+        });
       },
     );
     const radiusTween = Animation.CreateAndStartAnimation(

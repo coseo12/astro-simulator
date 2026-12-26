@@ -5,6 +5,13 @@ Semantic Versioning을 따른다.
 
 ## [Unreleased]
 
+### Fixed
+
+- **[#1464] 전체 보기 거리와 카메라 거리 표시** ([#1464](https://github.com/coseo12/astro-simulator/issues/1464)). ADR [`20260512`](docs/decisions/20260512-au-slider-semantics.md) Amendment 2.
+  - 태양을 고른 뒤 전체 보기를 누르면 개요 거리 (35 unit, 2.79 AU) 에 못 미치고 중간에서 멈추던 결함. 복귀 도중 tier 재판정이 전환을 멈췄다 — `CameraController.isResetting` 이 참인 동안 재판정을 쉰다. 자유 시점에서 전체 보기로 돌아올 때 같은 원인으로 어긋나던 것도 풀린다.
+  - 거리 표시가 슬라이더 범위로 잘린 값에서 계산돼 위성 · 수성 · 명왕성 · 핼리에서 `3984 km`, 목성 · 토성에서 `434 mAU` 로 고정되던 결함. 이제 카메라의 실제 거리를 보인다.
+  - 카메라가 멈춘 뒤에도 거리 표시가 중간값에 남던 결함 (달 → 전체 보기 `7.96 AU`). 갱신 간격 안에서 온 마지막 변경을 반영한다.
+
 ## [0.112.0] - 2026-12-25
 
 ### Changed
