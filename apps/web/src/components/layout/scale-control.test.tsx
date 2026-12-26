@@ -2,7 +2,7 @@ import { render, screen, act, cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CoreCommand } from '@astro-simulator/shared';
 import { useSimStore } from '@/store/sim-store';
-import { ScaleControl } from './scale-control';
+import { ScaleControl, SYNC_THROTTLE_MS } from './scale-control';
 
 /**
  * #400 ADR `20260512-au-slider-semantics.md` — ScaleControl 단위 테스트.
@@ -274,6 +274,42 @@ describe('ScaleControl — 양방향 sync (ADR 결정 B)', () => {
     expect(mockCamera.onViewMatrixChangedObservable.size).toBe(1);
     unmount();
     expect(mockCamera.onViewMatrixChangedObservable.size).toBe(0);
+  });
+});
+
+// ----- 라벨 = 실제 카메라 거리 (#1464) -----
+
+describe('ScaleControl — 라벨은 슬라이더 범위와 무관한 실제 거리 (#1464)', () => {
+  const labelText = () => screen.getByTestId('scale-label').textContent ?? '';
+
+  it('슬라이더 상한 (100 unit) 을 넘는 거리도 그대로 표시하고, 줌하면 바뀐다', () => {
+    mockCamera = createMockCamera(200_000);
+    mockTier = 'body';
+    useSimStore.setState({ selectedBodyId: 'moon' });
+    render(<ScaleControl />);
+    // 200,000 unit / 2.51e-5 = 7.968e9 m = 53 mAU. 종전에는 상한값 3984 km 로 고정됐다.
+    expect(labelText()).toMatch(/^53 mAU/);
+    act(() => mockCamera!.mutateRadius(100_000));
+    expect(labelText()).toMatch(/^27 mAU/);
+    expect(Number(screen.getByTestId('scale-thumb').getAttribute('aria-valuenow'))).toBe(2);
+  });
+
+  it('throttle 창 안에서 온 마지막 변경 (거리 · tier) 도 창이 끝나면 반영한다', () => {
+    vi.useFakeTimers();
+    try {
+      mockCamera = createMockCamera(180_000);
+      mockTier = 'body';
+      render(<ScaleControl />);
+      act(() => mockCamera!.mutateRadius(170_000));
+      // 창 안의 연속 변경 — 카메라는 35 unit · solar 에서 멈춘다.
+      mockTier = 'solar';
+      act(() => mockCamera!.mutateRadius(60));
+      act(() => mockCamera!.mutateRadius(35));
+      act(() => vi.advanceTimersByTime(SYNC_THROTTLE_MS + 1));
+      expect(labelText()).toBe('2.79 AU');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

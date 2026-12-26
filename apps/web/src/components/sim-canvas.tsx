@@ -1715,7 +1715,8 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
           //    SOLAR_ZOOMOUT_LIMIT 로 전환 + freeFlyEntryRadius=null. body tier 거대 진입(io 158386)이나
           //    큰 factor 로 임계를 넘긴 경우의 solar 개요 빈 공간 차단(#631 "허공 방지" 계승, ADR §5-3).
           const TIER_ESCALATION_ZOOMOUT_MARGIN = 0.15; // 진입 대비 15% 줌아웃 시 escalate 개시.
-          let allowTierUpdate = true;
+          // #1464 — 개요 복귀 도중에는 재판정을 쉰다 (태양 → 전체 보기가 중간 거리에서 멈추던 결함).
+          let allowTierUpdate = !controller.isResetting;
           if (freeFlyActive && freeFlyEntryRadius !== null) {
             if (focusDistSceneUnit <= freeFlyEntryRadius * (1 + TIER_ESCALATION_ZOOMOUT_MARGIN)) {
               // 진입 radius 근처(줌인 포함) → tier 재판정 보류(진입 시점 보존).

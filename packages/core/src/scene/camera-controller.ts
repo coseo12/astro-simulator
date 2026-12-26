@@ -312,9 +312,14 @@ export class CameraController {
 
   /**
    * #1459 §4-5 — 진행 중인 위치 전환 (`camera.target` · `camera.radius`). 새 명령이 오면 `animatables` 를 멈추고, 자유 시점에
-   * 들어갈 때는 끝 값으로 바로 맞춘다. 끝나거나 tier 전환이 가로채면 `null`.
+   * 들어갈 때는 끝 값으로 바로 맞춘다. 끝나거나 tier 전환이 가로채면 `null`. `isReset` = 개요 복귀 (`reset`) 전환.
    */
-  #move: { target: () => Vector3; radius: number; animatables: Animatable[] } | null = null;
+  #move: {
+    target: () => Vector3;
+    radius: number;
+    animatables: Animatable[];
+    isReset: boolean;
+  } | null = null;
 
   /** #1459 §4-5 — 진행 중인 자세 전환과 그 끝 자세. */
   #turn: { animatable: Animatable | null; end: EndPose } | null = null;
@@ -362,6 +367,14 @@ export class CameraController {
    */
   settledView(): CameraView {
     return this.#turn ? this.#turn.end.view : this.#currentView();
+  }
+
+  /**
+   * #1464 — 개요 복귀 전환이 진행 중인가. 도중에는 카메라가 태양 근처를 지날 수 있는데, 그 순간 거리로 tier 를 다시 정하면
+   * tier 전환이 복귀 애니메이션을 멈춰 개요 거리에 도달하지 못한다 — 매 프레임 tier 재판정은 이 값이 참인 동안 쉬어야 한다.
+   */
+  get isResetting(): boolean {
+    return this.#move?.isReset === true;
   }
 
   #currentView(): CameraView {
@@ -536,6 +549,7 @@ export class CameraController {
       },
       radius: desiredRadius,
       animatables: [targetTween, radiusTween].filter((a) => a !== null),
+      isReset: false,
     };
     // 위치 애니메이션 **뒤에** 시작한다 — target 을 쓰면 Babylon 이 각을 다시 세므로 자세가 나중에 써야 한다.
     if (endPose) this.#turnTo(endPose);
@@ -703,6 +717,7 @@ export class CameraController {
       target: () => target,
       radius: targetRadius,
       animatables: [targetTween, radiusTween].filter((a) => a !== null),
+      isReset: true,
     };
     if (endPose) this.#turnTo(endPose);
   }

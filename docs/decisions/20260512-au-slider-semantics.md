@@ -333,3 +333,10 @@ R4 architect 단계 진입 시 본 ADR 의 §재검토 조건 #1 이 자동 발�
 - **영향**: PR [#457](https://github.com/coseo12/astro-simulator/pull/457) 코드 + 단위 테스트 **수정 불요** (정확 동작). ADR 본문 정정 + Amendment 박제만.
 - **cross-link**: 본 Amendment, [#459](https://github.com/coseo12/astro-simulator/issues/459), 발견 PR [#457](https://github.com/coseo12/astro-simulator/pull/457), 직전 Amendment 없음 (본 ADR 의 첫 Amendment)
 - **참조 SSoT**: `packages/core/src/scene/camera-controller.ts:82-87` (`focusOn` desiredRadius 식), `packages/core/src/scene/sun-body.ts` (`SUN_RADIUS` / `SUN_BODY_SCALE`)
+
+## Amendment 2 — 2026-12-26 — 라벨을 슬라이더 값에서 분리 ([#1464](https://github.com/coseo12/astro-simulator/issues/1464))
+
+- **결함 (v0.112.0 운영 화면 실측)**: 라벨을 `LOG_MIN..LOG_MAX` (`10^-2 ~ 10^2` unit) 로 자른 슬라이더 값에서 셈했다. 위성 · 수성 · 명왕성 · 핼리 (body tier, 수천 ~ 수십만 unit) 에서는 `3984 km`, 목성 · 토성 선택 직후에는 `434 mAU` 로 고정됐다. 또 throttle 창 안의 마지막 변경을 버려, 달 → 전체 보기 뒤 실제 2.79 AU 인데 `7.96 AU` 가 남았다.
+- **결정**: 라벨은 늘 카메라에서 읽은 `radius` 와 **같은 순간의 tier** 로 셈한다. throttle 창 안에서 온 마지막 변경은 창이 끝날 때 한 번 반영한다. 갱신 빈도 (≥ 33 ms) 와 단일 구독 경로는 그대로다.
+- **드래그 중**: 피드백 루프 가드는 thumb 에만 건다. 라벨은 드래그 중에도 카메라의 실제 거리를 보인다 (카메라가 거리 제한에 걸리면 요청값과 다르다).
+- **그대로 둔 것**: 슬라이더의 조작 범위. body tier 에서는 thumb 이 상한에 머문다 — 범위 변경은 별도 결정.
