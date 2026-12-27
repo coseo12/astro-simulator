@@ -153,10 +153,9 @@ describe('#790 CameraController.focusOn — lowerRadiusLimit 시각 반경 하�
     expect(camera.lowerRadiusLimit).toBeCloseTo(6.931e4 * 1.05, 0);
   });
 
-  it('#378 무회귀: 극소 mesh (T1 venus 관찰) — 완화(하향) 경로 유지, floor 비바인딩', () => {
+  it('#378 무회귀: 극소 mesh (T1 venus 관찰) — 한계가 minZ 까지 내려간다', () => {
     // visualR 0.002 → boundingR 0.00346 → desiredR = boundingR + 0.01 = 0.01346 < 0.5
-    // → #378 완화 = max(minZ 0.01, desiredR × 0.5 = 0.00673) = 0.01.
-    // floor = min(0.002 × 1.05, 0.01346) = 0.0021 < 0.01 → floor 는 바인딩되지 않는다.
+    // floor = min(0.002 × 1.05, 0.01346) = 0.0021 → max(minZ 0.01, floor) = 0.01.
     const camera = mockArcRotateCamera({ lowerRadiusLimit: 0.5, minZ: 0.01 });
     const controller = new CameraController(camera, mockControlScene());
     controller.focusOn({ mesh: mockMesh(0.002) });

@@ -11,6 +11,7 @@ import {
   auToSceneUnit,
   formatScaleLabel,
   MAX_CAMERA_DISTANCE_AU,
+  resolveDistanceRange,
   sceneUnitToAU,
   type CameraDistanceRange,
 } from './scale-control-utils';
@@ -53,14 +54,13 @@ import {
  *  - 본 구현은 결정 A 환산식 `1 / renderScaleForTier(tier)` 에 의존. R4 진입 시 ADR Amendment
  *    또는 폐기 결정 박제 후 본 컴포넌트도 재작성. #454 (R-Phase 진입 체크리스트 amendment).
  */
+/** `log10` 1 을 나누는 단계 수. 양끝은 이 값으로 나눠 셈한다 — `57 * 0.01` 은 `0.5700000000000001` 이다. */
+const STEPS_PER_DECADE = 100;
 /** 슬라이더 한 단계 — `log10` 0.01 (거리 약 2.3%). */
-const LOG_STEP = 0.01;
+const LOG_STEP = 1 / STEPS_PER_DECADE;
 /** 카메라 준비 전 1~2 프레임만 쓰는 초기값 — 첫 화면 (35 unit · solar). */
 const INITIAL_DISTANCE_AU = sceneUnitToAU({ sceneUnit: 35, tier: 'solar', AU });
-const INITIAL_RANGE: CameraDistanceRange = {
-  minAU: MAX_CAMERA_DISTANCE_AU / 500,
-  maxAU: MAX_CAMERA_DISTANCE_AU,
-};
+const INITIAL_RANGE = resolveDistanceRange(null, MAX_CAMERA_DISTANCE_AU);
 /**
  * 양방향 sync throttle 임계 (ms). ADR 결정 B Gemini Q3 이견 수용 — 16ms (60fps) 는 React 트리
  * 과부하 위험, 33~50ms 가 fps drop 방어 + 사용자 인지 부드러움 trade-off 최적. 본 값은
@@ -176,8 +176,8 @@ export function ScaleControl() {
     : INITIAL_DISTANCE_AU;
   const labelText = formatScaleLabel(radiusAU);
   // 양끝을 step 눈금에 맞춘다 — Radix 는 `min` 기준으로 값을 맞춘 뒤 소수 둘째 자리로 반올림한다.
-  const logMin = Math.ceil(Math.log10(range.minAU) / LOG_STEP) * LOG_STEP;
-  const logMax = Math.floor(Math.log10(range.maxAU) / LOG_STEP) * LOG_STEP;
+  const logMin = Math.ceil(Math.log10(range.minAU) * STEPS_PER_DECADE) / STEPS_PER_DECADE;
+  const logMax = Math.floor(Math.log10(range.maxAU) * STEPS_PER_DECADE) / STEPS_PER_DECADE;
   const focusSuffix = selectedBodyId ? ` (focus: ${focusBody?.nameKo ?? selectedBodyId})` : '';
 
   return (

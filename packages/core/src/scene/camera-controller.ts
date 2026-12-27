@@ -47,8 +47,8 @@ export const FOCUS_USER_RADIUS_MIN_PADDING = 0.01;
  *  - meshVisualRadius × 0.05 가 default minZ(0.01) 대비 충분히 커지는 body (시각 반경 ≥ 0.2
  *    unit — 32 body 전수 침범 대상 전부 해당, #790 대조표) 에서 near-plane 이 mesh 표면과
  *    교차하지 않는 여유 확보
- *  - T1 극소 mesh (시각 반경 < 0.2, venus 관찰 모드 등 #378 완화 경로) 에서는 floor 가
- *    기존 완화값(≥ minZ)보다 작아 바인딩되지 않음 → #378 무회귀
+ *  - T1 극소 mesh (시각 반경 < 0.2, venus 관찰 모드 등 #378 경로) 에서는 floor 가 minZ 보다 작을 수
+ *    있어 `focusOn` 이 minZ 로 받친다
  */
 export const FOCUS_LOWER_RADIUS_SURFACE_MARGIN = 1.05;
 

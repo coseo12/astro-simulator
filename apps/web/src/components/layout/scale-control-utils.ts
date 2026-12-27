@@ -21,7 +21,7 @@ import { renderScaleForTier, type Tier } from '@astro-simulator/core/scene';
  * scene unit → AU 환산 입력. tier 와 AU 상수를 DI 로 받아 테스트 용이성 확보.
  */
 export interface SceneUnitToAUDeps {
-  /** 슬라이더가 표시하는 scene unit 값 (= `camera.radius`, log10 변환 전). */
+  /** 환산할 거리 (scene unit, `camera.radius` 와 같은 단위). */
   sceneUnit: number;
   /** 현재 active tier — `solar.getTier()` snapshot. */
   tier: Tier;
@@ -65,7 +65,7 @@ export const MAX_CAMERA_DISTANCE_AU = 1600 / renderScaleForTier('solar') / AU;
  */
 const CLOSEST_RADIUS_FACTOR = 2.8;
 
-/** 기준 천체가 없는 자유 시점의 최소 거리 = 최대 거리 ÷ 이 값. 첫 화면 (태양 표면 ~ 127 AU) 과 비슷한 폭이다. */
+/** 기준 천체가 없는 자유 시점의 최소 거리 = 최대 거리 ÷ 이 값. 첫 화면의 폭 (약 195 배) 보다 넓게 잡았다. */
 const FREE_FLY_RANGE_RATIO = 500;
 
 /**
