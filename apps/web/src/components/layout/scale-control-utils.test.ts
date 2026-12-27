@@ -7,6 +7,9 @@ import {
   sceneUnitToAU,
   UNIT_BOUNDARY,
   type SceneUnitToAUDeps,
+  MAX_CAMERA_DISTANCE_AU,
+  auToSceneUnit,
+  resolveDistanceRange,
 } from './scale-control-utils';
 
 /**
@@ -145,5 +148,28 @@ describe('sceneUnitToAU + formatScaleLabel 결합 — 실 슬라이더 시나리
     const label = formatScaleLabel(radiusAU);
     // 1 / 1.54e-9 / AU ≈ 0.00434 AU = 4 mAU.
     expect(label).toMatch(/mAU$/);
+  });
+});
+
+describe('resolveDistanceRange — 슬라이더 거리 범위 (#1466)', () => {
+  it('천체를 고르면 그 천체가 화면을 채우는 거리부터 태양계 전체 거리까지', () => {
+    const range = resolveDistanceRange(0.004, 1e10);
+    expect(range.maxAU).toBe(MAX_CAMERA_DISTANCE_AU);
+    expect(range.minAU / 0.004).toBeGreaterThan(1 / Math.sin(0.4)); // 수직 시야각 0.8 rad — 위아래가 잘리지 않는다
+    expect(range.minAU / 0.004).toBeLessThan(4);
+    expect(MAX_CAMERA_DISTANCE_AU).toBeCloseTo(127.3, 1);
+  });
+
+  it('자유 시점은 카메라 줌아웃 상한이 최대이고, 최소는 그 비율로 정한다', () => {
+    const range = resolveDistanceRange(null, 1);
+    expect(range.maxAU).toBe(1);
+    expect(range.minAU).toBeGreaterThan(0);
+    expect(range.minAU).toBeLessThan(0.2); // 진입 거리 (상한의 1/5) 가 범위 안에 든다
+  });
+
+  it('auToSceneUnit 은 sceneUnitToAU 의 역이다', () => {
+    for (const tier of ['solar', 'inner', 'body'] as const) {
+      expect(sceneUnitToAU({ sceneUnit: auToSceneUnit(2.5, tier), tier, AU })).toBeCloseTo(2.5, 9);
+    }
   });
 });

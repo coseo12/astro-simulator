@@ -4,6 +4,7 @@ import type { SimulationCore } from '@astro-simulator/core';
 import type { BodyScreenInfo, ConstellationScreenInfo, Tier } from '@astro-simulator/core/scene';
 import type { CoreCommand } from '@astro-simulator/shared';
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import type { CameraDistanceRange } from '@/components/layout/scale-control-utils';
 
 /**
  * #400 — ScaleControl 양방향 sync 에 필요한 camera 의 최소 surface.
@@ -66,6 +67,8 @@ interface SimCommandApi {
   camera: CameraSyncSurface | null;
   /** ScaleControl 의 scene unit → m 환산용. solar.getTier 가 snapshot 으로 active tier 반환. */
   getActiveTier: (() => Tier) | null;
+  /** #1466 — ScaleControl 슬라이더의 거리 범위. 호출 시점의 선택 · 자유 시점 상태로 정한다. */
+  getCameraDistanceRange: (() => CameraDistanceRange) | null;
   /**
    * #847 — osculating 훅용 scene handle. scene 생성 완료 전(transient) null — camera 와 동형.
    * null 이면 소비자(use-osculating-sync)는 정적 JSON 폴백 유지 후 배선 도착 시 재시작.
@@ -83,6 +86,7 @@ export function SimCommandProvider({
   core,
   camera,
   getActiveTier,
+  getCameraDistanceRange,
   getBodyState,
   getBodyScreenInfo,
   getConstellationScreenInfo,
@@ -93,6 +97,8 @@ export function SimCommandProvider({
   camera?: CameraSyncSurface | null;
   /** sim-canvas 가 `solar.getTier` 를 그대로 전달. ScaleControl 이 호출 시점 active tier 조회. */
   getActiveTier?: (() => Tier) | null;
+  /** #1466 — sim-canvas 가 선택 천체 · 카메라 한계로 정한 슬라이더 거리 범위. */
+  getCameraDistanceRange?: (() => CameraDistanceRange) | null;
   /** #847 — sim-canvas 가 `solar.getBodyState` 를 그대로 전달. osculating 훅이 polling 시점 조회. */
   getBodyState?: BodyStateFn | null;
   /** #1293 — sim-canvas 가 `solar.getBodyScreenInfo` 를 그대로 전달. 라벨 오버레이가 rAF 마다 조회. */
@@ -116,11 +122,20 @@ export function SimCommandProvider({
       command: (cmd) => core.command(cmd),
       camera: camera ?? null,
       getActiveTier: getActiveTier ?? null,
+      getCameraDistanceRange: getCameraDistanceRange ?? null,
       getBodyState: getBodyState ?? null,
       getBodyScreenInfo: getBodyScreenInfo ?? null,
       getConstellationScreenInfo: getConstellationScreenInfo ?? null,
     };
-  }, [core, camera, getActiveTier, getBodyState, getBodyScreenInfo, getConstellationScreenInfo]);
+  }, [
+    core,
+    camera,
+    getActiveTier,
+    getCameraDistanceRange,
+    getBodyState,
+    getBodyScreenInfo,
+    getConstellationScreenInfo,
+  ]);
 
   if (api === null) return null;
 
@@ -160,11 +175,13 @@ export function useSimCommand(): (cmd: CoreCommand) => void {
 export function useSimCameraTier(): {
   camera: CameraSyncSurface | null;
   getActiveTier: (() => Tier) | null;
+  getCameraDistanceRange: (() => CameraDistanceRange) | null;
 } {
   const ctx = useContext(SimCommandContext);
   return {
     camera: ctx?.camera ?? null,
     getActiveTier: ctx?.getActiveTier ?? null,
+    getCameraDistanceRange: ctx?.getCameraDistanceRange ?? null,
   };
 }
 

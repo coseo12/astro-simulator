@@ -11,6 +11,7 @@ import {
   type EventFocusView,
 } from '@astro-simulator/core';
 import type { CameraView, FocusTarget, ViewDirectionLike } from '@astro-simulator/core/scene';
+import { AU } from '@astro-simulator/shared';
 // #713 — canvas 클릭/터치 picking. PointerEventTypes 는 web Babylon (^9) 에서 직접 import.
 import { PointerEventTypes, Vector3 } from '@babylonjs/core';
 import type { Tier } from '@astro-simulator/core/scene';
@@ -58,6 +59,7 @@ import {
   type WebglRendererReadout,
 } from '@/core/tier-renderer-signal';
 import { SimCommandProvider } from '@/core/sim-context';
+import { resolveDistanceRange, type CameraDistanceRange } from './layout/scale-control-utils';
 import { BodyLabels, type LabelDragThresholdPx } from './layout/body-labels';
 import { useSimStore, type FocusViewRequest } from '@/store/sim-store';
 import { indexBodies } from '@/lib/body-distance';
@@ -386,6 +388,7 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
   const [cameraTierApi, setCameraTierApi] = useState<{
     camera: CameraSyncSurface;
     getActiveTier: () => Tier;
+    getCameraDistanceRange: () => CameraDistanceRange;
     getBodyState: BodyStateFn;
     // #1293 — 라벨 오버레이 (`BodyLabels`) 용 화면 투영 pull API.
     getBodyScreenInfo: BodyScreenInfoFn;
@@ -747,7 +750,7 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
         // 거기서는 이 값과 무관하게 카이퍼까지 줌아웃할 수 있다.
         const SOLAR_ZOOMOUT_LIMIT = 1600;
         const DEFAULT_UPPER_RADIUS_LIMIT = camera.upperRadiusLimit ?? 1e14;
-        // #699 — setupArcRotateCamera 기본 lowerRadiusLimit (focusOn 이 desiredRadius×0.5 로 낮춘 것을
+        // #699 — setupArcRotateCamera 기본 lowerRadiusLimit (focusOn 이 대상 천체의 표면 기준으로 바꾼 것을
         // free-fly 진입 시 원복하기 위한 SSoT — ADR §5-2 sun anomaly 차단 (a)).
         const DEFAULT_LOWER_RADIUS_LIMIT = 0.5;
         // ── #850 URL 파싱 주석 계약 (감사 권고 즉시 발효, 코드 변경 0) ────────────────────────
@@ -1015,6 +1018,18 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
           setCameraTierApi({
             camera,
             getActiveTier: solar.getTier,
+            // #1466 — 슬라이더 범위. 선택 천체 (미선택 개요는 태양) 가 화면을 채우는 거리부터 태양계 전체까지.
+            getCameraDistanceRange: () => {
+              const metersPerUnit = 1 / sceneApi.renderScaleForTier(solar.getTier());
+              const toAU = (unit: number) => (unit * metersPerUnit) / AU;
+              const mesh = freeFlyActive
+                ? undefined
+                : solar.meshes.get(useSimStore.getState().selectedBodyId ?? SUN_BODY_ID);
+              return resolveDistanceRange(
+                mesh ? toAU(sceneApi.resolveMeshVisualRadius(mesh)) : null,
+                toAU(camera.upperRadiusLimit ?? Number.POSITIVE_INFINITY),
+              );
+            },
             getBodyState: solar.getBodyState,
             getBodyScreenInfo: solar.getBodyScreenInfo,
             getConstellationScreenInfo: solar.getConstellationScreenInfo,
@@ -1444,9 +1459,8 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
               freeFlyAnchorBodyId = null;
               sceneApi.setPanningEnabled(camera, false);
               // #699 — focus 진입 시 WASD 비활성 + 눌림 키 클리어 + free-fly 줌 상한 해제(기본 복원).
-              // focus follow 가 매 프레임 target 을 덮어쓰므로 WASD 이동 무의미. focusOn 이 동적으로
-              // lowerRadiusLimit 을 낮추므로(camera-controller `focusOn` 의 #378 동적 완화 —
-              // #845 라인 앵커화) upperRadiusLimit 만 기본 복원.
+              // focus follow 가 매 프레임 target 을 덮어쓰므로 WASD 이동 무의미. focusOn 이
+              // lowerRadiusLimit 을 대상 천체 기준으로 새로 정하므로 upperRadiusLimit 만 기본 복원.
               wasdControl.setEnabled(false);
               wasdControl.clearKeys();
               camera.upperRadiusLimit = DEFAULT_UPPER_RADIUS_LIMIT;
@@ -1487,8 +1501,8 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
           solar.detachFocus();
           controller.clearFollow();
 
-          // #699 — sun anomaly 구조적 차단 (ADR §5-2). focusOn 이 lowerRadiusLimit 을 desiredRadius
-          // ×0.5 로 낮춘 것을 기본값으로 원복(완화 잔존 시 진입 후 줌인이 비정상적으로 깊이 들어감).
+          // #699 — sun anomaly 구조적 차단 (ADR §5-2). focusOn 이 lowerRadiusLimit 을 대상 천체의
+          // 표면 기준으로 바꾼 것을 기본값으로 원복(작은 천체의 한계가 남으면 진입 후 줌인이 비정상적으로 깊이 들어감).
           // 진입 radius 를 스냅샷해 onBeforeRender 의 tier escalation gate 기준으로 삼는다 — 사용자가
           // 진입 radius 보다 유의미하게 줌아웃할 때만 escalate(snap-back 0).
           camera.lowerRadiusLimit = DEFAULT_LOWER_RADIUS_LIMIT;
@@ -1608,6 +1622,13 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
               targetId: state.selectedBodyId,
             });
           }
+        });
+
+        // #1466 — 이미 개요 상태 (선택 없음 · 자유 시점 아님) 에서 누른 전체 보기. store 값이 바뀌지 않아 위 구독이 돌지
+        // 않으므로 여기서 복귀시킨다. store 를 쓰는 어댑터가 먼저 등록돼 있어, 위 구독이 이미 복귀를 시작했다면
+        // `isResetting` 이 참이다 — 시점 요청을 두 번 소비하지 않게 건너뛴다.
+        instance.on('bodySelected', ({ id }) => {
+          if (id === null && !controller.isResetting) syncFocusToScene(null);
         });
 
         // #704 — free-fly 감도 zoom / zoomoutFactor push 구독 (ADR §결정 1 축 1-A).
@@ -1861,6 +1882,7 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
         core={core}
         camera={cameraTierApi?.camera ?? null}
         getActiveTier={cameraTierApi?.getActiveTier ?? null}
+        getCameraDistanceRange={cameraTierApi?.getCameraDistanceRange ?? null}
         getBodyState={cameraTierApi?.getBodyState ?? null}
         getBodyScreenInfo={cameraTierApi?.getBodyScreenInfo ?? null}
         getConstellationScreenInfo={cameraTierApi?.getConstellationScreenInfo ?? null}
