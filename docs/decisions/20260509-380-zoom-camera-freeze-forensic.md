@@ -1,6 +1,6 @@
 # ADR: #380 줌인 후 카메라 고정 — forensic 정적 조사 + Provisional fix 옵션 비교
 
-- **상태**: **Accepted** (2026-05-11 Amendment — §Amendment 2026-05-11 사용자 D-T2 양상 기반 G8 신규 + Option D+G8a 확정) / **§Amendment 3 (2026-09-19, [#1232](https://github.com/coseo12/astro-simulator/issues/1232)) 은 Accepted (cross-validate 2026-09-19)** — Concrete Prediction 6 반증 + 줌 crossing 경로 결정 교체 / **§Amendment 4 (2026-12-27, [#1466](https://github.com/coseo12/astro-simulator/issues/1466)) 는 Accepted** — 가드 A 개정
+- **상태**: **Accepted** (2026-05-11 Amendment — §Amendment 2026-05-11 사용자 D-T2 양상 기반 G8 신규 + Option D+G8a 확정) / **§Amendment 3 (2026-09-19, [#1232](https://github.com/coseo12/astro-simulator/issues/1232)) 은 Accepted (cross-validate 2026-09-19)** — Concrete Prediction 6 반증 + 줌 crossing 경로 결정 교체 / **§Amendment 4 (2026-12-27, [#1466](https://github.com/coseo12/astro-simulator/issues/1466)) 는 Accepted (cross-validate 2026-12-27)** — 가드 A 개정
 - **날짜**: 2026-05-09 (initial Provisional) / 2026-05-11 (Amendment Accepted)
 - **결정자**: architect
 - **이슈**: [#380](https://github.com/coseo12/astro-simulator/issues/380) (R3 D-T2 가드 발견 #4)
@@ -546,12 +546,16 @@ agy 1회 (2026-09-19, `cross_validate.sh architecture`, outcome `applied` · 사
 
 ## Amendment 4 — 2026-12-27 — 가드 A 는 한계를 더 멀게 만들지 않는다 ([#1466](https://github.com/coseo12/astro-simulator/issues/1466))
 
-- **상태**: **Accepted**
+- **상태**: **Accepted (cross-validate 2026-12-27)**
 - **결함 (실 Chrome 실측)**: 가드 A 의 「tier 진입마다 `targetRadius × 0.01` 로 양방향 동기」 는 휠처럼 경계 근처에서 전환될 때만 맞다. 슬라이더로 126 AU 까지 한 번에 물러나면 한계가 1.26 AU 가 되고, tier 경계가 그보다 가까워 다시 넘을 수 없으므로 한계도 내려오지 않는다. 지구를 고른 채 가까이 → 맨 위 → 맨 아래로 옮기면 0.052 AU 대신 1.26 AU 에서 멈췄고 휠로도 풀리지 않았다.
 - **결정**
   - 선택 천체가 있으면 한계는 시각 반경 × 1.05 (#790) 만 쓴다. 1% 항은 뺀다.
   - 없으면 `targetRadius × 0.01` 과 종전 한계 (같은 실제 거리로 환산) 중 가까운 쪽을 쓴다.
   - 둘 다 `camera.minZ` 로 받친다.
-- **그대로인 것**: 다가가며 전환될 때의 한계 (T3 진입 시 0.5 unit 벽 해소 — G1), #1232 의 즉시 대입과 관성 환산.
+- **그대로인 것**: T3 진입 시 0.5 unit 벽 해소 (G1), 선택 천체가 없을 때 처음 다가가며 정해지는 한계 (거리의 1%), #1232 의 즉시 대입과 관성 환산. 선택 천체 없이 물러났다 다시 다가가면 한계는 먼저 다가갔을 때의 값에 머물러 1% 보다 가까울 수 있다.
 - **결과**: 첫 화면과 천체 15개에서 맨 아래 → 맨 위 → 맨 아래가 제자리로 돌아오고, 맨 위에서 휠로도 다시 다가간다.
+- **교차검증 반영 (agy, 2026-12-27)**
+  - 수용: 「멀리 간 채 자유 시점으로 바꾼 뒤 다시 다가가기」 를 실측에 추가했다. 지구 · 달 · 목성에서 슬라이더와 휠 모두 정상이다.
+  - 기각: 선택 천체가 없을 때 한계가 지나온 경로에 따라 달라진다는 지적은 사실이나, `camera.minZ` 에서 멈추고 물러나는 것을 막지 않는다. `minZ` 는 낮추기만 하므로 멀리 갔을 때 벽이 되지 않는다.
+  - 범위 밖: 카메라 상태를 한 곳에서 관리하는 구조 개편, 거리 단위의 타입 구분.
 - **cross-link**: [`20260512-au-slider-semantics.md`](20260512-au-slider-semantics.md) Amendment 3

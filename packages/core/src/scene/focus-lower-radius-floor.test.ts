@@ -5,7 +5,7 @@
  * 카메라가 mesh 내부 진입 → backface culling 화면 암전 (#774 qa 실측, 사전 존재).
  * 대조표 실측 (모듈 로직 재현, PR 본문 박제): 32/32 body 전수 침범 —
  *  - tier 무전환 (sun): default 0.5 vs meshR 2.922 (limit/meshR = 0.171)
- *  - tier 전환 body: 가드 A `targetRadius×0.01 = meshR×0.059` — 표면 94% 안쪽
+ *  - tier 전환 body: 당시 가드 A `targetRadius×0.01 = meshR×0.059` — 표면 94% 안쪽 (#1466 에서 뺐다)
  *
  * fix: focus 경로 2곳 (focusOn / runTierTransition focusMesh) 에서
  * `computeFocusLowerRadiusFloor(visualR, desiredR) = min(visualR × 1.05, desiredR)` 하한 상향.

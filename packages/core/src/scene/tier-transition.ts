@@ -225,7 +225,7 @@ export function computeNewMinZ(targetRadius: number): number {
  * T3 진입 후 mesh boundingSphere (지구 ~160 unit) 표면까지 줌인하려 하면 0.5 unit 에서 clamp,
  * "줌인 후 freeze" 의 직접 원인 분기 (G1).
  *
- * ## 사양 (양방향 동기화)
+ * ## 사양
  *
  *  - T1/T2: 사용자 줌인 한계는 mesh 직경 수준이면 충분 → `targetRadius * 0.01` 수준
  *  - T3 body: 표면까지 자유 접근 → `max(newMinZ, targetRadius * 0.01)` ≈ mesh 표면 도달 가능
@@ -408,7 +408,7 @@ export function runTierTransition(opts: TierTransitionOptions): () => void {
   if (newMinZ < camera.minZ) {
     camera.minZ = newMinZ;
   }
-  // 가드 A (#380 G1 fix) — lowerRadiusLimit 양방향 동기화.
+  // 가드 A (#380 G1 fix · #1466 개정) — lowerRadiusLimit 을 새 tier 에 맞춘다.
   // ADR `docs/decisions/20260509-380-zoom-camera-freeze-forensic.md` §결정 §가드 A.
   //
   // 이전 코드는 `targetRadius < lowerRadiusLimit` 일 때만 한 방향 완화 → 누적 drift + T3 body
