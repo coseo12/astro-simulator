@@ -335,14 +335,14 @@ const EVENT_JD = 2_415_876.5432109876;
 const J2000 = 2_451_545.0;
 
 describe('UrlSync — ?t= 일시정지 중 store → URL (#1381)', () => {
-  it('pausedUrlTime — 재생 중 (정 · 역행 · 전 배속) · 시각 미정은 쓰지 않는다, 정지 중 J2000 은 키 삭제', () => {
+  it('pausedUrlTime — 재생 중 (정 · 역행 · 전 배속) · 시각 미정은 쓰지 않는다, 정지 중에는 J2000 도 그대로', () => {
     for (const scale of [1, 3_600, 86_400, 3_155_760_000, -1, -86_400]) {
       expect(pausedUrlTime(EVENT_JD, scale)).toBeUndefined();
     }
     expect(pausedUrlTime(null, 0)).toBeUndefined();
     expect(pausedUrlTime(Number.NaN, 0)).toBeUndefined();
     expect(pausedUrlTime(EVENT_JD, 0)).toBe(EVENT_JD);
-    expect(pausedUrlTime(J2000, 0)).toBeNull();
+    expect(pausedUrlTime(J2000, 0)).toBe(J2000);
   });
 
   it('사건 선택 순서 (시각 점프 → 일시정지) — 정지된 뒤 `t` 를 사건 시각 그대로 (반올림 없이) 1회 쓴다', () => {
@@ -400,16 +400,17 @@ describe('UrlSync — ?t= 일시정지 중 store → URL (#1381)', () => {
     expect(setUrlTMock).not.toHaveBeenCalled();
   });
 
-  it('정지 중 J2000 — URL 의 `t` 키를 지운다 (부재 = J2000 기본값), URL 에 없으면 쓰지 않는다', () => {
+  it('#1469 — 정지 중 J2000 도 `t` 로 남긴다 (부재 = 접속한 순간이라 지우면 다른 날짜가 열린다)', () => {
     mockUrlT = EVENT_JD;
     useSimStore.setState({ julianDate: J2000, timeScale: 0 });
     render(<UrlSync />);
-    expect(setUrlTMock).toHaveBeenLastCalledWith(null);
+    expect(setUrlTMock).toHaveBeenLastCalledWith(J2000);
     cleanup();
     setUrlTMock.mockClear();
     mockUrlT = null;
     render(<UrlSync />);
-    expect(setUrlTMock).not.toHaveBeenCalled();
+    expect(setUrlTMock).toHaveBeenLastCalledWith(J2000);
+    expect(setUrlTMock).not.toHaveBeenCalledWith(null);
   });
 });
 

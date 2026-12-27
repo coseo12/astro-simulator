@@ -5,7 +5,7 @@ import {
   isRPhaseFocusable,
   R_PHASE_BODY_ALLOWLIST,
 } from '@astro-simulator/core';
-import { J2000_JD, type SimMode } from '@astro-simulator/shared';
+import type { SimMode } from '@astro-simulator/shared';
 import { parseAsFloat, parseAsString, parseAsStringEnum, useQueryState } from 'nuqs';
 import { useEffect, useRef } from 'react';
 import { parseTourParam } from '@/lib/tours/parse-tour-param';
@@ -28,7 +28,7 @@ type PhysicsEngineUrl = (typeof ENGINE_VALUES)[number];
  *    재생 중에는 쓰지 않는다 — 시각이 매 프레임 바뀌어 URL 쓰기가 리렌더 폭주가 된다. 일시정지 중 시각은 사용자의
  *    이산 조작 (사건 선택 · 스크러버 · 「지금」 · 날짜 입력) 으로만 바뀌므로 쓰기 횟수가 조작 횟수다.
  *    재생으로 돌아가도 `t` 는 지우지 않는다 — 마지막 정지 시각이 재로드 시작점으로 남는다 (`?t=` 직접 입력과 같은 성질).
- *    J2000 이면 키를 지운다 (`t` 부재 = J2000 — `speed` 의 기본값 삭제 규약과 같다).
+ *    `t` 부재는 「접속한 순간」 이다 (#1469). 그래서 어떤 시각이든 키를 지우지 않는다 — 지우면 다음에 다른 날짜가 열린다.
  *
  * 재생 중 임의 시점의 공유는 북마크 버튼 (`bookmark-button.tsx`) 이 스냅샷으로 담는다.
  *
@@ -231,13 +231,10 @@ export function UrlSync() {
 }
 
 /**
- * #1381 — 일시정지 중 URL `t` 에 쓸 값. `undefined` = 쓰지 않는다 (재생 중 · 시각 미정), `null` = 키 삭제 (J2000 기본값).
+ * #1381 — 일시정지 중 URL `t` 에 쓸 값. `undefined` = 쓰지 않는다 (재생 중 · 시각 미정).
  * 순수 함수로 둔 이유: 「재생 중에는 쓰지 않는다」 를 배속 부호 · 크기 전반에 대해 싸게 단언하기 위해서다 (`url-sync.test.tsx`).
  */
-export function pausedUrlTime(
-  julianDate: number | null,
-  timeScale: number,
-): number | null | undefined {
+export function pausedUrlTime(julianDate: number | null, timeScale: number): number | undefined {
   if (timeScale !== 0 || julianDate === null || !Number.isFinite(julianDate)) return undefined;
-  return julianDate === J2000_JD ? null : julianDate;
+  return julianDate;
 }

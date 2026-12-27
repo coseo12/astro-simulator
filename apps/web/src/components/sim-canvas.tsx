@@ -3,6 +3,7 @@
 import {
   SimulationCore,
   scene as sceneApi,
+  time as timeApi,
   gpu as gpuApi,
   coords as coordsApi,
   ephemeris as ephemerisApi,
@@ -575,6 +576,8 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
       onBootPhase: markPhase,
       // #1444 — 셰이더 변환기를 앱에서 직접 제공한다 (값은 next.config.mjs 가 빌드 때 넣는다).
       shaderCompilerBaseUrl: process.env.NEXT_PUBLIC_SHADER_COMPILER_BASE_URL,
+      // #1469 — 접속한 순간의 시각에서 시작한다. URL `?t=` · 투어가 있으면 url-sync · 투어 컨트롤러가 그 시각으로 옮긴다.
+      initialJulianDate: timeApi.dateToJulianDate(new Date()),
     });
     // Babylon이 기본 tabindex=1을 설정 — a11y(WCAG 2.4.3) 권고상 양수 금지.
     // 아래 `canvasTabIndex` 지정과 **이중 방어** — 여기 setAttribute 만으로는 engine 기동 전
@@ -947,6 +950,9 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
           // #1234 C2-H3 — 장면 구축 내부 세분 (scene:* 마크). prod no-op.
           onBootPhase: markPhase,
           physicsEngine: resolveEngine(useSimStore.getState().physicsEngine),
+          // #1469 — 지금 시각 (`?t=` 가 이미 반영된 값) 으로 만든다. 생략하면 J2000 으로 만들어진 뒤 옮겨지는데, N-body
+          // 엔진은 그 사이 수십 년을 한 번에 적분한다.
+          initialJulianDate: instance.time.julianDate,
           asteroidBeltN: beltN,
           asteroidNbody,
           // #1319 PR3 — 로드 시 생성. 소프트웨어 렌더 게이트는 여기서 (결정 3 — core 는 렌더러를 모른다). 꺼진 채
@@ -1086,7 +1092,7 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
         // #1308 — 시간 위상 등록. `on('timeChanged')` 가 아니라 `bindTimePhase` 인 이유: 이 자리
         // (`start()` resolve 뒤) 에 오기 전에 부팅의 `timeChanged` 는 이미 전부 발화했다 (URL `?t=`
         // 의 jump + `start()` 말미 초기 알림). 일시정지 부팅 (`?speed=0`) 은 이후 `tick` 이 발화하지
-        // 않으므로 단순 구독이면 장면이 생성자 기본값 (J2000) 에 머문다. `bindTimePhase` 는 등록
+        // 않으므로 단순 구독이면 장면이 생성 시각에 머문다. `bindTimePhase` 는 등록
         // 시점의 현재 시각으로 1회 즉시 동기한다 (simulation-core JSDoc).
         instance.bindTimePhase((julianDate) => solar.updateAt(julianDate));
 

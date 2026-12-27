@@ -90,13 +90,19 @@ export class SimulationCore {
    *   판정·렌더에 영향을 주지 않는다 (통지만 한다 — `boot-phase.ts` §계약).
    * @param options.shaderCompilerBaseUrl #1444 — WebGPU 셰이더 변환기 제공 경로. 미지정이면 Babylon
    *   기본값 (외부 CDN) 이고 로드 실패 시 WebGL2 전환이 없다 (`createEngine` 참조).
+   * @param options.initialJulianDate #1469 — 시작 시각 (JD, 장면 시계). 미지정이면 J2000. 「지금」 을 고르는 것은 web 의
+   *   몫이다 — core 가 벽시계를 읽으면 같은 입력의 결과가 실행한 날짜에 따라 달라진다.
    */
   constructor(
     canvas: HTMLCanvasElement,
-    options: { onBootPhase?: BootPhaseHook; shaderCompilerBaseUrl?: string | undefined } = {},
+    options: {
+      onBootPhase?: BootPhaseHook;
+      shaderCompilerBaseUrl?: string | undefined;
+      initialJulianDate?: number;
+    } = {},
   ) {
     this.#canvas = canvas;
-    this.#time = new TimeController(J2000_JD, 86_400);
+    this.#time = new TimeController(options.initialJulianDate ?? J2000_JD, 86_400);
     this.#onBootPhase = options.onBootPhase ?? null;
     this.#shaderCompilerBaseUrl = options.shaderCompilerBaseUrl;
   }
@@ -366,7 +372,7 @@ export class SimulationCore {
    * 그 전에 `timeChanged` 는 이미 전부 발화된다 — URL `?t=` 의 `jumpToJulianDate` (scene 생성 전) 와
    * `start()` 말미의 초기 알림 (`.then` 콜백보다 먼저, 동기). 재생 중이면 `tick` 이
    * 다시 발화해 가려지지만, 일시정지 (`!running || scale === 0`) 에서는 `tick` 이 `false` 라 그
-   * 「다음」이 오지 않는다 — 장면이 생성자 기본값 (J2000) 에 머물던 #1308 의 기전이다.
+   * 「다음」이 오지 않는다 — 장면이 생성 시각에 머물던 #1308 의 기전이다.
    *
    * 즉시 호출은 렌더 루프 밖에서 돈다 — 프레임 위상 순서 계약 (ADR `20260907-1205` §결정 3) 은
    * 렌더 루프 안의 배치만 규정하며 본 메서드는 그것을 건드리지 않는다.

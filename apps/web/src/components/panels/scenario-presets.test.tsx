@@ -239,6 +239,23 @@ describe('ScenarioPresets — R-Phase Allowlist 가드 UI (#404)', () => {
     expect(sent).toContainEqual({ type: 'jumpToJulianDate', julianDate: 2_451_545.0 });
   });
 
+  it('#1469 — 시각 점프는 Kepler · 원래 질량 상태에서 나간다 (바뀐 질량으로 J2000 까지 적분하지 않는다)', () => {
+    useSimStore.setState({ physicsEngine: 'webgpu', massMultipliers: {} });
+    const history: string[] = [];
+    const unsubscribe = useSimStore.subscribe((s) =>
+      history.push(`${s.physicsEngine} ${JSON.stringify(s.massMultipliers)} 점프${sent.length}`),
+    );
+    render(<ScenarioPresets />);
+    fireEvent.click(screen.getByTestId('preset-sun-half'));
+    unsubscribe();
+    expect(history).toEqual([
+      'kepler {} 점프0',
+      'newton {} 점프1',
+      'newton {} 점프1',
+      'newton {"sun":0.5} 점프1',
+    ]);
+  });
+
   it('원복 버튼 (scenario-reset) 은 R-Phase 무관 — 항상 enabled (회귀 0 검증)', () => {
     render(<ScenarioPresets />);
     expect(screen.getByTestId('scenario-reset')).not.toBeDisabled();
