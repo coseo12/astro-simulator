@@ -10,6 +10,7 @@ Semantic Versioning을 따른다.
 - **[#1469] 주소에 시각이 없으면 접속한 순간에서 시작한다** ([#1469](https://github.com/coseo12/astro-simulator/issues/1469)). 종전에는 2000-01-01 12:00 UTC (J2000) 였다.
   - `SimulationCore` 에 `initialJulianDate` 옵션을 더하고 web 이 지금 시각을 넘긴다. core 기본값은 J2000 그대로다.
   - 장면도 그 시각으로 만든다. N-body 엔진 (`?engine=newton` 등) 이 J2000 에서 시작 시각까지 한 번에 적분하던 것이 없어진다.
+  - 「만약에」 시나리오는 시각을 J2000 으로 옮긴 뒤 엔진과 질량을 바꾼다. 반대 순서면 지금부터 J2000 까지 바뀐 질량으로 거꾸로 적분해 행성이 흩어진다 (종전에도 재생한 뒤 누르면 조금씩 어긋났다).
   - 검증 스크립트는 `pinStartDate` 로 시작 시각을 J2000 에 고정한다. 임계와 기준값은 바꾸지 않았다.
 
 ### Behavior Changes
