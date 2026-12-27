@@ -5,6 +5,8 @@ Semantic Versioning을 따른다.
 
 ## [Unreleased]
 
+## [0.114.0] - 2026-12-28
+
 ### Changed
 
 - **[#1469] 주소에 시각이 없으면 접속한 순간에서 시작한다** ([#1469](https://github.com/coseo12/astro-simulator/issues/1469)). 종전에는 2000-01-01 12:00 UTC (J2000) 였다.
