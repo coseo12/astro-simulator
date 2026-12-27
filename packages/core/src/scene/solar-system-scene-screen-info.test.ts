@@ -58,7 +58,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function makeScene(): Fixture {
+function makeScene(options: Parameters<typeof createSolarSystemScene>[1] = {}): Fixture {
   const engine = new NullEngine({
     renderWidth: RENDER_WIDTH,
     renderHeight: RENDER_HEIGHT,
@@ -68,7 +68,11 @@ function makeScene(): Fixture {
   });
   const scene = new Scene(engine);
   scene.activeCamera = new ArcRotateCamera('cam', 0, Math.PI / 3, 50, Vector3.Zero(), scene);
-  const handles = createSolarSystemScene(scene, { surfaceDetail: false, starfield: false });
+  const handles = createSolarSystemScene(scene, {
+    surfaceDetail: false,
+    starfield: false,
+    ...options,
+  });
   const f = { engine, scene, handles };
   fixtures.push(f);
   return f;
@@ -171,4 +175,67 @@ describe('#1293 getBodyScreenInfo', () => {
       expect(row.onScreen).toBe(row.inFront && inside);
     }
   });
+});
+
+describe('#1472 정지 중 focus 이동 · 질량 변경', () => {
+  it('body tier 에서 정지한 채 focus 를 옮겨도 LOD 거리 · 화면 크기가 바로 고른 것과 같다', () => {
+    const focus = (f: Fixture, id: string) => {
+      f.handles.setFocusOrigin(id);
+      f.handles.applyFocusTier(id, 1e6);
+      const camera = f.scene.activeCamera as ArcRotateCamera;
+      // tier 전환 애니메이션이 거리를 되돌리지 않게 멈추고, 먼 평면은 실제 카메라 (`setupArcRotateCamera`) 와 같게 둔다.
+      f.scene.stopAllAnimations();
+      camera.maxZ = 1e14;
+      camera.target.copyFrom(f.handles.meshes.get(id)!.position);
+      camera.radius = 259_080;
+      tick(f);
+      tick(f);
+    };
+    const rows = (f: Fixture) =>
+      ['pluto', 'charon'].map((id) => f.handles.getLodInfo().find((r) => r.id === id)!);
+
+    // 화면과 비슷한 시각 과장 — 없으면 위성이 어느 경로로든 점이라 비교가 공허하다.
+    const options = { bodyScale: () => 1000 };
+    const direct = makeScene(options);
+    focus(direct, 'pluto');
+    const moved = makeScene(options);
+    focus(moved, 'ceres');
+    focus(moved, 'pluto');
+    // 전제 — 메시는 아직 세레스 기준계에 있다 (정지 중이라 `updateAt` 이 없다).
+    expect(moved.handles.meshes.get('pluto')!.position.length()).toBeGreaterThan(1e6);
+
+    expect(rows(direct)[1]!.level).toBe('high');
+    rows(moved).forEach((row, i) => {
+      const expected = rows(direct)[i]!;
+      expect(row.level).toBe(expected.level);
+      expect(row.pxDiameter / expected.pxDiameter).toBeCloseTo(1, 2);
+    });
+  });
+
+  it.each(['newton', 'barnes-hut'] as const)(
+    '%s — 진행 중 질량을 바꿔도 위치가 이어지고, 이후 궤도는 새 질량을 따른다',
+    (physicsEngine) => {
+      const start = 2_451_545;
+      const run = (changeMass: boolean) => {
+        const f = makeScene({ physicsEngine, initialJulianDate: start });
+        f.handles.setBodyMassMultiplier('sun', 0.5);
+        f.handles.updateAt(start + 120);
+        const before = f.handles.meshes.get('earth')!.position.clone();
+        if (changeMass) f.handles.setBodyMassMultiplier('sun', 2);
+        f.handles.updateAt(start + 120);
+        const after = f.handles.meshes.get('earth')!.position.clone();
+        f.handles.updateAt(start + 150);
+        return { before, after, later: f.handles.meshes.get('earth')!.position.clone() };
+      };
+      const changed = run(true);
+      const kept = run(false);
+      expect(changed.after.equals(changed.before)).toBe(true);
+      // 전제 — 태양이 가벼워 지구가 Kepler 궤도 (약 1 AU) 를 벗어나 있다.
+      const kepler = makeScene({ initialJulianDate: start + 120 });
+      expect(
+        changed.before.length() / kepler.handles.meshes.get('earth')!.position.length(),
+      ).toBeGreaterThan(1.3);
+      expect(changed.later.length()).toBeLessThan(kept.later.length());
+    },
+  );
 });

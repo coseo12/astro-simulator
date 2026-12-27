@@ -99,6 +99,17 @@ export const SCRUBBER_SKIP_MULTIPLIER = 10;
  */
 const YEAR_SNAP_EPSILON = 1e-9;
 
+/** 1월 1일 0시의 왕복 잔차를 정수로 붙인다 (`YEAR_SNAP_EPSILON`). */
+function snapYearValue(value: number): number {
+  const nearest = Math.round(value);
+  return Math.abs(value - nearest) < YEAR_SNAP_EPSILON ? nearest : value;
+}
+
+/** 연도 값이 속한 달력 연도 — 스크린리더 값. **양자화 전** 값을 넣는다 (양자화 값은 11월 중순부터 다음 해가 된다). */
+export function calendarYear(value: number): number {
+  return Math.floor(snapYearValue(value));
+}
+
 /**
  * #1288 리뷰 B1 — 키보드 한 번에 갈 연도. **양자화 전 실제 연도**에서 계산한다.
  *
@@ -112,8 +123,7 @@ const YEAR_SNAP_EPSILON = 1e-9;
  * @param years 이동 칸 수 (연)
  */
 export function steppedYearValue(current: number, direction: 1 | -1, years: number): number {
-  const nearest = Math.round(current);
-  const y = Math.abs(current - nearest) < YEAR_SNAP_EPSILON ? nearest : current;
+  const y = snapYearValue(current);
   const next = direction > 0 ? Math.floor(y) + years : Math.ceil(y) - years;
   return Math.min(SCRUBBER_MAX_YEAR, Math.max(SCRUBBER_MIN_YEAR, next));
 }

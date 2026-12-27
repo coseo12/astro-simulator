@@ -11,6 +11,7 @@ import {
   SCRUBBER_MIN_YEAR,
   SCRUBBER_SKIP_MULTIPLIER,
   SCRUBBER_STEP_YEARS,
+  calendarYear,
   isOutsideScrubberRange,
   julianDateToYearValue,
   quantizeYearValue,
@@ -58,6 +59,11 @@ export function TimeScrubber() {
     if (s.julianDate === null) return null;
     const value = julianDateToYearValue(s.julianDate);
     return value === null ? null : quantizeYearValue(value);
+  });
+  // 스크린리더 값은 썸 자리 (0.25년 반올림) 가 아니라 실제 연도다. 정수라 해가 바뀔 때만 재렌더한다.
+  const storeYear = useSimStore((s) => {
+    const value = s.julianDate === null ? null : julianDateToYearValue(s.julianDate);
+    return value === null ? null : calendarYear(value);
   });
   const outOfRange = useSimStore(
     (s) => s.julianDate !== null && isOutsideScrubberRange(s.julianDate),
@@ -119,6 +125,7 @@ export function TimeScrubber() {
   const disabled = storeValue === null;
   // 시각이 아직 없을 때 (엔진 초기화 전) 썸 자리는 올해 — 기본 시작 시각이 접속한 순간이다 (#1469).
   const shownValue = dragValue ?? storeValue ?? new Date().getUTCFullYear();
+  const shownYear = dragValue ?? storeYear ?? shownValue;
 
   return (
     <div className="relative flex w-full min-w-0 items-center gap-2" data-testid="time-scrubber">
@@ -174,9 +181,7 @@ export function TimeScrubber() {
         <Slider.Thumb
           data-testid="time-scrubber-thumb"
           aria-label="시뮬레이션 시점 (1900~2100년)"
-          aria-valuetext={
-            outOfRange ? outOfRangeValueText(belowRange) : `${Math.floor(shownValue)}년`
-          }
+          aria-valuetext={outOfRange ? outOfRangeValueText(belowRange) : `${shownYear}년`}
           className="block h-3 w-3 rounded-full bg-primary shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
         />
       </Slider.Root>
