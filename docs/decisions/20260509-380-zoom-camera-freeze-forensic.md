@@ -1,6 +1,6 @@
 # ADR: #380 줌인 후 카메라 고정 — forensic 정적 조사 + Provisional fix 옵션 비교
 
-- **상태**: **Accepted** (2026-05-11 Amendment — §Amendment 2026-05-11 사용자 D-T2 양상 기반 G8 신규 + Option D+G8a 확정) / **§Amendment 3 (2026-09-19, [#1232](https://github.com/coseo12/astro-simulator/issues/1232)) 은 Accepted (cross-validate 2026-09-19)** — Concrete Prediction 6 반증 + 줌 crossing 경로 결정 교체
+- **상태**: **Accepted** (2026-05-11 Amendment — §Amendment 2026-05-11 사용자 D-T2 양상 기반 G8 신규 + Option D+G8a 확정) / **§Amendment 3 (2026-09-19, [#1232](https://github.com/coseo12/astro-simulator/issues/1232)) 은 Accepted (cross-validate 2026-09-19)** — Concrete Prediction 6 반증 + 줌 crossing 경로 결정 교체 / **§Amendment 4 (2026-12-27, [#1466](https://github.com/coseo12/astro-simulator/issues/1466)) 는 Accepted** — 가드 A 개정
 - **날짜**: 2026-05-09 (initial Provisional) / 2026-05-11 (Amendment Accepted)
 - **결정자**: architect
 - **이슈**: [#380](https://github.com/coseo12/astro-simulator/issues/380) (R3 D-T2 가드 발견 #4)
@@ -543,3 +543,15 @@ agy 1회 (2026-09-19, `cross_validate.sh architecture`, outcome `applied` · 사
 **오류 정정 (agy 측)** — inner→body 의 scale 비를 `약 3 × 10⁵` 로 적었으나 실측 비는 `16,299` 배다 (#1232 본문). 판정에는 영향이 없다.
 
 - **cross-link**: [#1232](https://github.com/coseo12/astro-simulator/issues/1232) · 선행 Amendment 2026-05-11 라운드 1·2 (본 파일) · [`20260717-818-focus-zoom-tier-oscillation-forensic.md`](20260717-818-focus-zoom-tier-oscillation-forensic.md) (`preserveFocusDistance` 도입 — 본 Amendment 가 그 경로의 tween 을 제거) · 코드 SSoT `packages/core/src/scene/tier-transition.ts` `runTierTransition` · `computeTargetRadius`
+
+## Amendment 4 — 2026-12-27 — 가드 A 는 한계를 더 멀게 만들지 않는다 ([#1466](https://github.com/coseo12/astro-simulator/issues/1466))
+
+- **상태**: **Accepted**
+- **결함 (실 Chrome 실측)**: 가드 A 의 「tier 진입마다 `targetRadius × 0.01` 로 양방향 동기」 는 휠처럼 경계 근처에서 전환될 때만 맞다. 슬라이더로 126 AU 까지 한 번에 물러나면 한계가 1.26 AU 가 되고, tier 경계가 그보다 가까워 다시 넘을 수 없으므로 한계도 내려오지 않는다. 지구를 고른 채 가까이 → 맨 위 → 맨 아래로 옮기면 0.052 AU 대신 1.26 AU 에서 멈췄고 휠로도 풀리지 않았다.
+- **결정**
+  - 선택 천체가 있으면 한계는 시각 반경 × 1.05 (#790) 만 쓴다. 1% 항은 뺀다.
+  - 없으면 `targetRadius × 0.01` 과 종전 한계 (같은 실제 거리로 환산) 중 가까운 쪽을 쓴다.
+  - 둘 다 `camera.minZ` 로 받친다.
+- **그대로인 것**: 다가가며 전환될 때의 한계 (T3 진입 시 0.5 unit 벽 해소 — G1), #1232 의 즉시 대입과 관성 환산.
+- **결과**: 첫 화면과 천체 15개에서 맨 아래 → 맨 위 → 맨 아래가 제자리로 돌아오고, 맨 위에서 휠로도 다시 다가간다.
+- **cross-link**: [`20260512-au-slider-semantics.md`](20260512-au-slider-semantics.md) Amendment 3

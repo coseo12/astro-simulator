@@ -70,8 +70,8 @@ export const FOCUS_LOWER_RADIUS_SURFACE_MARGIN = 1.05;
  * 호출처 (2곳 — 어느 한쪽만 적용 시 나머지 경로가 floor 를 되돌리는 회귀):
  *  - `CameraController.focusOn` — user-trigger focus (버튼 / URL). tier 무전환 케이스
  *    (sun: solar→solar) 는 이 경로만 floor 를 세울 수 있다
- *  - `runTierTransition` (focusMesh 경로) — focus 중 tier 전환이 lowerRadiusLimit 을
- *    `targetRadius × 0.01` (≈ 표면 94% 안쪽) 로 재설정하므로 재적용 필수
+ *  - `runTierTransition` (focusMesh 경로) — focus 중 tier 가 바뀌면 단위가 달라져 새 tier 의 시각 반경으로
+ *    다시 셈해야 한다
  */
 export function computeFocusLowerRadiusFloor(
   meshVisualRadius: number,

@@ -232,8 +232,8 @@ export function computeNewMinZ(targetRadius: number): number {
  *
  * #380 이전 구현의 한 방향 완화 (`lowerRadiusLimit > targetRadius` 시만 낮춤 — 현재는 본
  * 헬퍼의 가드 A 로 대체, #845 라인 앵커화) 는
- * 누적 drift 의 부수효과 + 줌 freeze 와는 직교. 본 헬퍼는 **양방향** 동기 — 진입 tier 에 맞춰
- * lowerRadiusLimit 도 적정값으로 즉시 갱신 (확대 / 축소 모두).
+ * 누적 drift 의 부수효과 + 줌 freeze 와는 직교. 호출처 (`runTierTransition`) 는 이 값을 focus body 가 없는 전환에만
+ * 쓰고, 종전 한계보다 (실제 거리로) 멀어지지 않게 자른다 (#1466).
  *
  * @param targetRadius 전환 후 카메라 목표 radius (scene unit)
  * @param newMinZ 전환 후 minZ (computeNewMinZ 반환값)
@@ -413,22 +413,21 @@ export function runTierTransition(opts: TierTransitionOptions): () => void {
   //
   // 이전 코드는 `targetRadius < lowerRadiusLimit` 일 때만 한 방향 완화 → 누적 drift + T3 body
   // 진입 시 default `lowerRadiusLimit = 0.5` (≈ 20 km) 가 mesh 표면 (수 km) 줌인 wall 형성.
-  // 본 가드는 tier 진입 시점마다 `computeLowerRadiusLimit(targetRadius, newMinZ)` 로 양방향
-  // 동기 → tier 별 적정 줌인 한계 (`targetRadius * 0.01`) 를 항상 보장.
+  // 본 가드는 tier 진입 시점마다 한계를 새 tier 단위로 다시 정한다.
+  //
+  // #1466 — 거리의 1% 를 그대로 쓰면 멀리 (126 AU) 한 번에 갔을 때 한계가 1.26 AU 로 올라가 tier 경계보다 멀어진다.
+  // 경계를 다시 넘을 수 없으니 한계도 내려오지 않아 천체로 돌아갈 수 없다. 그래서 전환이 한계를 더 멀게 만들지 않게 한다.
   if (camera.lowerRadiusLimit != null) {
-    let nextLowerLimit = computeLowerRadiusLimit(targetRadius, newMinZ);
-    // #790 — focus body 시각 반경 하한 (camera-controller.focusOn 과 쌍 — 어느 한쪽만 적용 시
-    // 나머지 경로가 floor 를 되돌리는 회귀). `targetRadius × 0.01` (≈ meshRadius × 0.059) 는
-    // mesh 표면의 94% 안쪽이라 focus 중 tier 전환 (planet 줌인 inner→body 등) 후 최대 줌인 시
-    // 카메라가 mesh 내부 진입 → backface culling 암전. focus body 가 있을 때만 회전 불변
-    // 시각 반경 × 1.05 로 상향 (free-fly 전환은 기존 #380 가드 A 유지 — mesh 기준점 부재).
-    if (focusMeshVisualRadius != null) {
-      nextLowerLimit = Math.max(
-        nextLowerLimit,
-        computeFocusLowerRadiusFloor(focusMeshVisualRadius, targetRadius),
-      );
-    }
-    camera.lowerRadiusLimit = nextLowerLimit;
+    // focus body 가 있으면 시각 반경 × 1.05 만 쓴다 (#790 — 표면 안쪽으로 들어가면 암전). `focusOn` 과 같은 식이어야 한다 —
+    // 어느 한쪽만 다르면 나머지 경로가 되돌린다. 없으면 #380 의 1% 와 종전 한계 (같은 실제 거리) 중 가까운 쪽이다.
+    const nextLowerLimit =
+      focusMeshVisualRadius != null
+        ? computeFocusLowerRadiusFloor(focusMeshVisualRadius, targetRadius)
+        : Math.min(
+            computeLowerRadiusLimit(targetRadius, newMinZ),
+            computeTargetRadius(camera.lowerRadiusLimit, oldScale, newScale),
+          );
+    camera.lowerRadiusLimit = Math.max(camera.minZ, nextLowerLimit);
   }
 
   // (2) Pending tween 취소 — user focusOn 직후 tier 경계를 넘을 때 애니메이션 충돌 방지.
@@ -533,7 +532,7 @@ export function runTierTransition(opts: TierTransitionOptions): () => void {
   //   가드 A floor 에 clamp 된다 (`0.019381 AU`). 즉시 대입은 같은 onBeforeRender 안에서 radius 를
   //   새 단위로 바꿔 두 프레임을 모두 없애고, radius 를 덮어쓰는 tween 이 없어 관성이 경계를 넘어
   //   이어진다. 후보 3 (창 동안 limits 확장) · 후보 5 (시작값 환산) 는 전환 프레임을 못 막아 기각.
-  //   targetRadius ≥ lowerRadiusLimit 는 가드 A (`max(minZ, target×0.01)`) 와 #790 floor
+  //   targetRadius ≥ lowerRadiusLimit 는 가드 A (`target×0.01` 이하) 와 #790 floor
   //   (`min(visual×1.05, target)`) 가 둘 다 target 이하라 성립 → 대입 직후 clamp 없음.
   //   cleanup 동기 호출 — released 계약 그대로 onComplete 1회 · attachControl · timer · listener 해제.
   if (preserveFocusDistance) {
