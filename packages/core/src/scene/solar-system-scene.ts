@@ -2425,7 +2425,12 @@ export function createSolarSystemScene(
   let asteroidStartIndex = -1;
 
   const massMultipliers = new Map<string, number>();
-  const buildNewton = (jd: number, kind: 'newton' | 'barnes-hut' | 'webgpu' = 'newton') => {
+  /** @param motion 이어받을 위치 · 속도 (엔진 `positions()` · `velocities()`). 생략하면 `jd` 의 궤도 요소에서 시작한다. */
+  const buildNewton = (
+    jd: number,
+    kind: 'newton' | 'barnes-hut' | 'webgpu' = 'newton',
+    motion?: { positions: Float64Array; velocities: Float64Array },
+  ) => {
     newtonEngine?.dispose();
     const planetState = buildInitialState(system, jd);
     // 질량 배수 적용 (#107) — 초기 상태 생성 후 엔진에 주입.
@@ -2458,6 +2463,7 @@ export function createSolarSystemScene(
       initial = { ids, masses, positions, velocities };
       asteroidStartIndex = pN;
     }
+    if (motion) initial = { ...initial, ...motion };
 
     if (kind === 'webgpu') {
       const engine = scene.getEngine();
@@ -3148,7 +3154,9 @@ export function createSolarSystemScene(
     // scene 카메라 globalPosition 은 scene unit → sceneUnitPerMeter 로 역환산.
     const sceneUnitPerMeter = renderScaleForTier(activeTier);
     const metersPerSceneUnit = sceneUnitPerMeter > 0 ? 1 / sceneUnitPerMeter : 1;
-    const origin = floatingOrigin.originOffset;
+    // 메시가 **실제로 놓인** 기준계를 읽는다 (`originOffset` 아님). 정지 중 같은 tier 의 다른 천체로 focus 를 옮기면 origin 만 새
+    // 천체로 가고 메시 · 카메라는 이전 기준계에 남는다 — 섞으면 화면 크기가 0 으로 나와 위성이 low 로 떨어진다 (카론 실종).
+    const origin = [bodyFrame.originX, bodyFrame.originY, bodyFrame.originZ] as const;
     // camera.globalPosition 은 local (floating origin 적용된 scene unit). 월드 m 환산 = local(m) + origin.
     const camWorldX = camera.globalPosition.x * metersPerSceneUnit + origin[0];
     const camWorldY = camera.globalPosition.y * metersPerSceneUnit + origin[1];
@@ -3951,17 +3959,28 @@ export function createSolarSystemScene(
   };
   const getPhysicsEngine = () => activeEngine;
 
+  /**
+   * 바뀐 질량으로 엔진을 다시 만든다. 진행 중이던 위치 · 속도를 이어받는다 — 궤도 요소에서 다시 시작하면 그때까지의 섭동이
+   * 사라져 천체가 그 시각의 Kepler 위치로 튄다. WebGPU 는 대상이 아니다 (속도 readback 이 비동기, UI 도 질량 조절을 막는다).
+   */
+  const rebuildNewtonWithMasses = () => {
+    if (activeEngine !== 'newton' && activeEngine !== 'barnes-hut') return;
+    const running = newtonEngine as NBodyEngine | BarnesHutNBodyEngine | null;
+    buildNewton(
+      currentJd,
+      activeEngine,
+      running ? { positions: running.positions(), velocities: running.velocities() } : undefined,
+    );
+  };
   const setBodyMassMultiplier = (bodyId: string, multiplier: number) => {
     const clamped = Math.max(0.01, Math.min(1000, multiplier));
     if (clamped === 1) massMultipliers.delete(bodyId);
     else massMultipliers.set(bodyId, clamped);
-    if (activeEngine === 'newton' || activeEngine === 'barnes-hut')
-      buildNewton(currentJd, activeEngine);
+    rebuildNewtonWithMasses();
   };
   const resetMassMultipliers = () => {
     massMultipliers.clear();
-    if (activeEngine === 'newton' || activeEngine === 'barnes-hut')
-      buildNewton(currentJd, activeEngine);
+    rebuildNewtonWithMasses();
   };
 
   // tier/focus/LOD/updateAt 등 클로저 정의 구간 — 정의만 하므로 상시 ~0 이어야 한다.

@@ -192,6 +192,17 @@ describe('#1288 TimeScrubber', () => {
     expect(lastJump()).toBe(isoToJd('2036-01-01T00:00:00Z'));
   });
 
+  it('#1472 — 연말에도 aria-valuetext 는 그해다, 1월 1일 0시부터 새해다', () => {
+    render(<TimeScrubber />);
+    setStoreJd(isoToJd('2026-12-27T12:00:00Z'));
+    expect(thumb()).toHaveAttribute('aria-valuenow', '2027'); // 썸 자리는 0.25년 반올림 그대로
+    expect(thumb()).toHaveAttribute('aria-valuetext', '2026년');
+    for (const year of [1901, 1999, 2000, 2027, 2099]) {
+      setStoreJd(isoToJd(`${year}-01-01T00:00:00Z`));
+      expect(thumb()).toHaveAttribute('aria-valuetext', `${year}년`);
+    }
+  });
+
   it('범위 밖 aria-valuetext 는 어느 끝 밖인지 말한다', () => {
     render(<TimeScrubber />);
     setStoreJd(SCRUBBER_MAX_JD + 1);
