@@ -5,7 +5,7 @@
  * 카메라가 mesh 내부 진입 → backface culling 화면 암전 (#774 qa 실측, 사전 존재).
  * 대조표 실측 (모듈 로직 재현, PR 본문 박제): 32/32 body 전수 침범 —
  *  - tier 무전환 (sun): default 0.5 vs meshR 2.922 (limit/meshR = 0.171)
- *  - tier 전환 body: 가드 A `targetRadius×0.01 = meshR×0.059` — 표면 94% 안쪽
+ *  - tier 전환 body: 당시 가드 A `targetRadius×0.01 = meshR×0.059` — 표면 94% 안쪽 (#1466 에서 뺐다)
  *
  * fix: focus 경로 2곳 (focusOn / runTierTransition focusMesh) 에서
  * `computeFocusLowerRadiusFloor(visualR, desiredR) = min(visualR × 1.05, desiredR)` 하한 상향.
@@ -86,9 +86,9 @@ describe('#790 computeFocusLowerRadiusFloor — 순수식 + 불변식', () => {
     expect(computeFocusLowerRadiusFloor(10, 5)).toBe(5);
   });
 
-  it('대조표 대표 5 body — 불변식 visualR ≤ max(가드 A, floor) ≤ desiredR (production 합성식)', () => {
+  it('대조표 대표 5 body — 불변식 visualR ≤ floor ≤ desiredR', () => {
     // #790 대조표 (모듈 로직 재현 스크립트 실측값 박제). tier 전환 body 는
-    // runTierTransition 의 합성: max(computeLowerRadiusLimit(targetTT, newMinZ), floor).
+    // runTierTransition 이 floor 만 쓴다 (#1466 — 종전의 거리 1% 항은 뺐다).
     // targetTT 는 boundingSphere(≈ visualR × √3) × 5.9 — production 이원 구조 재현.
     const V5_MULTIPLIER = 5.9; // tier-transition.ts FOCUS_RADIUS_MULTIPLIER
     const SQRT3 = Math.sqrt(3);
@@ -102,11 +102,9 @@ describe('#790 computeFocusLowerRadiusFloor — 순수식 + 불변식', () => {
     for (const { visualR } of cases) {
       const boundingR = visualR * SQRT3;
       const targetTT = Math.max(boundingR * V5_MULTIPLIER, boundingR + 0.01);
-      const guardA = computeLowerRadiusLimit(targetTT, computeNewMinZ(targetTT));
-      const fixed = Math.max(guardA, computeFocusLowerRadiusFloor(visualR, targetTT));
+      const fixed = computeFocusLowerRadiusFloor(visualR, targetTT);
       expect(fixed).toBeGreaterThanOrEqual(visualR); // 표면 밖 보장
       expect(fixed).toBeLessThanOrEqual(targetTT); // 프레이밍 도달성 보장
-      // 가드 A (targetTT×0.01 = visualR×0.102) vs floor (visualR×1.05) — floor 가 항상 우세.
       expect(fixed).toBeCloseTo(visualR * FOCUS_LOWER_RADIUS_SURFACE_MARGIN, 6);
     }
   });
@@ -153,10 +151,9 @@ describe('#790 CameraController.focusOn — lowerRadiusLimit 시각 반경 하�
     expect(camera.lowerRadiusLimit).toBeCloseTo(6.931e4 * 1.05, 0);
   });
 
-  it('#378 무회귀: 극소 mesh (T1 venus 관찰) — 완화(하향) 경로 유지, floor 비바인딩', () => {
+  it('#378 무회귀: 극소 mesh (T1 venus 관찰) — 한계가 minZ 까지 내려간다', () => {
     // visualR 0.002 → boundingR 0.00346 → desiredR = boundingR + 0.01 = 0.01346 < 0.5
-    // → #378 완화 = max(minZ 0.01, desiredR × 0.5 = 0.00673) = 0.01.
-    // floor = min(0.002 × 1.05, 0.01346) = 0.0021 < 0.01 → floor 는 바인딩되지 않는다.
+    // floor = min(0.002 × 1.05, 0.01346) = 0.0021 → max(minZ 0.01, floor) = 0.01.
     const camera = mockArcRotateCamera({ lowerRadiusLimit: 0.5, minZ: 0.01 });
     const controller = new CameraController(camera, mockControlScene());
     controller.focusOn({ mesh: mockMesh(0.002) });
@@ -171,6 +168,14 @@ describe('#790 CameraController.focusOn — lowerRadiusLimit 시각 반경 하�
     expect(camera.lowerRadiusLimit).toBeCloseTo(4720 * 1.05, 0);
   });
 
+  it('#1466 — 직전에 본 큰 천체의 한계가 남지 않는다 (타이탄 → 프로테우스)', () => {
+    const camera = mockArcRotateCamera({ lowerRadiusLimit: 0.5 });
+    const controller = new CameraController(camera, mockControlScene());
+    controller.focusOn({ mesh: mockMesh(19_000), radius: 660_000 });
+    controller.focusOn({ mesh: mockMesh(1_420), radius: 48_000 });
+    expect(camera.lowerRadiusLimit).toBeCloseTo(1_420 * 1.05, 0);
+  });
+
   it('프레이밍 도달성: 상향 후에도 lowerRadiusLimit ≤ desiredRadius', () => {
     const camera = mockArcRotateCamera({ lowerRadiusLimit: 0.5 });
     const controller = new CameraController(camera, mockControlScene());
@@ -183,7 +188,7 @@ describe('#790 CameraController.focusOn — lowerRadiusLimit 시각 반경 하�
 });
 
 describe('#790 runTierTransition — focusMesh 경로 floor 적용', () => {
-  it('focusMesh 있음: lowerRadiusLimit ≥ visualR × 1.05 (가드 A 단독값 visualR×0.102 를 상향)', () => {
+  it('focusMesh 있음: lowerRadiusLimit ≥ visualR × 1.05 (#380 의 1% 는 visualR×0.102 로 표면 안쪽)', () => {
     const camera = mockArcRotateCamera({ lowerRadiusLimit: 0.5 });
     const scene = mockControlScene();
     const visualR = 6.931e4; // earth body tier 시각 반경 (대조표)
@@ -199,6 +204,37 @@ describe('#790 runTierTransition — focusMesh 경로 floor 적용', () => {
     expect(camera.lowerRadiusLimit!).toBeGreaterThan(visualR);
     // 프레이밍 도달성: targetRadius (boundingR × 5.9 = visualR × √3 × 5.9) 이하.
     expect(camera.lowerRadiusLimit!).toBeLessThanOrEqual(visualR * Math.sqrt(3) * 5.9);
+  });
+
+  // #1466 — 126 AU 까지 한 번에 물러나면 거리의 1% 가 1.26 AU (tier 경계 밖) 라 천체로 돌아올 수 없었다.
+  const FAR_RADIUS_INNER = 29_000; // 약 126 AU
+  it('#1466 — 한 번에 멀리 물러나도 한계는 천체 표면 기준이다', () => {
+    const camera = mockArcRotateCamera({ lowerRadiusLimit: 4.46, minZ: 0.01 });
+    camera.radius = FAR_RADIUS_INNER;
+    const visualR = 0.232; // 지구 solar tier 시각 반경 (약 0.018 AU)
+    runTierTransition({
+      scene: mockControlScene(),
+      camera,
+      oldScale: 1.54e-9,
+      newScale: 8.4e-11,
+      focusMesh: mockMesh(visualR),
+      preserveFocusDistance: true,
+    });
+    expect(camera.lowerRadiusLimit).toBeCloseTo(visualR * 1.05, 6);
+  });
+
+  it('#1466 — focusMesh 없음: 한 번에 멀리 물러나도 한계의 실제 거리가 늘지 않는다', () => {
+    const lowerInner = 1.5;
+    const camera = mockArcRotateCamera({ lowerRadiusLimit: lowerInner, minZ: 0.01 });
+    camera.radius = FAR_RADIUS_INNER;
+    runTierTransition({
+      scene: mockControlScene(),
+      camera,
+      oldScale: 1.54e-9,
+      newScale: 8.4e-11,
+      preserveFocusDistance: true,
+    });
+    expect(camera.lowerRadiusLimit! / 8.4e-11).toBeCloseTo(lowerInner / 1.54e-9, -3);
   });
 
   it('focusMesh 없음 (free-fly 전환): 기존 #380 가드 A 값 유지 — 무회귀', () => {

@@ -16,8 +16,6 @@ import type { Mesh } from '@babylonjs/core';
 
 import { CameraController, computeFocusLowerRadiusFloor } from './camera-controller.js';
 import {
-  computeLowerRadiusLimit,
-  computeNewMinZ,
   computeTargetRadius,
   rescaleZoomInertiaForTier,
   runTierTransition,
@@ -289,7 +287,7 @@ describe('#1232 runTierTransition preserveFocusDistance=false — focus-entry tw
 });
 
 /**
- * D4 — 전환 종료 3경로 (+ 즉시 대입 경로) 모두에서 lowerRadiusLimit 이 #790 floor 합성값.
+ * D4 — 전환 종료 3경로 (+ 즉시 대입 경로) 모두에서 lowerRadiusLimit 이 #790 floor.
  *
  * 후보 4 는 limits 를 넓혔다 되돌리는 단계가 없으므로, 이 테스트는 「floor 가 어느 종료 경로에서도
  * 느슨해지지 않는다」 는 불변식의 회귀 가드다 (후보 3 류의 확장·복원이 들어오면 복원 누락을 잡는다).
@@ -298,10 +296,7 @@ describe('#1232 D4 — cleanup 경로별 lowerRadiusLimit = #790 floor 복원', 
   const RADIUS_OLD = 22;
 
   function expectedFloor(targetRadius: number) {
-    return Math.max(
-      computeLowerRadiusLimit(targetRadius, computeNewMinZ(targetRadius)),
-      computeFocusLowerRadiusFloor(EARTH_BODY_VISUAL_R, targetRadius),
-    );
+    return computeFocusLowerRadiusFloor(EARTH_BODY_VISUAL_R, targetRadius);
   }
   const tweenTarget = () => {
     const boundingR = EARTH_BODY_VISUAL_R * Math.sqrt(3);
