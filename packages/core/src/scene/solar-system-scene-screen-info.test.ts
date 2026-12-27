@@ -216,19 +216,19 @@ describe('#1472 정지 중 focus 이동 · 질량 변경', () => {
     '%s — 진행 중 질량을 바꿔도 위치가 이어지고, 이후 궤도는 새 질량을 따른다',
     (physicsEngine) => {
       const start = 2_451_545;
-      const run = (changeMass: boolean) => {
+      const run = (...sunMasses: number[]) => {
         const f = makeScene({ physicsEngine, initialJulianDate: start });
         f.handles.setBodyMassMultiplier('sun', 0.5);
         f.handles.updateAt(start + 120);
         const before = f.handles.meshes.get('earth')!.position.clone();
-        if (changeMass) f.handles.setBodyMassMultiplier('sun', 2);
+        for (const mass of sunMasses) f.handles.setBodyMassMultiplier('sun', mass);
         f.handles.updateAt(start + 120);
         const after = f.handles.meshes.get('earth')!.position.clone();
         f.handles.updateAt(start + 150);
         return { before, after, later: f.handles.meshes.get('earth')!.position.clone() };
       };
-      const changed = run(true);
-      const kept = run(false);
+      const changed = run(2);
+      const kept = run();
       expect(changed.after.equals(changed.before)).toBe(true);
       // 전제 — 태양이 가벼워 지구가 Kepler 궤도 (약 1 AU) 를 벗어나 있다.
       const kepler = makeScene({ initialJulianDate: start + 120 });
@@ -236,6 +236,9 @@ describe('#1472 정지 중 focus 이동 · 질량 변경', () => {
         changed.before.length() / kepler.handles.meshes.get('earth')!.position.length(),
       ).toBeGreaterThan(1.3);
       expect(changed.later.length()).toBeLessThan(kept.later.length());
+      // 속도도 이어진다 — 바꿨다가 되돌리면 바꾸지 않은 실행과 같은 궤도다.
+      const restored = run(2, 0.5);
+      expect(Vector3.Distance(restored.later, kept.later) / kept.later.length()).toBeLessThan(1e-6);
     },
   );
 });
