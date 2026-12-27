@@ -19,10 +19,7 @@ import {
   yearValueToTrackPercent,
 } from '@/lib/time-scrubber';
 
-/** 시각이 아직 없을 때(엔진 초기화 전) 썸 자리 — 기본 시작 시각 J2000 의 연도. */
-const FALLBACK_YEAR = 2000;
-
-/** 트랙 눈금 (연도) — 양 끝은 글자 라벨이 맡고, 사이 50년 간격만 눈금으로 둔다. 2000 은 기본 시작 시각이라 길게. */
+/** 트랙 눈금 (연도) — 양 끝은 글자 라벨이 맡고, 사이 50년 간격만 눈금으로 둔다. 2000 은 범위 한가운데라 길게. */
 const TICK_YEARS = [1950, 2000, 2050] as const;
 const EMPHASIZED_TICK_YEAR = 2000;
 
@@ -120,7 +117,8 @@ export function TimeScrubber() {
   }, []);
 
   const disabled = storeValue === null;
-  const shownValue = dragValue ?? storeValue ?? FALLBACK_YEAR;
+  // 시각이 아직 없을 때 (엔진 초기화 전) 썸 자리는 올해 — 기본 시작 시각이 접속한 순간이다 (#1469).
+  const shownValue = dragValue ?? storeValue ?? new Date().getUTCFullYear();
 
   return (
     <div className="relative flex w-full min-w-0 items-center gap-2" data-testid="time-scrubber">

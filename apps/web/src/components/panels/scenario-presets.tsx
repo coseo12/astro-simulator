@@ -21,8 +21,8 @@ interface Preset {
  * 프리셋 "만약에" 시나리오 (#109).
  *
  * 질량 배수(#107)만 다루는 순수 설정. 적용 시:
- *  1. Newton 엔진으로 전환 (Kepler 2-body는 섭동 관찰 불가)
- *  2. 시간을 J2000으로 리셋 — 비교 관찰을 동일 시점에서 시작
+ *  1. 시간을 J2000으로 리셋 — 비교 관찰을 동일 시점에서 시작. Kepler 상태에서 옮긴다 (`apply` 주석)
+ *  2. Newton 엔진으로 전환 (Kepler 2-body는 섭동 관찰 불가)
  *  3. 질량 배수 교체
  *
  * #404 R-Phase Allowlist 가드 (defense-in-depth UI 측면 3번째 축, #402/#403 와 직교) —
@@ -130,12 +130,15 @@ export function ScenarioPresets() {
   const sendCommand = useSimCommand();
 
   const apply = (preset: Preset) => {
+    // 시각을 먼저 옮긴다 (#1469). N-body 엔진은 시각 점프를 적분으로 따라가므로, 질량을 바꾼 뒤 옮기면 지금부터 J2000 까지
+    // 수십 년을 바뀐 질량으로 거꾸로 적분해 행성이 흩어진다. Kepler 로 돌려 두면 점프가 해석해 한 번이다.
+    setEngine('kepler');
+    sendCommand({ type: 'jumpToJulianDate', julianDate: J2000 });
     setEngine('newton');
     resetMasses();
     for (const [id, mul] of Object.entries(preset.massMultipliers)) {
       setMass(id, mul);
     }
-    sendCommand({ type: 'jumpToJulianDate', julianDate: J2000 });
   };
 
   const resetAll = () => {

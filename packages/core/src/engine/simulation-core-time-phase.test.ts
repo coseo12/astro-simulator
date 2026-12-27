@@ -162,6 +162,22 @@ describe('#1308 시간 위상 등록 — 등록 시점 현재 시각 1회 동기
     core.dispose();
   });
 
+  it('#1469 — `initialJulianDate` 로 시작한다. 생략하면 J2000, 점프 명령이 우선', async () => {
+    const bootAt = async (core: SimulationCore) => {
+      core.command({ type: 'setTimeScale', scale: 0 });
+      await core.start();
+      const timePhase = vi.fn<(jd: number) => void>();
+      core.bindTimePhase(timePhase);
+      core.dispose();
+      return timePhase.mock.calls;
+    };
+    expect(await bootAt(new SimulationCore(makeCanvas(), { initialJulianDate: T }))).toEqual([[T]]);
+    expect(await bootAt(new SimulationCore(makeCanvas()))).toEqual([[2_451_545]]);
+    const jumped = new SimulationCore(makeCanvas(), { initialJulianDate: T });
+    jumped.command({ type: 'jumpToJulianDate', julianDate: T + 1 });
+    expect(await bootAt(jumped)).toEqual([[T + 1]]);
+  });
+
   it('dispose 이후 등록은 no-op — 호출 0', async () => {
     const core = new SimulationCore(makeCanvas());
     await core.start();
