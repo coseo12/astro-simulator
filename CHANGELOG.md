@@ -5,6 +5,8 @@ Semantic Versioning을 따른다.
 
 ## [Unreleased]
 
+## [0.113.0] - 2026-12-27
+
 ### Fixed
 
 - **[#1464] 전체 보기 거리와 카메라 거리 표시** ([#1464](https://github.com/coseo12/astro-simulator/issues/1464)). ADR [`20260512`](docs/decisions/20260512-au-slider-semantics.md) Amendment 2.
