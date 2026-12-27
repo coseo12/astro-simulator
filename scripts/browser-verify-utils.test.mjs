@@ -39,6 +39,9 @@ import {
   setTimePlayback,
   waitForLodSettle,
   withBrowser,
+  applyStartDateToUrl,
+  pinStartDate,
+  VERIFY_START_JD,
 } from './browser-verify-utils.mjs';
 
 let passed = 0;
@@ -266,6 +269,58 @@ await run('buildLaunchOptions — 추가 args 는 gpu 인자 뒤에 이어붙임
     '--use-angle=metal',
     '--mute-audio',
   ]);
+});
+
+// --- pinStartDate (#1469) --------------------------------------------------
+/** 페이지 전역 흉내 — `applyStartDateToUrl` 을 돌린 뒤의 주소를 돌려준다. */
+function urlAfterPin(href) {
+  const previous = globalThis.window;
+  let current = href;
+  globalThis.window = {
+    location: { href, protocol: new URL(href).protocol },
+    history: { state: null, replaceState: (_state, _title, url) => (current = String(url)) },
+  };
+  try {
+    applyStartDateToUrl(VERIFY_START_JD);
+  } finally {
+    globalThis.window = previous;
+  }
+  return current;
+}
+
+await run('applyStartDateToUrl — `t` 가 없을 때만 넣고 다른 키는 보존한다', () => {
+  assert.equal(
+    urlAfterPin('http://localhost:3000/?gpu=a&focus=earth'),
+    'http://localhost:3000/?gpu=a&focus=earth&t=2451545',
+  );
+  assert.equal(
+    urlAfterPin('http://localhost:3000/?t=2460000.5'),
+    'http://localhost:3000/?t=2460000.5',
+  );
+  assert.equal(urlAfterPin('data:text/html,x'), 'data:text/html,x');
+});
+
+await run('withBrowser — 이 브라우저가 연 context 마다 시작 시각을 고정한다', async () => {
+  const scripts = [];
+  const browser = stubBrowser();
+  browser.newContext = async (options) => ({
+    options,
+    addInitScript: async (fn, arg) => scripts.push([fn, arg]),
+  });
+  await withBrowser(
+    { headless: true },
+    async (b) => {
+      const context = await b.newContext({ locale: 'ko' });
+      assert.deepEqual(context.options, { locale: 'ko' }, '옵션은 그대로 전달한다');
+      await b.newContext();
+    },
+    launchStub(browser),
+  );
+  assert.deepEqual(scripts, [
+    [applyStartDateToUrl, VERIFY_START_JD],
+    [applyStartDateToUrl, VERIFY_START_JD],
+  ]);
+  assert.equal(pinStartDate(browser), browser);
 });
 
 // --- withBrowser ----------------------------------------------------------

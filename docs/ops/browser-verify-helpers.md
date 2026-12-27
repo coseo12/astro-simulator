@@ -34,6 +34,14 @@ import {
 } from '../../../scripts/browser-verify-utils.mjs'; // apps/web/scripts 기준 상대 경로
 ```
 
+### 시작 시각 고정 — `pinStartDate` ([#1469](https://github.com/coseo12/astro-simulator/issues/1469))
+
+앱은 주소에 `t` 가 없으면 접속한 순간의 시각에서 시작한다. 그대로 두면 검증 화면이 실행한 날짜마다 달라지므로,
+`launchBrowser` · `withBrowser` 가 연 페이지는 앱 코드보다 먼저 주소에 `t=2451545` (J2000) 를 넣는다. 스크립트가 `t` 를
+직접 주면 그 값이 우선이다. 두 함수를 쓰지 않는 스크립트는 `pinStartDate(browser)` 를 직접 부른다.
+
+「접속한 순간에 시작」 자체를 확인하려면 playwright 를 직접 띄운다 — 이 헬퍼를 거치면 그 경로를 타지 않는다.
+
 ### headed 창 위치 — `BROWSER_VERIFY_WINDOW`
 
 headed(`HEADED=1`/`HEADFUL=1`) 실행에서 창을 띄울 화면 좌표를 `BROWSER_VERIFY_WINDOW="x,y"` 로 지정한다

@@ -53,7 +53,11 @@
 import { chromium } from 'playwright';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { pinFirstScreenView, waitForLodSettle } from '../../../scripts/browser-verify-utils.mjs';
+import {
+  pinFirstScreenView,
+  pinStartDate,
+  waitForLodSettle,
+} from '../../../scripts/browser-verify-utils.mjs';
 
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:3000';
 const CAPTURE_DIR = process.env.CAPTURE_DIR ?? null;
@@ -723,7 +727,7 @@ function printDiagnostics(label, r) {
 }
 
 async function main() {
-  const browser = await launch();
+  const browser = pinStartDate(await launch());
   let exitCode = 0;
   try {
     // 페이지 A — 구름 ON (web 기본값). G1~G4 는 여기서 잰다 — 사용자 합의 범위는 G6 하나다 (§A10.10).

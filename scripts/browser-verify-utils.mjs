@@ -314,6 +314,40 @@ export function buildLaunchOptions(options = {}) {
   return launchOptions;
 }
 
+/** #1469 — 검증 화면의 시작 시각 (JD). 앱 기본값이 「접속한 순간」 이라 고정하지 않으면 실행한 날짜마다 화면이 다르다. */
+export const VERIFY_START_JD = 2_451_545;
+
+/**
+ * 페이지 안에서 앱 코드보다 먼저 돈다 (`addInitScript`). 주소에 `t` 가 없을 때만 넣는다 — 스크립트가 직접 준 시각이 우선이다.
+ * 직렬화되어 브라우저로 가므로 바깥 변수를 참조하지 않는다.
+ */
+export function applyStartDateToUrl(startJd) {
+  if (!/^https?:$/.test(window.location.protocol)) return;
+  const url = new URL(window.location.href);
+  if (url.searchParams.has('t')) return;
+  url.searchParams.set('t', String(startJd));
+  window.history.replaceState(window.history.state, '', url);
+}
+
+/**
+ * 이 브라우저가 여는 모든 페이지의 시작 시각을 `VERIFY_START_JD` 로 고정한다 (#1469). `launchBrowser` · `withBrowser` 가
+ * 부르므로, 둘 다 쓰지 않는 스크립트만 직접 부른다. `browser.newPage()` 는 `newContext()` 로 열려 함께 덮인다.
+ *
+ * @template T
+ * @param {T} browser
+ * @returns {T} 같은 인스턴스
+ */
+export function pinStartDate(browser) {
+  if (typeof browser?.newContext !== 'function') return browser;
+  const newContext = browser.newContext.bind(browser);
+  browser.newContext = async (...args) => {
+    const context = await newContext(...args);
+    await context.addInitScript(applyStartDateToUrl, VERIFY_START_JD);
+    return context;
+  };
+  return browser;
+}
+
 /**
  * 공용 launch 옵션으로 chromium 기동.
  *
@@ -326,7 +360,7 @@ export function buildLaunchOptions(options = {}) {
  */
 export async function launchBrowser(options = {}) {
   const { chromium } = await import('playwright');
-  return chromium.launch(buildLaunchOptions(options));
+  return pinStartDate(await chromium.launch(buildLaunchOptions(options)));
 }
 
 /**
@@ -355,7 +389,7 @@ export async function launchBrowser(options = {}) {
  */
 export async function withBrowser(launchOptions = {}, fn, options = {}) {
   const launch = options.launch ?? defaultLaunch;
-  const browser = await launch(launchOptions);
+  const browser = pinStartDate(await launch(launchOptions));
   let failed = false;
   try {
     return await fn(browser);

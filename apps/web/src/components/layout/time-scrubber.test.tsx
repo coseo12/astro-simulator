@@ -237,10 +237,10 @@ describe('#1288 TimeScrubber', () => {
     expect(thumb()).toHaveAttribute('aria-valuenow', '2070.5');
   });
 
-  it('시각이 아직 없으면 비활성 (J2000 자리)', () => {
+  it('시각이 아직 없으면 비활성 (올해 자리 — #1469)', () => {
     useSimStore.setState({ julianDate: null });
     render(<TimeScrubber />);
     expect(screen.getByTestId('time-scrubber-slider')).toHaveAttribute('data-disabled');
-    expect(thumb()).toHaveAttribute('aria-valuenow', '2000');
+    expect(thumb()).toHaveAttribute('aria-valuenow', String(new Date().getUTCFullYear()));
   });
 });
