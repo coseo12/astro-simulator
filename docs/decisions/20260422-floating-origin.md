@@ -241,7 +241,7 @@
 | 2026-04-22 | DoD β 정의에서 카메라 local 제한 제거 — scientific 모드에서 카메라는 focus body 를 관찰하기 위해 수 AU 떨어진 위치가 정상. cross-validate §2 초기 교정 ("focus 대상 + 카메라" 병행) 이 오류였음을 실 dev 서버 매 프레임 assert 실패로 확인                                                                                                                                                               | PR #291 / #292 연쇄 수정 |
 | 2026-04-23 | P12 Display-Relative Scale Unification 에서 **역할 축소** (완전 제거 아님, Q10 판정). T3 body tier 에서 focus primary origin 유지, T1/T2 에서 `originOffset=[0,0,0]` no-op. 선행 "scientific 모드 jitter 해소" 는 단일 모드 전환으로 근본 원인 소멸하여 **#288 close**. 상세 맥락은 ADR `../deprecated/decisions/20260423-display-relative-scale-unification.md` §Amendment (c) Q10 Floating Origin 확정 | PR #298 Phase C          |
 | 2026-12-28 | origin 을 옮길 때 장면 (천체 · 광원 · 궤도선 · trail · 자 · 고리 축) 과 카메라 target 을 **같은 호출에서 같은 양만큼** 옮긴다 (`shiftFrame`). §1 의 두 트리거 (focus 전환 · 카메라 safety net) 모두 적용한다. 종전에는 origin 만 옮기고 메시는 다음 `updateAt` 에 맡겼는데, 카메라는 이전 기준계에 남았다 — 정지 중 다른 천체로 옮긴 뒤 재생하면 천체가 화면에서 사라지고, safety net 은 매 프레임 다시 걸려 origin 이 수천 AU 까지 달아났다. 2026-04-23 행의 「T1/T2 는 `[0,0,0]`」 도 이제 focus 전환에서 지킨다. 재생 중 매 프레임 focus 를 따라가는 primary follow 는 그대로다 | #1474 |
-| 2026-12-28 | 위 규칙을 자유 시점의 줌 crossing (`updateTierByCamera` → `setTier`) 에도 적용한다. tier 가 바뀌면 단위와 origin 이 함께 바뀌는데 focus 가 없으면 target 을 옮기는 쪽이 없었다. `carryCameraTarget` 이 같은 실제 위치로 환산한다. focus 가 있으면 종전처럼 천체에 맞추고, 전체 보기는 복귀 이동이 target 을 정한다 | #1478 |
+| 2026-12-28 | 위 규칙을 자유 시점의 줌 crossing (`updateTierByCamera` → `setTier`) 에도 적용한다. tier 가 바뀌면 단위와 origin 이 함께 바뀌는데 focus 가 없으면 target 을 옮기는 쪽이 없었다. `carryCameraTarget` 이 같은 실제 위치로 환산하고, 패닝 관성도 같은 단위로 바꾼다. focus 가 있으면 종전처럼 천체에 맞추고, 전체 보기는 복귀 이동이 target 을 정한다 | #1478 |
 
 ## 참고
 

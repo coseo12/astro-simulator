@@ -10,6 +10,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ArcRotateCamera, Matrix, NullEngine, Scene, Vector3, Viewport } from '@babylonjs/core';
+import { AU } from '@astro-simulator/shared';
 import { createSolarSystemScene, type SolarSystemSceneHandles } from './solar-system-scene.js';
 import { getSolarSystem } from '../ephemeris/solar-system-loader.js';
 
@@ -345,7 +346,6 @@ describe('#1474 origin 이 옮겨질 때 장면과 카메라가 함께 간다', 
   ] as const)(
     '#1478 자유 시점 줌 crossing — %s 를 보던 자리가 %s 를 떠나도 그대로다',
     (id, from, fromSunAu, fromAnchorAu, to) => {
-      const AU_M = 1.495978707e11;
       const f = makeScene({ initialJulianDate: START });
       if (id !== 'sun') f.handles.setFocusOrigin(id);
       f.handles.setTier(from);
@@ -353,16 +353,12 @@ describe('#1474 origin 이 옮겨질 때 장면과 카메라가 함께 간다', 
       f.handles.detachFocus();
       // 천체에서 조금 비껴 본 자리 — 한가운데로 다시 맞추는 것이 아니라 보던 곳을 지킨다.
       const scale = f.handles.getBodyReferenceFrame().scale;
-      const aside = new Vector3(0.01, 0.02, 0.03).scale(AU_M * scale);
+      const aside = new Vector3(0.01, 0.02, 0.03).scale(AU * scale);
       camera(f).target.copyFrom(f.handles.meshes.get(id)!.position).addInPlace(aside);
       const { alpha, beta } = camera(f);
       const before = seen(f, id).scale(1 / scale);
 
-      f.handles.updateTierByCamera(
-        fromSunAu * AU_M,
-        fromAnchorAu * AU_M,
-        from === 'body' ? id : null,
-      );
+      f.handles.updateTierByCamera(fromSunAu * AU, fromAnchorAu * AU, from === 'body' ? id : null);
       expect(f.handles.getTier()).toBe(to);
       const after = seen(f, id).scale(1 / f.handles.getBodyReferenceFrame().scale);
       expect(Vector3.Distance(after, before) / before.length()).toBeLessThan(1e-6);

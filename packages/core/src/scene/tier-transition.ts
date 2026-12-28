@@ -53,6 +53,7 @@ import {
   type ArcRotateCamera,
   type Mesh,
   type Scene,
+  type Vector3,
 } from '@babylonjs/core';
 
 // #790 — focus body 시각 반경 기반 lowerRadiusLimit 하한 (camera-controller SSoT).
@@ -159,9 +160,7 @@ export function computeTargetRadius(radiusOld: number, oldScale: number, newScal
  * `_zoomVelocity` 는 구 단위로 계속 돈다 (실측 `×778`, 환산 없음 `×717` 과 같은 급). 그래서 내부
  * 필드를 직접 쓴다. 필드 존재는 단위 테스트 (NullEngine 실 `ArcRotateCamera`) 가 fail-fast 로 핀한다.
  *
- * 회전 누적기 (rad) 는 스케일 무관이라 건드리지 않는다. 패닝 누적기 (scene unit) 는 범위 밖이다
- * (ADR A3.3 표 — focus 중 패닝 off, free-fly 는 `camera.target` 자체가 안 옮겨져 관성만 환산해도
- * 정합이 안 된다).
+ * 회전 누적기 (rad) 는 스케일 무관이라 건드리지 않는다. 패닝 누적기는 `rescalePanInertiaForTier` 가 맡는다.
  */
 export function rescaleZoomInertiaForTier(
   camera: ArcRotateCamera,
@@ -193,6 +192,27 @@ export function rescaleZoomInertiaForTier(
       newScale,
     );
   }
+}
+
+/**
+ * #1478 — 패닝 관성 누적기를 새 tier 단위로 환산한다. 줌 관성과 같은 이유다 (scene unit).
+ *
+ * 자유 시점에서 끌면서 줌아웃해 tier 를 넘으면, 옛 단위의 잔량이 새 단위에서 수 AU 가 되어 카메라가 날아간다. focus 중에는
+ * 패닝이 꺼져 있어 값이 0 이다. 필드 존재는 단위 테스트가 핀한다.
+ */
+export function rescalePanInertiaForTier(
+  camera: ArcRotateCamera,
+  oldScale: number,
+  newScale: number,
+): void {
+  const ratio = newScale / oldScale;
+  const { movement } = camera as unknown as {
+    movement?: { _panVelocity?: Vector3; panAccumulatedPixels?: Vector3 };
+  };
+  movement?._panVelocity?.scaleInPlace(ratio);
+  movement?.panAccumulatedPixels?.scaleInPlace(ratio);
+  camera.inertialPanningX *= ratio;
+  camera.inertialPanningY *= ratio;
 }
 
 /**
@@ -361,6 +381,7 @@ export function runTierTransition(opts: TierTransitionOptions): () => void {
   // 를 모두 덮는다. `camera-controller.focusOn` 은 scale 을 안 바꾸고 누적기에도 쓰지 않는다
   // (그 부재가 단위 테스트로 고정돼 있다 — 쓰면 이 환산을 되돌리는 #790 클래스 회귀).
   rescaleZoomInertiaForTier(camera, oldScale, newScale);
+  rescalePanInertiaForTier(camera, oldScale, newScale);
 
   // #444 — 입력 시도 카운트. transition 윈도우 (detachControl ~ cleanup) 에서 도달한 wheel/touchstart
   // 이벤트 개수. capture phase + passive (스크롤 차단 안 함). cleanup 시 removeEventListener.
