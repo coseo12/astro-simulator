@@ -337,4 +337,36 @@ describe('#1474 origin 이 옮겨질 때 장면과 카메라가 함께 간다', 
     expect(origins[2]).toEqual(origins[0]);
     expect(Vector3.Distance(seen(f, 'sun'), before) / before.length()).toBeLessThan(1e-9);
   });
+
+  it.each([
+    ['earth', 'body', 1.2, 0.12, 'inner'],
+    ['jupiter', 'inner', 5.2, 5.2, 'solar'],
+    ['sun', 'inner', 0.2, 0.2, 'body'],
+  ] as const)(
+    '#1478 자유 시점 줌 crossing — %s 를 보던 자리가 %s 를 떠나도 그대로다',
+    (id, from, fromSunAu, fromAnchorAu, to) => {
+      const AU_M = 1.495978707e11;
+      const f = makeScene({ initialJulianDate: START });
+      if (id !== 'sun') f.handles.setFocusOrigin(id);
+      f.handles.setTier(from);
+      f.scene.stopAllAnimations();
+      f.handles.detachFocus();
+      // 천체에서 조금 비껴 본 자리 — 한가운데로 다시 맞추는 것이 아니라 보던 곳을 지킨다.
+      const scale = f.handles.getBodyReferenceFrame().scale;
+      const aside = new Vector3(0.01, 0.02, 0.03).scale(AU_M * scale);
+      camera(f).target.copyFrom(f.handles.meshes.get(id)!.position).addInPlace(aside);
+      const { alpha, beta } = camera(f);
+      const before = seen(f, id).scale(1 / scale);
+
+      f.handles.updateTierByCamera(
+        fromSunAu * AU_M,
+        fromAnchorAu * AU_M,
+        from === 'body' ? id : null,
+      );
+      expect(f.handles.getTier()).toBe(to);
+      const after = seen(f, id).scale(1 / f.handles.getBodyReferenceFrame().scale);
+      expect(Vector3.Distance(after, before) / before.length()).toBeLessThan(1e-6);
+      expect([camera(f).alpha, camera(f).beta]).toEqual([alpha, beta]);
+    },
+  );
 });
