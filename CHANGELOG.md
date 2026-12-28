@@ -5,6 +5,8 @@ Semantic Versioning을 따른다.
 
 ## [Unreleased]
 
+## [0.114.1] - 2026-12-28
+
 ### Fixed
 
 - **[#1474] 다른 천체로 옮긴 뒤 화면이 어긋남** ([#1474](https://github.com/coseo12/astro-simulator/issues/1474)). ADR [`20260422`](docs/decisions/20260422-floating-origin.md) Amendment 2026-12-28.
