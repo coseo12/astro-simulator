@@ -126,7 +126,7 @@ export function SatelliteInfoPanel(props: SatelliteInfoPanelProps) {
                 {row.singular && (
                   <span
                     data-testid={`sat-singularity-${row.id}`}
-                    className="inline-block px-1.5 py-0.5 rounded bg-fg-tertiary/20 text-fg-secondary text-[10px]"
+                    className="inline-block px-1.5 py-0.5 rounded bg-fg-tertiary/20 text-fg-secondary text-caption"
                     title="eccentricity 또는 inclination 이 1e-6 미만이라 원순환 근사를 적용함"
                   >
                     원순환 근사
@@ -135,7 +135,7 @@ export function SatelliteInfoPanel(props: SatelliteInfoPanelProps) {
                 {row.source === 'dynamic' && !row.singular && (
                   <span
                     data-testid={`sat-dynamic-${row.id}`}
-                    className="inline-block px-1.5 py-0.5 rounded bg-fg-accent/20 text-fg-accent text-[10px]"
+                    className="inline-block px-1.5 py-0.5 rounded bg-fg-accent/20 text-fg-accent text-caption"
                     title="Osculating 원소 — 매 초 WASM 에서 재측정"
                   >
                     1Hz

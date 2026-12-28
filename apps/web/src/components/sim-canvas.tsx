@@ -65,6 +65,7 @@ import { BodyLabels, type LabelDragThresholdPx } from './layout/body-labels';
 import { useSimStore, type FocusViewRequest } from '@/store/sim-store';
 import { indexBodies } from '@/lib/body-distance';
 import { isFocusInExpandedPopup } from '@/lib/expanded-popup';
+import { overviewView } from '@/lib/overview-view';
 import { ECLIPTIC_NORTH_VIEW_UP, sunlitView, toParentOverOrbit } from '@/lib/sunlit-view';
 import { getBodyScale, getBodyScaleForP, DEFAULT_BODY_SCALE_P } from '@/constants/body-scale';
 import { parseBodyScaleP } from '@/core/parse-body-scale-p';
@@ -214,7 +215,7 @@ const OVERVIEW_RESET_RADIUS = 35;
 /**
  * #1390 Amendment 1 — 절대 방향 시점 (`isAbsoluteFocusView`) → 시점 방향 (대상 → 카메라). 대상과 무관하므로 개요에도 쓴다.
  * 상대 시점 (`facing-parent`) 은 대상 메시가 있어야 해서 여기서는 셈하지 않는다 (`undefined` — 호출부가 따로 셈한다).
- * 절대 시점은 현재 1종 (`ecliptic-oblique` = 앱 첫 화면 각) 이다. 2번째가 생기면 여기에 `view → 각` 분기를 더한다.
+ * 절대 시점은 현재 1종 (`ecliptic-oblique` — 투어의 고정 각) 이다. 2번째가 생기면 여기에 `view → 각` 분기를 더한다.
  */
 export function absoluteViewDirection(view: EventFocusView): ViewDirectionLike | undefined {
   if (!isAbsoluteFocusView(view)) return undefined;
@@ -230,6 +231,8 @@ const FOCUS_VIEW_TILT_RAD = (15 * Math.PI) / 180;
 const FOCUS_VIEW_TILT_MIN_AXIS = 1e-6;
 /** #1390 PR3 — `from-sun` · 햇빛 시점 (#1459) 의 기준 천체 (태양 메시 id). */
 const SUN_BODY_ID = 'sun';
+/** #1483 — 개요 시점의 방위를 정하는 천체. */
+const EARTH_BODY_ID = 'earth';
 /**
  * #1390 PR3 (Amendment 2) — `from-sun` 시점의 화면 위 = 황도 북극 (데이터 +Z → 장면 `S_z`, #1366 — 장면 −Z). 장면 기본 위 (+Y) 는
  * 황도면 **안**이라 태양 → 지구 선 (황도면 안) 을 따라 보면 황도 북극이 화면 옆으로 눕고, 지점 (至點) 에는 그 선이 +Y 와 거의 평행해
@@ -346,13 +349,19 @@ export function resolveEntryView(
 
 /**
  * 개요 복귀 reset (#1390 Amendment 1). 개요 시점 요청 (`bodyId: null`) 이 있으면 소비한다. 대상이 있는 요청은 그 포커스 진입이
- * 소비하도록 남긴다. #1459 §4-4 — 요청이 없어도 늘 첫 화면 각 (`ecliptic-oblique`) 으로 돌아온다. 햇빛 시점에서 각을 두고 돌아오면
- * 태양계가 옆에서 납작하게 보인다.
+ * 소비하도록 남긴다. #1459 §4-4 — 요청이 없어도 늘 첫 화면 시점 (#1483 `overviewView` — 지금 지구 위치 기준) 으로 돌아온다. 햇빛
+ * 시점에서 각을 두고 돌아오면 태양계가 옆에서 납작하게 보인다. `overview` 가 `undefined` 면 (지구 위치를 모름) 고정 각으로 돌아온다.
  */
 export function resetCameraToOverview(
   controller: {
-    reset: (radius?: number, target?: undefined, viewDirection?: ViewDirectionLike) => void;
+    reset: (
+      radius?: number,
+      target?: undefined,
+      viewDirection?: ViewDirectionLike,
+      viewUp?: ViewDirectionLike,
+    ) => void;
   },
+  overview: CameraView | undefined,
   store: Pick<typeof useSimStore, 'getState'> = useSimStore,
 ): void {
   const request = store.getState().focusViewRequest;
@@ -361,11 +370,26 @@ export function resetCameraToOverview(
     store.getState().setFocusViewRequest(null);
     viewDirection = absoluteViewDirection(request.view);
   }
+  // 투어 개요 단계는 요청한 고정 각 (화면 위 +Y) 그대로다.
+  if (viewDirection === undefined && overview !== undefined) {
+    controller.reset(OVERVIEW_RESET_RADIUS, undefined, overview.viewDirection, overview.viewUp);
+    return;
+  }
   controller.reset(
     OVERVIEW_RESET_RADIUS,
     undefined,
     viewDirection ?? absoluteViewDirection('ecliptic-oblique'),
   );
+}
+
+/** #1483 — 장면의 지금 지구 위치로 개요 시점을 정한다. 위치를 모르면 `undefined`. */
+export function resolveOverviewView(
+  scene: Pick<FocusViewScene, 'positionOf'>,
+  portrait: boolean,
+): CameraView | undefined {
+  const sun = scene.positionOf(SUN_BODY_ID);
+  const earth = scene.positionOf(EARTH_BODY_ID);
+  return sun && earth ? overviewView(subtract(earth, sun), portrait) : undefined;
 }
 
 /**
@@ -1382,6 +1406,12 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
             return toParentOverOrbit(body, parent, instance.time.julianDate, toParentNow);
           },
         };
+        // #1483 — 개요 시점. 부를 때마다 지금 지구 위치 · 화면 비율로 다시 정한다.
+        const currentOverviewView = () =>
+          resolveOverviewView(focusViewScene, canvas.clientHeight > canvas.clientWidth);
+        // 첫 프레임부터 개요 시점이다 — 아래 초기 sync 의 복귀 전환이 화면을 돌리지 않는다.
+        const initialView = currentOverviewView();
+        if (initialView) controller.snapTo(initialView);
         const consumeFocusView = (bodyId: string, cameraDistance: number) => {
           const request = useSimStore.getState().focusViewRequest;
           if (request !== null) useSimStore.getState().setFocusViewRequest(null);
@@ -1475,7 +1505,7 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
             // P12-A #298 — focus 해제 → tier 는 free-fly 경로로 판정.
             solar.clearFocus();
             // #1390 Amendment 1 — 개요 시점 요청 (`bodyId: null`) 소비 + reset (`resetCameraToOverview` — 단위 테스트 대상).
-            resetCameraToOverview(controller);
+            resetCameraToOverview(controller, currentOverviewView());
             // #693 — reset(focus 해제 = sun 중심 복귀)도 free-fly 가 아니므로 패닝 비활성.
             freeFlyActive = false;
             freeFlyEntryRadius = null;

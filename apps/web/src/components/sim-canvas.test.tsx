@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSimStore } from '@/store/sim-store';
 import { coords as coordsApi } from '@astro-simulator/core';
+import { overviewView } from '@/lib/overview-view';
 import {
   absoluteViewDirection,
   resetCameraToOverview,
   resolveEntryView,
   resolveFocusView,
+  resolveOverviewView,
   shouldPreserveFocus,
   type EntryViewScene,
   type FocusViewScene,
@@ -53,15 +55,15 @@ describe('shouldPreserveFocus — 펼쳐진 팝업 (#1380)', () => {
 /**
  * #1390 Amendment 1 — 개요 reset 의 시점 요청 소비 (PR #1396 리뷰 권고 4 · cross-validate ①). 이 함수의 배선이 끊기면 (리뷰어 변이
  * M2 — 요청을 소비하지 않고 `viewDirection` 없이 reset) 투어 개요 단계의 시점 각이 진입 경로를 따라간다. #1459 §4-4 — 요청이 없어도
- * 늘 첫 화면 각으로 돌아온다.
+ * 늘 정한 시점으로 돌아온다. #1483 — 그 시점은 개요 시점이고, 지구 위치를 몰라 `undefined` 면 고정 각이다.
  */
 describe('resetCameraToOverview · absoluteViewDirection (#1390 Amendment 1)', () => {
   beforeEach(() => {
     useSimStore.setState({ focusViewRequest: null });
   });
 
-  /** 앱 첫 화면 각 (alpha −90°, beta 72°) 의 방향 = (cos α sin β, cos β, sin α sin β) = (0, 0.309, −0.951). */
-  function expectFirstScreenReset(reset: ReturnType<typeof vi.fn>): void {
+  /** 고정 각 (`ecliptic-oblique` — alpha −90°, beta 72°) 의 방향 = (cos α sin β, cos β, sin α sin β) = (0, 0.309, −0.951). */
+  function expectFixedAngleReset(reset: ReturnType<typeof vi.fn>): void {
     expect(reset).toHaveBeenCalledTimes(1);
     const [radius, target, dir] = reset.mock.calls[0]!;
     expect(radius).toBe(35);
@@ -71,36 +73,63 @@ describe('resetCameraToOverview · absoluteViewDirection (#1390 Amendment 1)', (
     expect(dir.z).toBeCloseTo(-Math.sin(Math.PI / 2.5), 9);
   }
 
-  it('개요 요청 (bodyId null · ecliptic-oblique) — 소비하고 앱 첫 화면 각 방향으로 reset', () => {
+  it('개요 요청 (bodyId null · ecliptic-oblique) — 소비하고 고정 각 방향으로 reset', () => {
     useSimStore.setState({ focusViewRequest: { bodyId: null, view: 'ecliptic-oblique' } });
     const reset = vi.fn();
-    resetCameraToOverview({ reset });
-    expectFirstScreenReset(reset);
+    resetCameraToOverview({ reset }, undefined);
+    expectFixedAngleReset(reset);
     expect(useSimStore.getState().focusViewRequest).toBeNull();
   });
 
-  it('대상이 있는 요청은 남기고 첫 화면 각으로 돌아온다 (사건 선택 · 투어 천체 단계 — 그 포커스 진입이 소비)', () => {
+  it('대상이 있는 요청은 남기고 돌아온다 — 개요 시점을 모르면 고정 각 (사건 선택 · 투어 천체 단계 — 그 포커스 진입이 소비)', () => {
     const request = { bodyId: 'moon', view: 'facing-parent' } as const;
     useSimStore.setState({ focusViewRequest: request });
     const reset = vi.fn();
-    resetCameraToOverview({ reset });
-    expectFirstScreenReset(reset);
+    resetCameraToOverview({ reset }, undefined);
+    expectFixedAngleReset(reset);
     expect(useSimStore.getState().focusViewRequest).toBe(request);
   });
 
-  it('요청 없음 (관찰 · 연구 모드 reset) — 첫 화면 각으로 돌아온다 (#1459 §8 Q4)', () => {
+  it('요청 없음 (관찰 · 연구 모드 reset) + 개요 시점 모름 — 고정 각으로 돌아온다 (#1459 §8 Q4)', () => {
     const reset = vi.fn();
-    resetCameraToOverview({ reset });
-    expectFirstScreenReset(reset);
+    resetCameraToOverview({ reset }, undefined);
+    expectFixedAngleReset(reset);
   });
 
-  it('개요 + 상대 시점 요청 — 소비하고 첫 화면 각으로 돌아온다 (대상이 없어 셈할 수 없음)', () => {
+  it('개요 + 상대 시점 요청 — 소비하고 고정 각으로 돌아온다 (대상이 없어 셈할 수 없음)', () => {
     useSimStore.setState({ focusViewRequest: { bodyId: null, view: 'facing-parent' } });
     const reset = vi.fn();
-    resetCameraToOverview({ reset });
-    expectFirstScreenReset(reset);
+    resetCameraToOverview({ reset }, undefined);
+    expectFixedAngleReset(reset);
     expect(useSimStore.getState().focusViewRequest).toBeNull();
     expect(absoluteViewDirection('facing-parent')).toBeUndefined();
+  });
+
+  // #1483 — 개요 시점 (지금 지구 위치 기준) 이 있으면 요청 없는 복귀는 그 시점이다.
+  const OVERVIEW = { viewDirection: { x: 0.6, y: 0, z: -0.8 }, viewUp: { x: 0, y: 0, z: -1 } };
+
+  it('요청 없음 + 개요 시점 — 그 시선 · 화면 위로 reset', () => {
+    const reset = vi.fn();
+    resetCameraToOverview({ reset }, OVERVIEW);
+    expect(reset.mock.calls).toEqual([[35, undefined, OVERVIEW.viewDirection, OVERVIEW.viewUp]]);
+  });
+
+  it('투어 개요 요청 (`ecliptic-oblique`) 은 개요 시점이 있어도 종전 고정 각이다', () => {
+    useSimStore.setState({ focusViewRequest: { bodyId: null, view: 'ecliptic-oblique' } });
+    const reset = vi.fn();
+    resetCameraToOverview({ reset }, OVERVIEW);
+    expectFixedAngleReset(reset);
+    expect(reset.mock.calls[0]![3]).toBeUndefined();
+  });
+
+  it('`resolveOverviewView` — 태양 기준 지구 방향으로 정하고, 위치를 모르면 `undefined`', () => {
+    const at = (positions: Record<string, { x: number; y: number; z: number }>) => ({
+      positionOf: (id: string) => positions[id] ?? null,
+    });
+    const sun = { x: 5, y: 7, z: 0 };
+    const view = resolveOverviewView(at({ sun, earth: { x: 6, y: 7, z: 0 } }), false);
+    expect(view).toEqual(overviewView({ x: 1, y: 0, z: 0 }, false));
+    expect(resolveOverviewView(at({ sun }), false)).toBeUndefined();
   });
 });
 
