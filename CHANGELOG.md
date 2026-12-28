@@ -14,6 +14,7 @@ Semantic Versioning을 따른다.
   - 천체 카드는 지구와 견준 크기 · 거리 · 한 바퀴 도는 시간만 보인다.
   - 교육 모드의 투어 목록을 왼쪽 위 (휴대폰은 위쪽 가로 목록) 로 옮겨 태양과 지구를 가리지 않는다.
 - **[#1488] 검사 대상 조정** ([#1488](https://github.com/coseo12/astro-simulator/issues/1488)). R1 픽셀 가드에서 `hud-top-right` 영역을 뺐다 — 기본 화면에서 renderer 글자가 사라져 잴 것이 없다. 다른 브라우저 가드는 누르는 경로만 바꿨고 임계값은 그대로다.
+- **[#1488] 자유 시점 진입 검사의 측정 시점** ([#1488](https://github.com/coseo12/astro-simulator/issues/1488)). `verify:699` 의 이오 항목이 시간을 멈추고 진입 순간을 잰다. 종전에는 CI 가 느리면 이오가 공전으로 화면을 벗어난 뒤에 쟀다. 임계값은 그대로다.
 
 ### Behavior Changes
 
