@@ -16,6 +16,7 @@ import { PlanetDock } from './planet-dock';
 import { FreeFlyMenuItem, SimpleNav } from './simple-nav';
 import { SIMPLE_MENU_ITEM, isSimpleLayout } from './simple-ui';
 import { useSimStore } from '@/store/sim-store';
+import { usePersistedSensitivity } from '@/hooks/use-persisted-sensitivity';
 import { DateTimePicker } from './date-time-picker';
 import { PhysicsEngineToggle } from './physics-engine-toggle';
 import { SensitivitySettingsModal } from './sensitivity-settings-modal';
@@ -38,6 +39,7 @@ import { FreeFlyKeyHint } from '../ui/free-fly-key-hint';
 export function AppShell() {
   const mode = useSimStore((s) => s.mode);
   const simple = isSimpleLayout(mode);
+  usePersistedSensitivity();
   return (
     <div className="fixed inset-0 bg-bg-base text-fg-primary overflow-hidden">
       <SimCanvasDynamic>
