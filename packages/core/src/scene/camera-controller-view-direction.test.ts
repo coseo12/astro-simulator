@@ -401,3 +401,50 @@ describe('#1464 — 개요 복귀 진행 표식 (isResetting)', () => {
     expect(controller.isResetting).toBe(false);
   });
 });
+
+/** #1483 — 앱 개요 시점: 첫 화면은 전환 없이, 복귀는 화면 위까지 함께 맞춘다. */
+describe('개요 시점 (#1483)', () => {
+  const view = {
+    viewDirection: { x: 0.6, y: 0, z: -0.8 },
+    viewUp: { x: 0, y: 0, z: -1 },
+  };
+  const wantDir = new Vector3(0.6, 0, -0.8);
+  /** 화면 위 = 북극 (−Z) 을 시선에 수직으로 투영한 방향. */
+  const wantUp = new Vector3(-0.8, 0, -0.6);
+
+  it('`snapTo` — 프레임을 돌리지 않아도 그 자세이고 target · radius 는 그대로다', () => {
+    const { scene, camera } = makeCamera();
+    const controller = new CameraController(camera, scene);
+    controller.snapTo(view);
+    const { dir, up } = screenFrame(camera);
+    expect(angleDeg(dir, wantDir)).toBeLessThan(1e-3);
+    expect(angleDeg(up, wantUp)).toBeLessThan(1e-3);
+    expect(camera.radius).toBe(10);
+    expect(camera.target.length()).toBe(0);
+  });
+
+  it('`snapTo` 뒤 같은 시점으로 `reset` — 도중 어느 프레임에도 화면이 돌지 않는다', () => {
+    vi.useFakeTimers();
+    const { scene, camera } = makeCamera();
+    const controller = new CameraController(camera, scene);
+    controller.snapTo(view);
+    controller.reset(35, undefined, view.viewDirection, view.viewUp);
+    renderFrames(scene, SETTLE_FRAMES, () => {
+      const { dir, up } = screenFrame(camera);
+      expect(angleDeg(dir, wantDir)).toBeLessThan(1e-3);
+      expect(angleDeg(up, wantUp)).toBeLessThan(1e-3);
+    });
+    expect(camera.radius).toBeCloseTo(35, 6);
+  });
+
+  it('`reset` 에 화면 위를 주면 다른 자세에서도 그 화면 위로 도착한다', () => {
+    vi.useFakeTimers();
+    const { scene, camera } = makeCamera();
+    const controller = new CameraController(camera, scene);
+    controller.reset(35, undefined, view.viewDirection, view.viewUp);
+    renderFrames(scene, SETTLE_FRAMES);
+    const { dir, up } = screenFrame(camera);
+    expect(angleDeg(dir, wantDir)).toBeLessThan(1e-3);
+    expect(angleDeg(up, wantUp)).toBeLessThan(1e-3);
+  });
+});

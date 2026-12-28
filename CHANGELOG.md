@@ -5,6 +5,18 @@ Semantic Versioning을 따른다.
 
 ## [Unreleased]
 
+### Added
+
+- **[#1483] 링크 공유 미리보기** ([#1483](https://github.com/coseo12/astro-simulator/issues/1483)). 링크를 붙이면 토성 이미지 (1200×630) 와 「오늘의 태양계를 직접 둘러보세요」 문구가 나온다.
+
+### Changed
+
+- **[#1483] 첫 화면과 「전체 보기」 시점** ([#1483](https://github.com/coseo12/astro-simulator/issues/1483)). ADR [`20261224-1459`](docs/decisions/20261224-1459-sunlit-focus-view.md) Amendment 2.
+  - 황도 북쪽에서 비스듬히 내려다보고, 접속한 시각의 지구가 날짜와 무관하게 화면 오른쪽 아래에 온다. 종전에는 날짜에 따라 지구가 위쪽 막대에 가리거나 휴대폰 폭에서 화면 밖에 있었다.
+  - 카메라 거리와 교육 투어의 시점은 그대로다.
+- **[#1483] 글꼴 크기** ([#1483](https://github.com/coseo12/astro-simulator/issues/1483)). 작은 글자 10 · 11 → 12px, 보조 본문 13 → 14px, 본문 15 → 16px.
+  - 위쪽 막대의 제목과 버튼 이름 (카메라 · 북마크 · 조작 가이드) 은 1536px 부터 보인다 (종전 1440px). 커진 글자로 1440px 에서 막대가 1px 넘쳤다.
+
 ## [0.114.1] - 2026-12-28
 
 ### Fixed

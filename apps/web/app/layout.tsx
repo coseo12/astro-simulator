@@ -1,12 +1,28 @@
 import { JetBrains_Mono, Space_Grotesk } from 'next/font/google';
 import { NuqsAdapter } from 'nuqs/adapters/next/app';
+import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import 'pretendard/dist/web/variable/pretendardvariable.css';
 import './globals.css';
 
-export const metadata = {
+/** 공유 미리보기 이미지의 절대 URL 기준. */
+const SITE_URL = 'https://astro-simulator-web.vercel.app';
+const SHARE_TITLE = '오늘의 태양계를 직접 둘러보세요';
+const SHARE_DESCRIPTION = '설치 없이 웹에서 보는 3D 태양계';
+
+export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: 'astro-simulator',
   description: '웹 기반 천체물리 시뮬레이터',
+  // #1483 — 이미지는 `app/opengraph-image.png` 파일 규약이 붙인다 (대체 글은 `opengraph-image.alt.txt`).
+  openGraph: {
+    type: 'website',
+    locale: 'ko_KR',
+    siteName: 'astro-simulator',
+    title: SHARE_TITLE,
+    description: SHARE_DESCRIPTION,
+  },
+  twitter: { card: 'summary_large_image', title: SHARE_TITLE, description: SHARE_DESCRIPTION },
 };
 
 const spaceGrotesk = Space_Grotesk({

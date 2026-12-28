@@ -218,7 +218,7 @@
  * 「재고 있는지 알 수 없는」 상태라, 닫으려던 것과 같은 모양이다 (#1207 E7 과 같은 이유).
  */
 
-import { withBrowser } from '../../../scripts/browser-verify-utils.mjs';
+import { pinFirstScreenView, withBrowser } from '../../../scripts/browser-verify-utils.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -229,6 +229,9 @@ const BASELINE_PATH = path.join(__dirname, '__baselines__', 'lod-379.json');
 // baseline 대비 sun=high 하락 허용폭. 도입 때부터 쓰던 값을 상수로 꺼낸 것이고 값은 그대로다
 // (#1250 G6 — 새 임계 0 개).
 const BASELINE_SUN_HIGH_DROP = 0.05;
+
+// 시점을 고정한 뒤 LOD 가 다시 판정될 때까지 두는 여유 (판정은 매 프레임).
+const VIEW_SETTLE_MS = 1000;
 
 const args = process.argv.slice(2);
 const flags = {
@@ -354,6 +357,19 @@ async function setupPage(browser, viewport, queryString = '') {
   return { context, page };
 }
 
+/**
+ * 개요 화면을 고정 각으로 맞추고 LOD 재판정을 기다린다 (#1483).
+ *
+ * 시나리오 A · C 의 임계는 #1483 이전의 첫 화면 각에서 정했다. 지금 첫 화면은 방위를 지구 위치로 정해, 그 각에서 목성 · 토성이
+ * 카메라에서 멀어지면 LOD 판정이 정상이어도 low 비율이 천장을 넘는다 (CI 실측 1280×720 97.2%). 임계를 옮기지 않고 시점을 고정한다.
+ */
+async function setupOverviewPage(browser, viewport) {
+  const setup = await setupPage(browser, viewport, '/?gpu=a&lod=auto');
+  await pinFirstScreenView(setup.page);
+  await setup.page.waitForTimeout(VIEW_SETTLE_MS);
+  return setup;
+}
+
 /** 한 viewport 에서 LOD info + lodStats 측정. */
 async function measureLodMatrix(page) {
   return await page.evaluate(() => {
@@ -400,7 +416,7 @@ async function runScenarioA(browser) {
   let maxLowRatio = 0;
 
   for (const viewport of SCENARIO_A_VIEWPORTS) {
-    const { context, page } = await setupPage(browser, viewport, '/?gpu=a&lod=auto');
+    const { context, page } = await setupOverviewPage(browser, viewport);
     const measurement = await measureLodMatrix(page);
     // #1250 — 이 줄이 아래 `continue` 보다 **앞**이어야 한다. 종전에는 실패 cell 이 분자와
     // 분모에서 동시에 빠져, 절반이 실패해도 남은 cell 만으로 `100%` 가 나왔다.
@@ -565,11 +581,12 @@ async function runScenarioB(browser) {
 async function runScenarioC(browser) {
   console.log('\n=== 시나리오 C — asteroid belt sub-pixel low 유지 ===');
   // T1 default + asteroid belt 활성화. 기본적으로 활성화돼 있어야 — 만일 다르면 별도 안내.
-  const { context, page } = await setupPage(
-    browser,
-    { id: '1280x720_dpr1', width: 1280, height: 720, dpr: 1 },
-    '/?gpu=a&lod=auto',
-  );
+  const { context, page } = await setupOverviewPage(browser, {
+    id: '1280x720_dpr1',
+    width: 1280,
+    height: 720,
+    dpr: 1,
+  });
   const measurement = await page.evaluate(() => {
     const solar = /** @type {any} */ (window).__solarScene;
     if (!solar || !solar.getLodInfo) return { error: 'getLodInfo 미노출' };

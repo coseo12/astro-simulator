@@ -253,7 +253,7 @@ export function attachWasdControl(
 }
 
 /**
- * 기본 시점 각 — 앱 첫 화면 (`setupArcRotateCamera` 기본값) [rad]. 장면은 황도면이 X–Y 평면 · 황도 북극이 −Z 다 (#1366 `S_z`)
+ * 기본 시점 각 (`setupArcRotateCamera` 기본값) [rad]. 앱 첫 화면은 이 각이 아니라 web 의 `overviewView` 를 쓴다 (#1483). 장면은 황도면이 X–Y 평면 · 황도 북극이 −Z 다 (#1366 `S_z`)
  * 라 이 각은 황도 북쪽 위에서 약 72° 높이로 내려다보는 시점이다. #1390 Amendment 1 의 `ecliptic-oblique` 시점이 같은 값을 쓴다.
  */
 export const DEFAULT_CAMERA_ALPHA = -Math.PI / 2;

@@ -48,9 +48,9 @@ export function BookmarkButton() {
       onClick={copy}
       disabled={julianDate === null}
       title="현재 시각·포커스·엔진·속도를 URL에 담아 복사"
-      className="num text-caption shrink-0 whitespace-nowrap max-[1439px]:inline-flex max-[1439px]:items-center px-2 py-1 rounded-sm border border-border-subtle bg-bg-surface/80 backdrop-blur text-fg-secondary hover:bg-bg-elevated disabled:opacity-40"
+      className="num text-caption shrink-0 whitespace-nowrap max-[1536px]:inline-flex max-[1536px]:items-center px-2 py-1 rounded-sm border border-border-subtle bg-bg-surface/80 backdrop-blur text-fg-secondary hover:bg-bg-elevated disabled:opacity-40"
     >
-      {/* #1281 — 1440 미만은 아이콘만, 라벨은 `sr-only` 로 접근 가능한 이름 보존 (계약 D5 · D9(d)). 모바일 세로 눌림뿐 아니라
+      {/* #1281 — 1536 미만은 아이콘만, 라벨은 `sr-only` 로 접근 가능한 이름 보존 (계약 D5 · D9(d)). 모바일 세로 눌림뿐 아니라
             Linux 폰트(CI ubuntu)의 1280 에서 우측 그룹이 넘쳐 `?` 가 화면 밖으로 밀렸다 (PR #1283 CI 실측 우단 1286.6). */}
       {/* #1385 — 두 글리프를 한 칸에 겹쳐 두고 보이는 쪽만 바꾼다. 종전처럼 글자를 갈아 끼우면 `✓` 와 `🔖` 의 폭
             차이만큼 버튼 폭이 변해, 오른쪽 정렬된 상단 바의 다른 트리거(표시 패널 등)가 복사 직후와 1.5 s 뒤에 흔들렸다
@@ -75,7 +75,7 @@ export function BookmarkButton() {
           ✓
         </span>
       </span>
-      <span className="max-[1439px]:sr-only">{copied ? ' 복사됨' : ' 북마크'}</span>
+      <span className="max-[1536px]:sr-only">{copied ? ' 복사됨' : ' 북마크'}</span>
     </button>
   );
 }

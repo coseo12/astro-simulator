@@ -114,21 +114,22 @@ export function TopBar({ left, right }: { left?: ReactNode; right?: ReactNode })
 
           좌측(모드 · 천체 메뉴 · reset · 탐색 · 궤도선)은 `shrink-0` 로 상시 보존한다. 천체 메뉴는 대체 경로가 없는
           진입점이고 (종전 좌측 스크롤러는 1280 폭에서 천체 12개 중 11개를 우측 그룹 아래로 밀어 클릭 불가 — 이슈 감사),
-          메뉴로 합친 뒤 좌측 폭은 1280 에서 354px · 1440 이상 454px 로 고정된다 (#1281 PR2 실측).
+          메뉴로 합친 뒤 좌측 폭은 1280 에서 354px · 1536 이상 454px 로 고정된다 (#1281 PR2 실측).
           우측(날짜 · 엔진 · 설정 버튼)은 `min-w-0 overflow-x-auto` — 가용폭이 모자랄 때만 가로 스크롤로 폴백한다.
-          1440 미만에서는 카메라 · 북마크 · 조작 가이드를 아이콘만 보인다 — 라벨을 다 보이면 macOS 폰트에서 여유 38px 였지만
-          Linux 폰트(CI ubuntu)에서는 우측이 약 57px 더 넓어 `?` 가 1286.6 으로 밀렸다 (PR #1283 리뷰 B1). 폴백은 날짜 오류 문구
+          1536 미만에서는 카메라 · 북마크 · 조작 가이드를 아이콘만 보인다 — 라벨을 다 보이면 macOS 폰트에서 여유 38px 였지만
+          Linux 폰트(CI ubuntu)에서는 우측이 약 57px 더 넓어 `?` 가 1286.6 으로 밀렸다 (PR #1283 리뷰 B1). 경계는
+          글자가 12px 로 커지며 1440 에서 1px 넘쳐 1440 → 1536 으로 올렸다 (#1483 qa). 폴백은 날짜 오류 문구
           같은 일시적 폭 증가를 흡수하는 안전망이고, 375 에서는 상시 스크롤러다.
           내부 래퍼(`app-shell.tsx`)는 `w-max` 라 flex 축소가 버튼 글자를 세로로 누르지 않는다 (#887 의 28×76 눌림).
 
-          제목은 1440 미만에서 숨긴다 — 1280 에서 좌우 합이 가용폭에 들어가게 하는 92px (위 여유 계산의 전제).
+          제목은 1536 미만에서 숨긴다 — 1280 에서 좌우 합이 가용폭에 들어가게 하는 92px (위 여유 계산의 전제).
 
           #1313 — 375 에서 그 스크롤러의 가시폭은 50px (360 은 35px) 이라 12 개 컨트롤이 전부 시야 밖이었다 (내용폭 731px,
           스크롤바 없는 스와이프로만 도달). 모바일(`max-sm`) 에서는 우측 그룹을 「⋯」 버튼 뒤로 접고, 누르면 **같은 DOM**
           이 헤더 아래 패널로 줄바꿈해 펼쳐진다 (복제 렌더 없음 — 모달 · 표시 패널 트리거가 하나뿐이어야 한다). sm 이상은
           「⋯」 가 `display: none` 이고 우측 그룹 클래스도 그대로다. */}
       <div className="flex items-center gap-2 pointer-events-auto shrink-0">
-        <span className="font-display text-body-sm text-fg-primary tracking-tight shrink-0 max-[1439px]:hidden">
+        <span className="font-display text-body-sm text-fg-primary tracking-tight shrink-0 max-[1536px]:hidden">
           astro-simulator
         </span>
         {left}
