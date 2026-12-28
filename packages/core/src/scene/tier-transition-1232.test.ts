@@ -17,6 +17,7 @@ import type { Mesh } from '@babylonjs/core';
 import { CameraController, computeFocusLowerRadiusFloor } from './camera-controller.js';
 import {
   computeTargetRadius,
+  rescalePanInertiaForTier,
   rescaleZoomInertiaForTier,
   runTierTransition,
 } from './tier-transition.js';
@@ -167,6 +168,31 @@ describe('#1232 rescaleZoomInertiaForTier — 관성 누적기 단위 환산', (
     rescaleZoomInertiaForTier(camera, INNER, BODY);
     expect(c.movement._rotationVelocity.asArray()).toEqual([0.3, -0.2, 0]);
     expect(camera.inertialAlphaOffset).toBe(0.01);
+  });
+
+  it('#1478 패닝 — 단위를 환산하면 한 프레임에 움직이는 실제 거리가 그대로다', () => {
+    // 내부 필드가 사라지거나 뜻이 바뀌면 여기서 드러난다 (환산은 없는 필드를 건너뛴다).
+    const moved = (scale: number, seed: (camera: ArcRotateCamera) => void) => {
+      const camera = makeCamera(30);
+      seed(camera);
+      camera.update();
+      return camera.target.length() / scale;
+    };
+    type Pan = { movement: { _panVelocity: Vector3; panAccumulatedPixels: Vector3 } };
+    const seeds: ((camera: ArcRotateCamera) => void)[] = [
+      (camera) => (camera as unknown as Pan).movement._panVelocity.set(900, -400, 0),
+      (camera) => (camera as unknown as Pan).movement.panAccumulatedPixels.set(900, -400, 0),
+      (camera) => Object.assign(camera, { inertialPanningX: 900, inertialPanningY: -400 }),
+    ];
+    for (const seed of seeds) {
+      const before = moved(BODY, seed);
+      expect(before).toBeGreaterThan(0);
+      const after = moved(INNER, (camera) => {
+        seed(camera);
+        rescalePanInertiaForTier(camera, BODY, INNER);
+      });
+      expect(after / before).toBeCloseTo(1, 6);
+    }
   });
 
   it('movement 가 없는 카메라 (duck-typed) 는 조용히 skip — throw 하지 않는다', () => {

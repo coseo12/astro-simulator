@@ -10,6 +10,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ArcRotateCamera, Matrix, NullEngine, Scene, Vector3, Viewport } from '@babylonjs/core';
+import { AU } from '@astro-simulator/shared';
 import { createSolarSystemScene, type SolarSystemSceneHandles } from './solar-system-scene.js';
 import { getSolarSystem } from '../ephemeris/solar-system-loader.js';
 
@@ -201,8 +202,8 @@ describe('#1472 정지 중 focus 이동 · 질량 변경', () => {
     const moved = makeScene(options);
     focus(moved, 'ceres');
     focus(moved, 'pluto');
-    // 전제 — 메시는 아직 세레스 기준계에 있다 (정지 중이라 `updateAt` 이 없다).
-    expect(moved.handles.meshes.get('pluto')!.position.length()).toBeGreaterThan(1e6);
+    // #1474 — 정지 중이라 `updateAt` 이 없어도 메시는 이미 명왕성 기준계에 있다.
+    expect(moved.handles.meshes.get('pluto')!.position.length()).toBe(0);
 
     expect(rows(direct)[1]!.level).toBe('high');
     rows(moved).forEach((row, i) => {
@@ -210,6 +211,29 @@ describe('#1472 정지 중 focus 이동 · 질량 변경', () => {
       expect(row.level).toBe(expected.level);
       expect(row.pxDiameter / expected.pxDiameter).toBeCloseTo(1, 2);
     });
+  });
+
+  it('재생 중 — origin 이 메시보다 한 프레임 앞서도 LOD 는 메시가 놓인 기준계로 잰다', () => {
+    const at = (...days: number[]) => {
+      const f = makeScene({ bodyScale: () => 1000, initialJulianDate: 2_461_402 + days[0]! });
+      f.handles.setFocusOrigin('pluto');
+      f.handles.applyFocusTier('pluto', 1e6);
+      f.scene.stopAllAnimations();
+      for (const day of days) f.handles.updateAt(2_461_402 + day);
+      const camera = f.scene.activeCamera as ArcRotateCamera;
+      camera.maxZ = 1e14;
+      camera.radius = 259_080;
+      camera.target.copyFrom(f.handles.meshes.get('pluto')!.position);
+      tick(f);
+      tick(f);
+      return f;
+    };
+    const px = (f: Fixture) => f.handles.getLodInfo().find((r) => r.id === 'charon')!.pxDiameter;
+    const playing = at(0, 30);
+    // 전제 — 메시가 놓인 기준계와 지금 origin 이 다르다.
+    const frame = playing.handles.getBodyReferenceFrame();
+    expect(frame.originX).not.toBe(playing.handles.floatingOrigin.originOffset[0]);
+    expect(px(playing) / px(at(30))).toBeCloseTo(1, 3);
   });
 
   it.each(['newton', 'barnes-hut'] as const)(
@@ -239,6 +263,112 @@ describe('#1472 정지 중 focus 이동 · 질량 변경', () => {
       // 속도도 이어진다 — 바꿨다가 되돌리면 바꾸지 않은 실행과 같은 궤도다.
       const restored = run(2, 0.5);
       expect(Vector3.Distance(restored.later, kept.later) / kept.later.length()).toBeLessThan(1e-6);
+    },
+  );
+});
+
+describe('#1474 origin 이 옮겨질 때 장면과 카메라가 함께 간다', () => {
+  const START = 2_461_402;
+  const camera = (f: Fixture) => f.scene.activeCamera as ArcRotateCamera;
+  /** 카메라 target 에서 본 천체 위치 — 화면에 보이는 배치. */
+  const seen = (f: Fixture, id: string) =>
+    f.handles.meshes.get(id)!.position.subtract(camera(f).target);
+  /** body tier 로 들어가 세레스를 화면 중앙에 두고 정지한 상태. */
+  const atCeres = (options: Parameters<typeof makeScene>[0] = {}) => {
+    const f = makeScene({ initialJulianDate: START, ...options });
+    f.handles.setFocusOrigin('ceres');
+    f.handles.applyFocusTier('ceres', 1e6);
+    f.scene.stopAllAnimations();
+    camera(f).target.copyFrom(f.handles.meshes.get('ceres')!.position);
+    camera(f).radius = 259_080;
+    tick(f);
+    return f;
+  };
+
+  it('정지 중 — 화면 배치는 그대로고 새 천체가 원점에 온다. 재생을 시작해도 이어진다', () => {
+    const f = atCeres();
+    expect(f.handles.getTier()).toBe('body');
+    const before = ['ceres', 'pluto', 'sun'].map((id) => seen(f, id));
+    f.handles.setFocusOrigin('pluto');
+    ['ceres', 'pluto', 'sun'].forEach((id, i) => {
+      const drift = Vector3.Distance(seen(f, id), before[i]!) / before[1]!.length();
+      expect(drift, id).toBeLessThan(1e-12);
+    });
+    expect(f.handles.meshes.get('pluto')!.position.length()).toBe(0);
+    // 뷰 행렬도 같은 순간 새 자리다 — 다음 렌더 전에 도는 LOD 판정이 읽는다.
+    const position = camera(f).globalPosition.clone();
+    f.scene.render();
+    expect(Vector3.Distance(camera(f).globalPosition, position)).toBeLessThan(1e-6 * 259_080);
+
+    // 도착해서 자유 시점으로 바꾸고 재생 — 같은 시각을 다시 써도 명왕성이 카메라 target 에 남는다.
+    camera(f).target.copyFrom(f.handles.meshes.get('pluto')!.position);
+    f.handles.detachFocus();
+    f.scene.render();
+    f.handles.updateAt(START);
+    expect(seen(f, 'pluto').length()).toBeLessThan(1);
+  });
+
+  it('T1/T2 에서는 origin 을 옮기지 않는다 — 다음 updateAt 에서 천체가 카메라를 떠나지 않는다', () => {
+    const f = makeScene({ initialJulianDate: START });
+    f.handles.setTier('inner');
+    f.handles.setFocusOrigin('earth');
+    f.handles.setFocusOrigin('mars');
+    expect(f.handles.floatingOrigin.originOffset).toEqual([0, 0, 0]);
+    const before = f.handles.meshes.get('mars')!.position.clone();
+    f.handles.updateAt(START);
+    expect(Vector3.Distance(f.handles.meshes.get('mars')!.position, before)).toBeLessThan(1e-9);
+  });
+
+  it('자유 시점 safety net — origin 은 한 번만 옮겨지고 화면 배치가 유지된다', () => {
+    const f = atCeres();
+    const ceres = [...f.handles.floatingOrigin.originOffset];
+    f.handles.detachFocus();
+    // 카메라를 임계 (1 AU) 넘게 옮긴다. 렌더 없이 `updateAt` 이 온다 — 전환 도중 자유 시점 진입과 같은 순서.
+    camera(f).target.copyFrom(f.handles.meshes.get('sun')!.position.scale(0.7));
+    const origins: number[][] = [];
+    const before = seen(f, 'sun');
+    for (let i = 0; i < 3; i += 1) {
+      f.handles.updateAt(START);
+      f.scene.render();
+      origins.push([...f.handles.floatingOrigin.originOffset]);
+    }
+    // 전제 — 실제로 옮겨졌다.
+    expect(origins[0]).not.toEqual(ceres);
+    expect(origins[1]).toEqual(origins[0]);
+    expect(origins[2]).toEqual(origins[0]);
+    expect(Vector3.Distance(seen(f, 'sun'), before) / before.length()).toBeLessThan(1e-9);
+  });
+
+  it.each([
+    ['earth', 'body', 1.2, 0.12, 'inner'],
+    ['jupiter', 'inner', 5.2, 5.2, 'solar'],
+    ['sun', 'inner', 0.2, 0.2, 'body'],
+  ] as const)(
+    '#1478 자유 시점 줌 crossing — %s 를 보던 자리가 %s 를 떠나도 그대로다',
+    (id, from, fromSunAu, fromAnchorAu, to) => {
+      const f = makeScene({ initialJulianDate: START });
+      if (id !== 'sun') f.handles.setFocusOrigin(id);
+      f.handles.setTier(from);
+      f.scene.stopAllAnimations();
+      f.handles.detachFocus();
+      // 천체에서 조금 비껴 본 자리 — 한가운데로 다시 맞추는 것이 아니라 보던 곳을 지킨다.
+      const scale = f.handles.getBodyReferenceFrame().scale;
+      const aside = new Vector3(0.01, 0.02, 0.03).scale(AU * scale);
+      camera(f).target.copyFrom(f.handles.meshes.get(id)!.position).addInPlace(aside);
+      const { alpha, beta } = camera(f);
+      const before = seen(f, id).scale(1 / scale);
+      const pan = (camera(f) as unknown as { movement: { _panVelocity: Vector3 } }).movement
+        ._panVelocity;
+      pan.set(300, 0, 0);
+
+      f.handles.updateTierByCamera(fromSunAu * AU, fromAnchorAu * AU, from === 'body' ? id : null);
+      expect(f.handles.getTier()).toBe(to);
+      const newScale = f.handles.getBodyReferenceFrame().scale;
+      const after = seen(f, id).scale(1 / newScale);
+      expect(Vector3.Distance(after, before) / before.length()).toBeLessThan(1e-6);
+      expect([camera(f).alpha, camera(f).beta]).toEqual([alpha, beta]);
+      // 끌던 관성도 같은 실제 거리로 — 옛 단위로 남으면 다음 프레임에 보던 곳을 떠난다.
+      expect(pan.x / newScale / (300 / scale)).toBeCloseTo(1, 6);
     },
   );
 });

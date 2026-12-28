@@ -19,8 +19,8 @@ export type OriginShiftListener = (delta: Vec3Double) => void;
  *
  * ## subscription
  *  - `onOriginShift(listener)` — origin 이 이동할 때마다 delta 를 전달 (ADR §2, 미래 Phase 용 계약).
- *    ⚠️ 궤적 trail 은 이 경로를 쓰지 않는다 (ADR 1341 결정 T3) — 발화 시점이 body mesh 루프 **뒤** (#380 가드 C) ·
- *    `setFocusOrigin` 안이라 메시보다 한 프레임 먼저 옮겨진다. trail 은 메시와 같은 쓰기 지점에서 기록한다.
+ *    ⚠️ 궤적 trail 은 이 경로를 쓰지 않는다 (ADR 1341 결정 T3) — 재생 중 발화 시점이 body mesh 루프
+ *    **뒤** (#380 가드 C) 라 메시보다 한 프레임 먼저 옮겨진다. trail 은 메시와 같은 쓰기 지점에서 기록한다.
  */
 export class FloatingOrigin {
   /** 누적 원점 오프셋 (월드 절대좌표 누산) */

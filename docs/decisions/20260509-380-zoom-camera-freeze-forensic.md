@@ -472,7 +472,7 @@ pass = signs.size <= 1; // 모든 변화율 같은 부호 (monotonic) — wheel 
 | --- | --- | --- | --- |
 | `movement._zoomVelocity` · `movement.zoomAccumulatedPixels` · 레거시 `_inertialRadiusOffset` | scene unit (/ms) | **의존** | 환산 |
 | `movement._rotationVelocity` · `inertialAlphaOffset` · `inertialBetaOffset` | rad | 무관 | 무변경 |
-| `movement._panVelocity` · `inertialPanningX/Y` | scene unit | **의존** | **범위 밖** — focus 중에는 `panningSensibility = 0` 으로 패닝이 꺼져 있고, free-fly 에서는 `runTierTransition` 이 `camera.target` 자체를 새 단위로 옮기지 않아 (focusMesh 부재 경로) 패닝 관성만 환산해도 정합이 안 된다. 별도 축으로 기록만 한다 |
+| `movement._panVelocity` · `inertialPanningX/Y` | scene unit | **의존** | **범위 밖** — focus 중에는 `panningSensibility = 0` 으로 패닝이 꺼져 있고, free-fly 에서는 `runTierTransition` 이 `camera.target` 자체를 새 단위로 옮기지 않아 (focusMesh 부재 경로) 패닝 관성만 환산해도 정합이 안 된다. 별도 축으로 기록만 한다. **2026-12-28 #1478: 이제 target 을 옮기므로 이 누적기도 환산한다** (`rescalePanInertiaForTier`) |
 
 ### A3.4 후보 비교 — 실측
 

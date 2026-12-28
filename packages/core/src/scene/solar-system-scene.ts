@@ -493,8 +493,8 @@ export interface SolarSystemSceneHandles {
    *
    * **호출 타이밍**: sim-canvas `syncFocusToScene` helper 에서 `controller.focusOn` 과 같은 프레임에 호출
    * (R1 #334+#335 — store-scene 동기화 단일 경로 통합. ADR `20260425-r1-store-scene-sync-unification.md`).
-   * 내부적으로 `updateAt` 이 다음 프레임에 origin 반영된 local 좌표로 mesh.position 을 재기록하므로
-   * focus animation (300ms) 중에도 일관된 좌표계 유지.
+   * body tier 에서는 장면과 카메라를 새 origin 으로 **즉시 함께** 옮긴다 (#1474 — 화면 불변, 정지 중에도 같다). 그래서 뒤이은
+   * `focusOn` 이 읽는 메시 위치와 카메라가 같은 기준계에 있다. T1/T2 는 origin 이 [0,0,0] 이라 focus 대상만 기록한다.
    */
   setFocusOrigin: (bodyId: string) => void;
   /**
@@ -1735,7 +1735,7 @@ export function createSolarSystemScene(
    * `setOriginToBody(focus)` 로 원점이 포커스 천체로 옮겨 가므로, 궤도선이 **포커스 천체 중심**으로 그려졌다
    * (천체-궤도선 거리 / 태양 거리 — 세레스 포커스 세레스 0.04 · 베스타 포커스 화성 0.15~0.30).
    *
-   * 호출부는 body mesh.position 을 쓰는 두 곳과 같다 — 시간 위상 `updateAt` 과 `setTier` 즉시 재계산.
+   * 호출부는 body mesh.position 을 쓰는 두 곳과 같다 — 시간 위상 `updateAt` 과 `placeSceneInFrame` (기준계 변경).
    * `setTier` 는 `rebuildOrbitLines` 로 LineSystem 을 새로 만들어 position 이 (0,0,0) 으로 돌아가는데,
    * 일시정지 (`updateAt` 미발동) 중 tier 전환이면 다음 `updateAt` 까지 그 값이 남는다 — 위성 궤도선도
    * 같은 경로라 함께 여기서 맞춘다. origin 을 스칼라로 받는 이유는 `syncSunLightPosition` 과 같다.
@@ -1768,7 +1768,7 @@ export function createSolarSystemScene(
    * 그때 다시 읽으면 안 된다 — `updateAt` 은 mesh 루프 **뒤에** primary follow 의 `setOriginToBody` 를 부르므로
    * (#380 가드 C) draw 시점의 `originOffset` 은 이미 다음 프레임 origin 이다 (`syncSunLightPosition` 주석과 같은 함정).
    *
-   * 기록 지점은 body mesh.position 을 쓰는 두 곳뿐이다 — `updateAt` 루프 · `setTier` 즉시 재계산.
+   * 기록 지점은 body mesh.position 을 쓰는 두 곳뿐이다 — `updateAt` 루프 · `placeSceneInFrame` (`setTier` · `shiftFrame` 이 부른다).
    * 새 mesh.position 쓰기 경로가 생기면 `recordBodyFrame` 도 함께 불러야 한다.
    *
    * 초기값: 장면 생성 시점의 floating origin 은 [0,0,0] 이고 scale 은 초기 tier 값이다 — 첫 `updateAt` 이 덮어쓴다.
@@ -1835,7 +1835,7 @@ export function createSolarSystemScene(
    * 배율은 메시 위치에만 남고 위상은 배율 전 값을 쓴다 (principles §1 — rendering 시점 분리). 다른 위성은 메시
    * 위치 기준이라 화면 기하 위상이지만 범위 밖이다 — 「독립」 이 아니라 **미처리** (ADR §비-범위).
    *
-   * `bodyFrame.scale` 은 메시 위치가 마지막으로 쓰인 배율이다 (`updateAt` · `setTier` 두 지점) — 모체 메시 위치와 같은
+   * `bodyFrame.scale` 은 메시 위치가 마지막으로 쓰인 배율이다 (`recordBodyFrame`) — 모체 메시 위치와 같은
    * 기준계라 차가 물리적으로 의미를 갖는다 (`syncSunLightPosition` 의 #1204 계약과 같은 논거).
    */
   const physicalPhaseAnchor = (bodyId: string): Vector3 | null => {
@@ -2277,7 +2277,7 @@ export function createSolarSystemScene(
 
   // #1341 — 궤적 trail (ADR 20261015-1341 결정 T1 ~ T10). 기본 꺼짐 — 로드 시 아무것도 만들지 않는다 (결정 T10).
   //  - 점 출처: Kepler 해석해, E 등간격, 무상태 (`trail-sampling.ts`). 대상 = 궤도선과 같은 집합 (결정 T9).
-  //  - 정점 기록은 body `mesh.position` 을 쓰는 **두 지점** (`updateAt` · `setTier`) 에서만 — `syncTrails` (결정 T3).
+  //  - 정점 기록은 body `mesh.position` 을 쓰는 **두 지점** (`updateAt` · `placeSceneInFrame`) 에서만 — `syncTrails` (결정 T3).
   //    Floating Origin 이동 이벤트는 쓰지 않는다 (축 T2 (c) 기각 — 메시보다 한 프레임 먼저 옮겨진다).
   //  - 가시성 (`setEnabled`) 은 명령 (`setTrailsVisible` · `setPhysicsEngine`) 에서만 (결정 T7). observer 없음.
   let trailLines: TrailLinesHandles | null = null;
@@ -2308,7 +2308,7 @@ export function createSolarSystemScene(
   /**
    * #1341 결정 T3 — trail 정점을 body `mesh.position` 과 같은 기준계 `(origin, scale)` 로 기록한다.
    *
-   * 호출부는 `syncOrbitLinePositions` 와 같은 두 곳 (`updateAt` · `setTier`) + 명령 시 1회 동기 (`bodyFrame` 값 —
+   * 호출부는 `syncOrbitLinePositions` 와 같은 두 곳 (`updateAt` · `placeSceneInFrame`) + 명령 시 1회 동기 (`bodyFrame` 값 —
    * 마지막으로 메시에 쓴 기준계, §교차검증 합의 1). 시각은 `currentJd` — `worldPositions` 가 계산된 시각과 같다.
    * origin 을 스칼라로 받는 이유는 `syncSunLightPosition` 과 같다 (스냅샷 값만 받는다).
    */
@@ -2375,7 +2375,7 @@ export function createSolarSystemScene(
 
   // #1341 PR2 — 두 천체 거리 자의 화면 선 (ADR 20261015-1341 결정 R1 · R2). 로드 시 아무것도 만들지 않는다.
   //  - 끝점 = 기준점 A · 현재 선택 B 의 body `mesh.position` 과 같은 식 · 같은 입력 (`worldPositions` · 기록 기준계).
-  //  - 정점 기록은 trail 과 같은 두 지점 (`updateAt` · `setTier`) + 명령 (`setRuler`) 시 1회 — `syncRuler` (결정 R2).
+  //  - 정점 기록은 trail 과 같은 두 지점 (`updateAt` · `placeSceneInFrame`) + 명령 (`setRuler`) 시 1회 — `syncRuler` (결정 R2).
   //    Floating Origin 이동 이벤트는 쓰지 않는다 (축 T2 (c) 기각과 같은 이유).
   //  - 가시성 (`setEnabled`) 은 명령 (`setRuler`) 에서만 (결정 R2 — 결정 T7 과 같은 규칙). observer 없음.
   //  - 엔진 게이트 없음 — 끝점이 메시 위치 그 자체라 N-body 에서도 메시와 어긋나지 않는다 (trail 결정 T8 과 다르다).
@@ -2384,7 +2384,7 @@ export function createSolarSystemScene(
   let rulerPair: readonly [string, string] | null = null;
   /**
    * #1341 결정 R2 — 자 선 끝점을 body `mesh.position` 과 같은 기준계 `(origin, scale)` 로 기록한다.
-   * 호출부는 `syncTrails` 와 같은 두 곳 (`updateAt` · `setTier`) + `setRuler` 명령 시 1회 (`bodyFrame` 값).
+   * 호출부는 `syncTrails` 와 같은 두 곳 (`updateAt` · `placeSceneInFrame`) + `setRuler` 명령 시 1회 (`bodyFrame` 값).
    */
   const syncRuler = (ox: number, oy: number, oz: number, scale: number): void => {
     if (rulerLine === null || rulerPair === null) return;
@@ -2522,6 +2522,113 @@ export function createSolarSystemScene(
   // 전환 중 `releaseControl` 을 조기 발동해 입력 잠금이 느슨해지는 edge case 를 제거
   // (Phase B PR #304 Reviewer M1). `cleanup` 은 idempotent (`released` 플래그).
   let pendingTierCleanup: (() => void) | null = null;
+
+  /** 소행성대 CPU 경로 (`?beltNbody=1`) 의 인스턴스 위치를 현재 시각 · `bodyFrame` 으로 쓴다. GPU 경로는 draw 직전에 읽으므로 무관하다. */
+  const syncAsteroidBelt = (): void => {
+    if (asteroidBelt) {
+      // P12-A #298 B1 — 현 tier 의 renderScale 을 매 프레임 주입. tier 전환 시 다음 프레임에 자동 반영.
+      // #1319 결정 2 — origin 도 함께: `bodyFrame` 은 메시가 놓인 기준계다 (primary follow 이전).
+      if (
+        asteroidStartIndex >= 0 &&
+        newtonEngine &&
+        (activeEngine === 'newton' || activeEngine === 'barnes-hut' || activeEngine === 'webgpu')
+      ) {
+        const flat = newtonEngine.positions();
+        asteroidBelt.writeWorldPositions(flat, asteroidStartIndex, asteroidBelt.n, bodyFrame);
+      } else {
+        asteroidBelt.updateAt(currentJd, bodyFrame);
+      }
+    }
+  };
+
+  /**
+   * 천체와 그 부속 (광원 · 궤도선 · trail · 자 · 고리 축) 을 기준계 `(origin, scale)` 에 지금 다시 놓는다.
+   *
+   * `updateAt` (시간 위상) 은 일시정지 중 돌지 않으므로, 기준계를 바꾸는 쪽이 직접 부른다 — `setTier` · `shiftFrame`.
+   */
+  const placeSceneInFrame = (ox: number, oy: number, oz: number, scale: number): void => {
+    for (const [id, world] of worldPositions) {
+      const mesh = meshes.get(id);
+      if (!mesh) continue;
+      mesh.position.set(
+        (world[0] - ox) * scale,
+        (world[1] - oy) * scale,
+        toSceneZ((world[2] - oz) * scale),
+      );
+      mesh.computeWorldMatrix(true);
+    }
+    // #1319 결정 2 — 띠 입자가 같은 기준계를 쓰도록 기록. 시간이 멈춰 있어도 (`updateAt` 미발동) 다음 draw 의
+    // 띠가 새 tier 스케일 · origin 을 따른다 (결함 (나) — 일시정지 중 tier 전환 시 solar 스케일 고착).
+    recordBodyFrame(ox, oy, oz, scale);
+
+    // #1204 — 광원도 **같은 프레임에** 새 origin/scale 로 재계산. 위 mesh 루프와 한 쌍이다:
+    // 셰이더 `uSunDirection` 은 `sunLight.position − mesh.absolutePosition` 이라 둘 중 하나만
+    // 새 기준계로 옮기면 그 차가 무의미해진다. T2 → T3 전환에서는 두 값이 동시에 원점이 되어
+    // 방향이 영벡터로 붕괴했다 (실측: 재생 중 1 프레임 / `speed=0` 이면 지속).
+    // `updateAt` 은 `timeChanged` 바인딩이라 이 프레임을 메우지 못한다 (아래 ring-anchor 와 같은
+    // 논거 — 동형 결함을 ring 에서 먼저 고친 것은 아래 주석이 적은 대로 **PR #785 reviewer 권고 1**
+    // 의 fix 다. #782 Amendment 2-i 는 위상 도입 쪽이라 이 즉시 동기 자체의 출처가 아니다).
+    // 수식·재현·측정 한계는 `syncSunLightPosition` 정의부 주석이 SSoT.
+    syncSunLightPosition(ox, oy, oz, scale);
+    // #1318 — 궤도선도 같은 프레임에 새 origin/scale 로. `rebuildOrbitLines` 가 방금 position (0,0,0) 으로
+    // 새로 만들었으므로, 일시정지 중 tier 전환이면 이 호출이 없을 때 다음 `updateAt` 까지 어긋난 채 남는다.
+    syncOrbitLinePositions(ox, oy, oz, scale);
+    // #1341 결정 T3 — trail 도 같은 프레임 · 같은 기준계로 (일시정지 중 tier 전환에서 머리가 천체를 놓치지 않게).
+    syncTrails(ox, oy, oz, scale);
+    // #1341 결정 R2 — 자 선도 같은 프레임 · 같은 기준계로 (일시정지 중 tier 전환에서 끝점이 천체를 놓치지 않게).
+    syncRuler(ox, oy, oz, scale);
+
+    // #782 Amendment 2-i fix (PR #785 reviewer 권고 1 / qa 실측) — ring-anchor 를 setTier 에서도 즉시 동기.
+    // updateAt 의 ring-anchor 동기 블록 (#845 라인 앵커화) 은 `timeChanged` 바인딩이라 speed=0 (pause)
+    // 중 tier 전환 시 미발동 → ring-anchor 가 구 tier scale/position 으로 stale (ring/host 스케일
+    // mismatch, 실측 drift 최대 1733% = ring 이 body 대비 28배 어긋난 채 렌더). setTier 는 pause 무관
+    // 경로이므로 여기서 host 값으로 즉시 동기해야 tier 전환 즉시 ring 이 body 와 스케일 정합
+    // (updateAt 의 ring-anchor 동기 블록과 동일 수식).
+    // ring host 4개 한정 (ringAnchors 는 selfRotation + 자전 ring body 만 보유). host.position 은 위 루프가,
+    // scaling 은 호출자가 먼저 확정한 상태 (rotation 은 제외 — anchor 는 비회전으로 wobble 0 유지).
+    for (const [id, anchor] of ringAnchors) {
+      const host = meshes.get(id);
+      if (!host) continue;
+      anchor.position.copyFrom(host.position);
+      anchor.scaling.copyFrom(host.scaling);
+    }
+  };
+
+  /**
+   * 카메라가 보던 지점을 기준계 `from` 에서 지금 기준계 (`bodyFrame`) 로 옮긴다 — 같은 실제 위치를 계속 본다.
+   * `target` 에 새 벡터를 대입하면 Babylon 이 각을 다시 센다 — 값만 바꾼다.
+   */
+  const carryCameraTarget = (cam: ArcRotateCamera, from: Readonly<BodyReferenceFrame>): void => {
+    const { originX, originY, originZ, scale } = bodyFrame;
+    cam.target
+      .scaleInPlace(scale / from.scale)
+      .addInPlaceFromFloats(
+        (from.originX - originX) * scale,
+        (from.originY - originY) * scale,
+        toSceneZ((from.originZ - originZ) * scale),
+      );
+  };
+
+  /**
+   * #1474 — floating origin 을 `(x, y, z)` 로 옮기면서 장면과 카메라를 **같은 양만큼** 함께 옮긴다. 화면은 그대로다.
+   *
+   * origin 만 옮기면 메시는 다음 `updateAt` 에서야 따라가고 카메라는 끝내 이전 기준계에 남는다 — 정지 중에는 카메라가 원점에서
+   * 수십 AU 떨어진 채 천체를 봐 깊이 정밀도가 무너지고 (3D 클릭 실패), 재생하는 순간 천체만 새 자리로 가 화면에서 사라졌다.
+   *
+   * 뷰 행렬도 바로 갱신한다 — 다음 렌더 전에 도는 LOD 판정이 새 메시 위치를 옛 카메라로 재지 않게.
+   */
+  const shiftFrame = (x: number, y: number, z: number): void => {
+    const from = { ...bodyFrame };
+    floatingOrigin.setOriginToBody([x, y, z]);
+    if (from.originX === x && from.originY === y && from.originZ === z) return;
+    placeSceneInFrame(x, y, z, from.scale);
+    syncAsteroidBelt();
+    const cam = scene.activeCamera;
+    if (!cam || !isArcRotateCamera(cam)) return;
+    carryCameraTarget(cam, from);
+    scene.updateTransformMatrix(true);
+  };
+
   /**
    * #408 F2 — runTierTransition 진행 중 tier 재판정 lock.
    *
@@ -2586,69 +2693,10 @@ export function createSolarSystemScene(
     // origin 과 newScale 기준으로 mesh.position 즉시 재계산 — `runTierTransition` 이 읽는
     // `focusMesh.absolutePosition` (tier-transition.ts (2-b) focus target 즉시 동기화 단계 —
     // #845 라인 앵커화) 이 새 tier 좌표계여야 카메라 target 정합.
-    // updateAt 의 mesh.position 루프와 동일 수식 (의도된 duplication — tier 전환 시점에
-    // 1회 추가 실행으로 transition 이 올바른 좌표를 읽게 함).
-    const tierTransitionOrigin = floatingOrigin.originOffset;
-    for (const [id, world] of worldPositions) {
-      const mesh = meshes.get(id);
-      if (!mesh) continue;
-      mesh.position.set(
-        (world[0] - tierTransitionOrigin[0]) * newScale,
-        (world[1] - tierTransitionOrigin[1]) * newScale,
-        toSceneZ((world[2] - tierTransitionOrigin[2]) * newScale),
-      );
-      mesh.computeWorldMatrix(true);
-    }
-    // #1319 결정 2 — 띠 입자가 같은 기준계를 쓰도록 기록. 시간이 멈춰 있어도 (`updateAt` 미발동) 다음 draw 의
-    // 띠가 새 tier 스케일 · origin 을 따른다 (결함 (나) — 일시정지 중 tier 전환 시 solar 스케일 고착).
-    recordBodyFrame(
-      tierTransitionOrigin[0],
-      tierTransitionOrigin[1],
-      tierTransitionOrigin[2],
-      newScale,
-    );
-
-    // #1204 — 광원도 **같은 프레임에** 새 origin/scale 로 재계산. 위 mesh 루프와 한 쌍이다:
-    // 셰이더 `uSunDirection` 은 `sunLight.position − mesh.absolutePosition` 이라 둘 중 하나만
-    // 새 기준계로 옮기면 그 차가 무의미해진다. T2 → T3 전환에서는 두 값이 동시에 원점이 되어
-    // 방향이 영벡터로 붕괴했다 (실측: 재생 중 1 프레임 / `speed=0` 이면 지속).
-    // `updateAt` 은 `timeChanged` 바인딩이라 이 프레임을 메우지 못한다 (아래 ring-anchor 와 같은
-    // 논거 — 동형 결함을 ring 에서 먼저 고친 것은 아래 주석이 적은 대로 **PR #785 reviewer 권고 1**
-    // 의 fix 다. #782 Amendment 2-i 는 위상 도입 쪽이라 이 즉시 동기 자체의 출처가 아니다).
-    // 수식·재현·측정 한계는 `syncSunLightPosition` 정의부 주석이 SSoT.
-    syncSunLightPosition(
-      tierTransitionOrigin[0],
-      tierTransitionOrigin[1],
-      tierTransitionOrigin[2],
-      newScale,
-    );
-    // #1318 — 궤도선도 같은 프레임에 새 origin/scale 로. `rebuildOrbitLines` 가 방금 position (0,0,0) 으로
-    // 새로 만들었으므로, 일시정지 중 tier 전환이면 이 호출이 없을 때 다음 `updateAt` 까지 어긋난 채 남는다.
-    syncOrbitLinePositions(
-      tierTransitionOrigin[0],
-      tierTransitionOrigin[1],
-      tierTransitionOrigin[2],
-      newScale,
-    );
-    // #1341 결정 T3 — trail 도 같은 프레임 · 같은 기준계로 (일시정지 중 tier 전환에서 머리가 천체를 놓치지 않게).
-    syncTrails(tierTransitionOrigin[0], tierTransitionOrigin[1], tierTransitionOrigin[2], newScale);
-    // #1341 결정 R2 — 자 선도 같은 프레임 · 같은 기준계로 (일시정지 중 tier 전환에서 끝점이 천체를 놓치지 않게).
-    syncRuler(tierTransitionOrigin[0], tierTransitionOrigin[1], tierTransitionOrigin[2], newScale);
-
-    // #782 Amendment 2-i fix (PR #785 reviewer 권고 1 / qa 실측) — ring-anchor 를 setTier 에서도 즉시 동기.
-    // updateAt 의 ring-anchor 동기 블록 (#845 라인 앵커화) 은 `timeChanged` 바인딩이라 speed=0 (pause)
-    // 중 tier 전환 시 미발동 → ring-anchor 가 구 tier scale/position 으로 stale (ring/host 스케일
-    // mismatch, 실측 drift 최대 1733% = ring 이 body 대비 28배 어긋난 채 렌더). setTier 는 pause 무관
-    // 경로이므로 여기서 host 값으로 즉시 동기해야 tier 전환 즉시 ring 이 body 와 스케일 정합
-    // (updateAt 의 ring-anchor 동기 블록과 동일 수식).
-    // ring host 4개 한정 (ringAnchors 는 selfRotation + 자전 ring body 만 보유). host.position/scaling 은
-    // 위 루프에서 새 tier 값으로 확정된 상태 (rotation 은 제외 — anchor 는 비회전으로 wobble 0 유지).
-    for (const [id, anchor] of ringAnchors) {
-      const host = meshes.get(id);
-      if (!host) continue;
-      anchor.position.copyFrom(host.position);
-      anchor.scaling.copyFrom(host.scaling);
-    }
+    // updateAt 의 mesh.position 루프와 동일 수식 (의도된 duplication — `placeSceneInFrame`).
+    const [ox, oy, oz] = floatingOrigin.originOffset;
+    const frameBefore = { ...bodyFrame };
+    placeSceneInFrame(ox, oy, oz, newScale);
 
     // Phase B — camera dolly interp. scene.activeCamera 가 ArcRotateCamera 가 아니면 skip.
     // (e.g. 테스트 셋업 / 비정상 초기화 경로). 통상 경로는 setupArcRotateCamera 에서 항상 ArcRotateCamera.
@@ -2662,6 +2710,9 @@ export function createSolarSystemScene(
       // 일시 false 가 되지만, 바로 아래에서 새 transition 진입과 함께 다시 true 로 set 되므로 안전.
       pendingTierCleanup?.();
       const focusMesh = focusBodyIdForAssert ? meshes.get(focusBodyIdForAssert) : undefined;
+      // #1478 — 자유 시점의 줌 crossing. 포커스가 있으면 아래 전환이 target 을 천체에 맞추지만, 없으면 옛 단위 · 옛 원점의
+      // 숫자가 그대로 남아 보던 곳을 잃는다. 전체 보기 (`preserveFocusDistance` 거짓) 는 복귀 이동이 target 을 정한다.
+      if (!focusMesh && preserveFocusDistance) carryCameraTarget(cam, frameBefore);
       // #408 F2 — lock 진입. updateTierByCamera 가 transition 중 no-op.
       tierTransitionInProgress = true;
       pendingTierCleanup = runTierTransition({
@@ -2762,8 +2813,9 @@ export function createSolarSystemScene(
   const setFocusOrigin = (bodyId: string) => {
     const world = worldPositions.get(bodyId);
     if (!world) return;
-    floatingOrigin.setOriginToBody([world[0], world[1], world[2]]);
     focusBodyIdForAssert = bodyId;
+    // T1/T2 는 origin 을 [0,0,0] 에 둔다 (P12 ADR §Q10 Amendment). body tier 로 들어가는 경우는 `setTier` 가 옮긴다.
+    if (activeTier === 'body') shiftFrame(world[0], world[1], world[2]);
     // R4 #532 — earth focus 진입 시 moon orbit line 강조 (ADR §결정 4).
     setMoonOrbitHighlight(bodyId);
   };
@@ -3006,9 +3058,7 @@ export function createSolarSystemScene(
     syncSunLightPosition(ox, oy, oz, sceneUnitPerMeter);
 
     // P11-A #288 — safety net (ADR §1-A). focus 가 없는 free-fly 탐색 중 카메라가 1 AU 이상
-    // 이동하면 origin 을 카메라 위치로 추가 shift. 다음 프레임의 `updateAt` 이 새 origin 으로
-    // 좌표 재기록 — 같은 프레임 내 mesh.position 은 shift 전 좌표라 1 프레임 visible delta 존재 가능.
-    // 1 AU 이동 시점에서 scene scale 이 매우 wide 하므로 sub-pixel (ADR §5).
+    // 이동하면 origin 을 카메라 위치로 추가 shift. 장면과 카메라도 같은 프레임에 함께 옮긴다 (#1474 `shiftFrame`).
     //
     // #292 회귀 가드: focus 활성 상태에서 safety net 이 primary origin (`setFocusOrigin` 의
     // `setOriginToBody` — #845 라인 앵커화) 을 덮어쓰면 originOffset 이 카메라 월드 좌표를 추적 → ADR §3
@@ -3021,6 +3071,8 @@ export function createSolarSystemScene(
       // cam.globalPosition 은 scene unit. P12-A 이후 1 unit 크기는 tier 별 상이 — 환산 factor 는
       // 현재 tier 의 renderScale 역수 (1/sceneUnitPerMeter). fo 는 m 단위 계약.
       const metersPerSceneUnit = sceneUnitPerMeter > 0 ? 1 / sceneUnitPerMeter : AU;
+      // 전환 도중 자유 시점으로 들어오면 마지막 렌더 뒤에 target 이 크게 옮겨져 있다 — `globalPosition` 을 지금 값으로.
+      cam.getViewMatrix(true);
       const cameraLocalMeters = [
         cam.globalPosition.x * metersPerSceneUnit,
         cam.globalPosition.y * metersPerSceneUnit,
@@ -3032,7 +3084,11 @@ export function createSolarSystemScene(
         cameraLocalMeters[1] + oy,
         cameraLocalMeters[2] + oz,
       ];
-      floatingOrigin.update(cameraWorldMeters);
+      // #1474 — origin 만 옮기면 카메라 local 이 그대로라 매 프레임 다시 걸려 origin 이 달아난다.
+      if (floatingOrigin.update(cameraWorldMeters)) {
+        const [x, y, z] = floatingOrigin.originOffset;
+        shiftFrame(x, y, z);
+      }
     }
 
     // P11-A #288 DoD β v2 — dev 빌드 assert: **focus body** local 좌표 절대값 ≤ 1e5 m (100 km).
@@ -3094,20 +3150,7 @@ export function createSolarSystemScene(
     kuiperParticles?.updateAt(ttJd);
     // P4-A #165 — N-body 편입 경로: 엔진이 이미 advance 됐으니 flat positions에서 읽어 ThinInstance에 반영.
     // 그 외(`?beltNbody=1` + Kepler 엔진): 기존 해석해 경로 유지.
-    if (asteroidBelt) {
-      // P12-A #298 B1 — 현 tier 의 renderScale 을 매 프레임 주입. tier 전환 시 다음 프레임에 자동 반영.
-      // #1319 결정 2 — origin 도 함께: `bodyFrame` 은 이 함수 위쪽 mesh 루프가 쓴 값이다 (primary follow 이전).
-      if (
-        asteroidStartIndex >= 0 &&
-        newtonEngine &&
-        (activeEngine === 'newton' || activeEngine === 'barnes-hut' || activeEngine === 'webgpu')
-      ) {
-        const flat = newtonEngine.positions();
-        asteroidBelt.writeWorldPositions(flat, asteroidStartIndex, asteroidBelt.n, bodyFrame);
-      } else {
-        asteroidBelt.updateAt(ttJd, bodyFrame);
-      }
-    }
+    syncAsteroidBelt();
   };
 
   // P11-B #289 — LOD 분기 / variant lazy-create / alpha blend.
@@ -3154,8 +3197,8 @@ export function createSolarSystemScene(
     // scene 카메라 globalPosition 은 scene unit → sceneUnitPerMeter 로 역환산.
     const sceneUnitPerMeter = renderScaleForTier(activeTier);
     const metersPerSceneUnit = sceneUnitPerMeter > 0 ? 1 / sceneUnitPerMeter : 1;
-    // 메시가 **실제로 놓인** 기준계를 읽는다 (`originOffset` 아님). 정지 중 같은 tier 의 다른 천체로 focus 를 옮기면 origin 만 새
-    // 천체로 가고 메시 · 카메라는 이전 기준계에 남는다 — 섞으면 화면 크기가 0 으로 나와 위성이 low 로 떨어진다 (카론 실종).
+    // 메시가 **실제로 놓인** 기준계를 읽는다 (`originOffset` 아님 — `updateAt` 의 primary follow 가 메시를 놓은 뒤 옮긴 다음 프레임
+    // 값이다). 섞으면 화면 크기가 어긋난다 (#1472 카론 실종).
     const origin = [bodyFrame.originX, bodyFrame.originY, bodyFrame.originZ] as const;
     // camera.globalPosition 은 local (floating origin 적용된 scene unit). 월드 m 환산 = local(m) + origin.
     const camWorldX = camera.globalPosition.x * metersPerSceneUnit + origin[0];
