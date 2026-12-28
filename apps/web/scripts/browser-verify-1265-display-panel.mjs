@@ -2698,9 +2698,14 @@ function judgeUi(meta, { settleIds, hw }) {
       [],
       (r) => [
         JSON.stringify(r.uiModes.map((m) => [m.mode, m.layout.bar, m.layout.unreachable])),
-        '도달 불가 0 ∧ 버튼 ≥ 1',
+        '도달 불가 0 ∧ 버튼 ≥ 1 (교육 모드는 단축 바 없음 — 0)',
+        // #1488 — 교육 모드는 투어 카드가 그 자리를 쓴다. 단축 바가 다시 나타나는 것도 여기서 드러난다.
         r.uiModes.length > 0 &&
-          r.uiModes.every((m) => m.layout.bar > 0 && m.layout.unreachable.length === 0),
+          r.uiModes.every(
+            (m) =>
+              (m.mode === 'education' ? m.layout.bar === 0 : m.layout.bar > 0) &&
+              m.layout.unreachable.length === 0,
+          ),
       ],
       modeOpts,
     ),
