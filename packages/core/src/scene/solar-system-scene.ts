@@ -2595,6 +2595,21 @@ export function createSolarSystemScene(
   };
 
   /**
+   * 카메라가 보던 지점을 기준계 `from` 에서 지금 기준계 (`bodyFrame`) 로 옮긴다 — 같은 실제 위치를 계속 본다.
+   * `target` 에 새 벡터를 대입하면 Babylon 이 각을 다시 센다 — 값만 바꾼다.
+   */
+  const carryCameraTarget = (cam: ArcRotateCamera, from: Readonly<BodyReferenceFrame>): void => {
+    const { originX, originY, originZ, scale } = bodyFrame;
+    cam.target
+      .scaleInPlace(scale / from.scale)
+      .addInPlaceFromFloats(
+        (from.originX - originX) * scale,
+        (from.originY - originY) * scale,
+        toSceneZ((from.originZ - originZ) * scale),
+      );
+  };
+
+  /**
    * #1474 — floating origin 을 `(x, y, z)` 로 옮기면서 장면과 카메라를 **같은 양만큼** 함께 옮긴다. 화면은 그대로다.
    *
    * origin 만 옮기면 메시는 다음 `updateAt` 에서야 따라가고 카메라는 끝내 이전 기준계에 남는다 — 정지 중에는 카메라가 원점에서
@@ -2603,19 +2618,14 @@ export function createSolarSystemScene(
    * 뷰 행렬도 바로 갱신한다 — 다음 렌더 전에 도는 LOD 판정이 새 메시 위치를 옛 카메라로 재지 않게.
    */
   const shiftFrame = (x: number, y: number, z: number): void => {
-    const { originX, originY, originZ, scale } = bodyFrame;
+    const from = { ...bodyFrame };
     floatingOrigin.setOriginToBody([x, y, z]);
-    if (originX === x && originY === y && originZ === z) return;
-    placeSceneInFrame(x, y, z, scale);
+    if (from.originX === x && from.originY === y && from.originZ === z) return;
+    placeSceneInFrame(x, y, z, from.scale);
     syncAsteroidBelt();
     const cam = scene.activeCamera;
     if (!cam || !isArcRotateCamera(cam)) return;
-    // `target` 에 새 벡터를 대입하면 Babylon 이 각을 다시 센다 — 값만 옮긴다.
-    cam.target.addInPlaceFromFloats(
-      (originX - x) * scale,
-      (originY - y) * scale,
-      toSceneZ((originZ - z) * scale),
-    );
+    carryCameraTarget(cam, from);
     scene.updateTransformMatrix(true);
   };
 
@@ -2685,6 +2695,7 @@ export function createSolarSystemScene(
     // #845 라인 앵커화) 이 새 tier 좌표계여야 카메라 target 정합.
     // updateAt 의 mesh.position 루프와 동일 수식 (의도된 duplication — `placeSceneInFrame`).
     const [ox, oy, oz] = floatingOrigin.originOffset;
+    const frameBefore = { ...bodyFrame };
     placeSceneInFrame(ox, oy, oz, newScale);
 
     // Phase B — camera dolly interp. scene.activeCamera 가 ArcRotateCamera 가 아니면 skip.
@@ -2699,6 +2710,9 @@ export function createSolarSystemScene(
       // 일시 false 가 되지만, 바로 아래에서 새 transition 진입과 함께 다시 true 로 set 되므로 안전.
       pendingTierCleanup?.();
       const focusMesh = focusBodyIdForAssert ? meshes.get(focusBodyIdForAssert) : undefined;
+      // #1478 — 자유 시점의 줌 crossing. 포커스가 있으면 아래 전환이 target 을 천체에 맞추지만, 없으면 옛 단위 · 옛 원점의
+      // 숫자가 그대로 남아 보던 곳을 잃는다. 전체 보기 (`preserveFocusDistance` 거짓) 는 복귀 이동이 target 을 정한다.
+      if (!focusMesh && preserveFocusDistance) carryCameraTarget(cam, frameBefore);
       // #408 F2 — lock 진입. updateTierByCamera 가 transition 중 no-op.
       tierTransitionInProgress = true;
       pendingTierCleanup = runTierTransition({
