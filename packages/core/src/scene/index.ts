@@ -7,7 +7,7 @@
 
 export {
   setupArcRotateCamera,
-  // #1390 Amendment 1 — 앱 첫 화면 시점 각 (`ecliptic-oblique` 시점의 SSoT).
+  // #1390 Amendment 1 — 고정 시점 각 (`ecliptic-oblique` 시점의 SSoT).
   DEFAULT_CAMERA_ALPHA,
   DEFAULT_CAMERA_BETA,
   ZOOM_DELTA_PERCENTAGE,

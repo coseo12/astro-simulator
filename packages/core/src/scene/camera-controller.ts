@@ -268,7 +268,7 @@ function wrapAngle(angle: number): number {
 
 /**
  * #1390 Amendment 1 — ArcRotate 각 → 시점 방향 (대상 → 카메라, 단위 벡터). {@link viewDirectionToArcAngles} 의 역이다 (같은 위치식).
- * 고정 시점 각 (예: 앱 첫 화면 각) 을 `viewDirection` 계약으로 넘길 때 쓴다.
+ * 고정 시점 각 (예: 투어의 `ecliptic-oblique`) 을 `viewDirection` 계약으로 넘길 때 쓴다.
  */
 export function arcAnglesToViewDirection(angles: ArcAngles): ViewDirectionLike {
   const sinBeta = Math.sin(angles.beta);
@@ -655,10 +655,20 @@ export class CameraController {
   }
 
   /**
+   * #1483 — 전환 없이 시점 자세 (시선 · 화면 위) 만 바로 둔다. 앱 첫 화면이 카메라가 도는 움직임으로 시작하지 않게 하는 용도다.
+   * target · radius 는 그대로다.
+   */
+  snapTo(view: CameraView): void {
+    this.#cancelTurn();
+    const end = this.#resolveEndPose(view.viewDirection, view.viewUp);
+    if (end) this.#setPose(end.up, end.alpha, end.beta);
+  }
+
+  /**
    * 카메라 reset — 기본 위치로 복귀.
    *
    * #1390 Amendment 1 — `viewDirection` 을 주면 시점 자세도 같은 전환으로 그 방향에 맞춘다 (`focusOn` 의 `viewDirection` 과
-   * 같은 계약, 화면 위는 +Y). 생략하면 각을 지정하지 않는다 — 앱의 개요 복귀는 늘 첫 화면 각을 준다 (#1459 §4-4).
+   * 같은 계약, 화면 위는 `viewUp` — 생략 = +Y). 생략하면 각을 지정하지 않는다 — 앱의 개요 복귀는 늘 시점을 준다 (#1459 §4-4 · #1483).
    * 생략이 시점 각 보존을 뜻하지는 않는다 — target tween 이 Babylon `setTarget` (`rebuildAnglesAndRadius`) 을 거쳐 카메라 위치를
    * 고정한 채 각을 다시 셈하므로, 화면의 각은 직전 카메라 위치가 정한다 (PR #1396 리뷰 실측).
    */
@@ -666,13 +676,14 @@ export class CameraController {
     targetRadius = 35,
     target: Vector3 = Vector3.Zero(),
     viewDirection?: ViewDirectionLike,
+    viewUp?: ViewDirectionLike,
   ): void {
     // R-Phase #507 — focus 해제 시 follow observer detach. observer 잔존 시 Animation 의
     // target=(0,0,0) 을 매 프레임 mesh 위치로 덮어써 reset 자체가 무효화됨.
     this.#detachFollow();
     this.#cancelMove();
-    // #1390 PR3 — 개요는 기본 위 방향 (+Y) 이다 (`viewDirection` 각도 그 축 기준 — `DEFAULT_CAMERA_*`).
-    const endPose = this.#resolveEndPose(viewDirection, undefined);
+    // #1390 PR3 — 위 방향을 주지 않으면 기본 (+Y) 이다 (`DEFAULT_CAMERA_*` 각의 기준 축). #1483 — 앱 개요는 황도 북극을 준다.
+    const endPose = this.#resolveEndPose(viewDirection, viewUp);
     if (!endPose) this.#applyViewUp(undefined);
 
     const targetTween = Animation.CreateAndStartAnimation(

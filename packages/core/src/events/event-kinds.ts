@@ -58,7 +58,7 @@ export type EventFilterId =
 export type EventFocusView = 'facing-parent' | 'ecliptic-oblique' | 'from-sun';
 
 /**
- * #1390 Amendment 1 — 대상과 무관한 **절대 방향** 시점. `ecliptic-oblique` = 앱 첫 화면과 같은 시점 각 (황도 북쪽 위에서 비스듬히
+ * #1390 Amendment 1 — 대상과 무관한 **절대 방향** 시점. `ecliptic-oblique` = 교육 투어의 고정 시점 각 (황도 북쪽 위에서 비스듬히
  * 내려다봄 — 각의 SSoT 는 `scene` 의 `DEFAULT_CAMERA_ALPHA` · `DEFAULT_CAMERA_BETA`). 대상이 없어도 방향이 정해지므로 개요
  * (태양 중심 — `resetCamera`) 에도 쓸 수 있다. 상대 시점 (`facing-parent` · PR3 의 `from-sun`) 은 대상 천체가 있어야 한다.
  */

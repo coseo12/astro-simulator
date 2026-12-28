@@ -373,7 +373,7 @@ function BodyLabelsLayer({
           data-constellation-label={c.id}
           data-label-visible="false"
           // N4 — body 라벨보다 작고 흐리게 (backing 없음 · 글리프 그림자만). 스타일은 D-T2 육안 승인 대상.
-          className="pointer-events-none select-none absolute left-0 top-0 whitespace-nowrap text-[11px] leading-none tracking-wide text-fg-secondary"
+          className="pointer-events-none select-none absolute left-0 top-0 whitespace-nowrap text-caption leading-none tracking-wide text-fg-secondary"
           style={{
             visibility: 'hidden',
             opacity: CONSTELLATION_LABEL_OPACITY,
