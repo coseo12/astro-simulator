@@ -197,8 +197,8 @@ export function rescaleZoomInertiaForTier(
 /**
  * #1478 — 패닝 관성 누적기를 새 tier 단위로 환산한다. 줌 관성과 같은 이유다 (scene unit).
  *
- * 자유 시점에서 끌면서 줌아웃해 tier 를 넘으면, 옛 단위의 잔량이 새 단위에서 수 AU 가 되어 카메라가 날아간다. focus 중에는
- * 패닝이 꺼져 있어 값이 0 이다. 필드 존재는 단위 테스트가 핀한다.
+ * 자유 시점에서 끌면서 줌아웃해 tier 를 넘으면, 옛 단위의 잔량이 새 단위에서 수 AU 가 되어 카메라가 날아간다. focus 진입
+ * 직후에도 끌던 잔량이 남아 있을 수 있어 경로를 가리지 않고 환산한다. 필드 존재는 단위 테스트가 핀한다.
  */
 export function rescalePanInertiaForTier(
   camera: ArcRotateCamera,

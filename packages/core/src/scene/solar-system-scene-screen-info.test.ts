@@ -357,12 +357,18 @@ describe('#1474 origin 이 옮겨질 때 장면과 카메라가 함께 간다', 
       camera(f).target.copyFrom(f.handles.meshes.get(id)!.position).addInPlace(aside);
       const { alpha, beta } = camera(f);
       const before = seen(f, id).scale(1 / scale);
+      const pan = (camera(f) as unknown as { movement: { _panVelocity: Vector3 } }).movement
+        ._panVelocity;
+      pan.set(300, 0, 0);
 
       f.handles.updateTierByCamera(fromSunAu * AU, fromAnchorAu * AU, from === 'body' ? id : null);
       expect(f.handles.getTier()).toBe(to);
-      const after = seen(f, id).scale(1 / f.handles.getBodyReferenceFrame().scale);
+      const newScale = f.handles.getBodyReferenceFrame().scale;
+      const after = seen(f, id).scale(1 / newScale);
       expect(Vector3.Distance(after, before) / before.length()).toBeLessThan(1e-6);
       expect([camera(f).alpha, camera(f).beta]).toEqual([alpha, beta]);
+      // 끌던 관성도 같은 실제 거리로 — 옛 단위로 남으면 다음 프레임에 보던 곳을 떠난다.
+      expect(pan.x / newScale / (300 / scale)).toBeCloseTo(1, 6);
     },
   );
 });
