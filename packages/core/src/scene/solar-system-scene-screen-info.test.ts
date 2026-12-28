@@ -212,6 +212,29 @@ describe('#1472 정지 중 focus 이동 · 질량 변경', () => {
     });
   });
 
+  it('재생 중 — origin 이 메시보다 한 프레임 앞서도 LOD 는 메시가 놓인 기준계로 잰다', () => {
+    const at = (...days: number[]) => {
+      const f = makeScene({ bodyScale: () => 1000, initialJulianDate: 2_461_402 + days[0]! });
+      f.handles.setFocusOrigin('pluto');
+      f.handles.applyFocusTier('pluto', 1e6);
+      f.scene.stopAllAnimations();
+      for (const day of days) f.handles.updateAt(2_461_402 + day);
+      const camera = f.scene.activeCamera as ArcRotateCamera;
+      camera.maxZ = 1e14;
+      camera.radius = 259_080;
+      camera.target.copyFrom(f.handles.meshes.get('pluto')!.position);
+      tick(f);
+      tick(f);
+      return f;
+    };
+    const px = (f: Fixture) => f.handles.getLodInfo().find((r) => r.id === 'charon')!.pxDiameter;
+    const playing = at(0, 30);
+    // 전제 — 메시가 놓인 기준계와 지금 origin 이 다르다.
+    const frame = playing.handles.getBodyReferenceFrame();
+    expect(frame.originX).not.toBe(playing.handles.floatingOrigin.originOffset[0]);
+    expect(px(playing) / px(at(30))).toBeCloseTo(1, 3);
+  });
+
   it.each(['newton', 'barnes-hut'] as const)(
     '%s — 진행 중 질량을 바꿔도 위치가 이어지고, 이후 궤도는 새 질량을 따른다',
     (physicsEngine) => {
@@ -297,10 +320,10 @@ describe('#1474 origin 이 옮겨질 때 장면과 카메라가 함께 간다', 
 
   it('자유 시점 safety net — origin 은 한 번만 옮겨지고 화면 배치가 유지된다', () => {
     const f = atCeres();
+    const ceres = [...f.handles.floatingOrigin.originOffset];
     f.handles.detachFocus();
-    // 카메라를 임계 (1 AU) 넘게 옮긴다.
+    // 카메라를 임계 (1 AU) 넘게 옮긴다. 렌더 없이 `updateAt` 이 온다 — 전환 도중 자유 시점 진입과 같은 순서.
     camera(f).target.copyFrom(f.handles.meshes.get('sun')!.position.scale(0.7));
-    f.scene.render();
     const origins: number[][] = [];
     const before = seen(f, 'sun');
     for (let i = 0; i < 3; i += 1) {
@@ -308,9 +331,8 @@ describe('#1474 origin 이 옮겨질 때 장면과 카메라가 함께 간다', 
       f.scene.render();
       origins.push([...f.handles.floatingOrigin.originOffset]);
     }
-    const ceres = atCeres().handles.floatingOrigin.originOffset;
     // 전제 — 실제로 옮겨졌다.
-    expect(origins[0]).not.toEqual([...ceres]);
+    expect(origins[0]).not.toEqual(ceres);
     expect(origins[1]).toEqual(origins[0]);
     expect(origins[2]).toEqual(origins[0]);
     expect(Vector3.Distance(seen(f, 'sun'), before) / before.length()).toBeLessThan(1e-9);

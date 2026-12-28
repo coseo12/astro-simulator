@@ -12,7 +12,7 @@
  * ## 이 모듈이 하지 않는 것 (결정 R2 — 결정 T7 과 같은 규칙)
  *
  * 가시성 (`setEnabled` · `isVisible`) 을 쓰지 않는다 — 장면의 명령 핸들러 (`setRuler`) 만 쓴다. observer 도 등록하지
- * 않는다 — 정점 갱신은 장면이 body `mesh.position` 을 쓰는 두 지점 (`updateAt` · `setTier`) 과 명령 시 1회 동기에서
+ * 않는다 — 정점 갱신은 장면이 body `mesh.position` 을 쓰는 두 지점 (`updateAt` · `placeSceneInFrame`) 과 명령 시 1회 동기에서
  * `commit()` 으로 한다. Floating Origin 이동 이벤트를 구독하지 않는다.
  */
 import { Color3, LinesMesh, VertexBuffer, VertexData, type Scene } from '@babylonjs/core';

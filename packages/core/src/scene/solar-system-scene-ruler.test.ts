@@ -267,6 +267,7 @@ describe('#1341 PR2 결정 R2 — 정적 단언 (가시성 쓰기 · observer ·
     expect(closureBody(code, 'updateAt')).toContain('syncRuler(');
     // `setTier` 는 `placeSceneInFrame` 을 거쳐 부른다 (#1474).
     expect(closureBody(code, 'setTier')).toContain('placeSceneInFrame(');
+    expect(closureBody(code, 'shiftFrame')).toContain('placeSceneInFrame(');
     expect(closureBody(code, 'placeSceneInFrame')).toContain('syncRuler(');
     expect(closureBody(code, 'syncRulerToLastBodyFrame')).toContain('syncRuler(');
     const toLast = code.match(/\bsyncRulerToLastBodyFrame\(\)/g) ?? [];

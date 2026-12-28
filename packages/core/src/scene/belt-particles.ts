@@ -13,7 +13,7 @@
  * 띠는 body mesh 가 **실제로 쓴** `(origin, scale)` 스냅샷(`BodyReferenceFrame`)을 draw 직전에 읽는다.
  * `floatingOrigin.originOffset` 을 그 시점에 다시 읽지 않는다 — `#380` 가드 C 순서상 그 값은 이미 다음
  * 프레임 origin 이라 body 와 한 프레임 어긋난다 (`solar-system-scene.ts` `syncSunLightPosition` 주석과 같은 함정).
- * 스냅샷은 scene 이 body `mesh.position` 을 쓰는 두 지점(`updateAt` 루프 · `setTier` 즉시 재계산) 에서 기록한다.
+ * 스냅샷은 scene 이 body `mesh.position` 을 쓰는 두 지점(`updateAt` 루프 · `placeSceneInFrame`) 에서 기록한다.
  * 그래서 시간이 멈춰 있어도 tier·origin 변경이 다음 draw 에 반영된다 (시간 위상 비의존 — ADR 1205 와 같은 축).
  *
  * ## 왜 `onBindObservable` 이 아니라 `onBeforeRenderObservable` 인가

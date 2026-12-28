@@ -1735,7 +1735,7 @@ export function createSolarSystemScene(
    * `setOriginToBody(focus)` 로 원점이 포커스 천체로 옮겨 가므로, 궤도선이 **포커스 천체 중심**으로 그려졌다
    * (천체-궤도선 거리 / 태양 거리 — 세레스 포커스 세레스 0.04 · 베스타 포커스 화성 0.15~0.30).
    *
-   * 호출부는 body mesh.position 을 쓰는 두 곳과 같다 — 시간 위상 `updateAt` 과 `setTier` 즉시 재계산.
+   * 호출부는 body mesh.position 을 쓰는 두 곳과 같다 — 시간 위상 `updateAt` 과 `placeSceneInFrame` (기준계 변경).
    * `setTier` 는 `rebuildOrbitLines` 로 LineSystem 을 새로 만들어 position 이 (0,0,0) 으로 돌아가는데,
    * 일시정지 (`updateAt` 미발동) 중 tier 전환이면 다음 `updateAt` 까지 그 값이 남는다 — 위성 궤도선도
    * 같은 경로라 함께 여기서 맞춘다. origin 을 스칼라로 받는 이유는 `syncSunLightPosition` 과 같다.
@@ -1768,7 +1768,7 @@ export function createSolarSystemScene(
    * 그때 다시 읽으면 안 된다 — `updateAt` 은 mesh 루프 **뒤에** primary follow 의 `setOriginToBody` 를 부르므로
    * (#380 가드 C) draw 시점의 `originOffset` 은 이미 다음 프레임 origin 이다 (`syncSunLightPosition` 주석과 같은 함정).
    *
-   * 기록 지점은 body mesh.position 을 쓰는 두 곳뿐이다 — `updateAt` 루프 · `setTier` 즉시 재계산.
+   * 기록 지점은 body mesh.position 을 쓰는 두 곳뿐이다 — `updateAt` 루프 · `placeSceneInFrame` (`setTier` · `shiftFrame` 이 부른다).
    * 새 mesh.position 쓰기 경로가 생기면 `recordBodyFrame` 도 함께 불러야 한다.
    *
    * 초기값: 장면 생성 시점의 floating origin 은 [0,0,0] 이고 scale 은 초기 tier 값이다 — 첫 `updateAt` 이 덮어쓴다.
@@ -1835,7 +1835,7 @@ export function createSolarSystemScene(
    * 배율은 메시 위치에만 남고 위상은 배율 전 값을 쓴다 (principles §1 — rendering 시점 분리). 다른 위성은 메시
    * 위치 기준이라 화면 기하 위상이지만 범위 밖이다 — 「독립」 이 아니라 **미처리** (ADR §비-범위).
    *
-   * `bodyFrame.scale` 은 메시 위치가 마지막으로 쓰인 배율이다 (`updateAt` · `setTier` 두 지점) — 모체 메시 위치와 같은
+   * `bodyFrame.scale` 은 메시 위치가 마지막으로 쓰인 배율이다 (`recordBodyFrame`) — 모체 메시 위치와 같은
    * 기준계라 차가 물리적으로 의미를 갖는다 (`syncSunLightPosition` 의 #1204 계약과 같은 논거).
    */
   const physicalPhaseAnchor = (bodyId: string): Vector3 | null => {
@@ -2277,7 +2277,7 @@ export function createSolarSystemScene(
 
   // #1341 — 궤적 trail (ADR 20261015-1341 결정 T1 ~ T10). 기본 꺼짐 — 로드 시 아무것도 만들지 않는다 (결정 T10).
   //  - 점 출처: Kepler 해석해, E 등간격, 무상태 (`trail-sampling.ts`). 대상 = 궤도선과 같은 집합 (결정 T9).
-  //  - 정점 기록은 body `mesh.position` 을 쓰는 **두 지점** (`updateAt` · `setTier`) 에서만 — `syncTrails` (결정 T3).
+  //  - 정점 기록은 body `mesh.position` 을 쓰는 **두 지점** (`updateAt` · `placeSceneInFrame`) 에서만 — `syncTrails` (결정 T3).
   //    Floating Origin 이동 이벤트는 쓰지 않는다 (축 T2 (c) 기각 — 메시보다 한 프레임 먼저 옮겨진다).
   //  - 가시성 (`setEnabled`) 은 명령 (`setTrailsVisible` · `setPhysicsEngine`) 에서만 (결정 T7). observer 없음.
   let trailLines: TrailLinesHandles | null = null;
@@ -2308,7 +2308,7 @@ export function createSolarSystemScene(
   /**
    * #1341 결정 T3 — trail 정점을 body `mesh.position` 과 같은 기준계 `(origin, scale)` 로 기록한다.
    *
-   * 호출부는 `syncOrbitLinePositions` 와 같은 두 곳 (`updateAt` · `setTier`) + 명령 시 1회 동기 (`bodyFrame` 값 —
+   * 호출부는 `syncOrbitLinePositions` 와 같은 두 곳 (`updateAt` · `placeSceneInFrame`) + 명령 시 1회 동기 (`bodyFrame` 값 —
    * 마지막으로 메시에 쓴 기준계, §교차검증 합의 1). 시각은 `currentJd` — `worldPositions` 가 계산된 시각과 같다.
    * origin 을 스칼라로 받는 이유는 `syncSunLightPosition` 과 같다 (스냅샷 값만 받는다).
    */
@@ -2375,7 +2375,7 @@ export function createSolarSystemScene(
 
   // #1341 PR2 — 두 천체 거리 자의 화면 선 (ADR 20261015-1341 결정 R1 · R2). 로드 시 아무것도 만들지 않는다.
   //  - 끝점 = 기준점 A · 현재 선택 B 의 body `mesh.position` 과 같은 식 · 같은 입력 (`worldPositions` · 기록 기준계).
-  //  - 정점 기록은 trail 과 같은 두 지점 (`updateAt` · `setTier`) + 명령 (`setRuler`) 시 1회 — `syncRuler` (결정 R2).
+  //  - 정점 기록은 trail 과 같은 두 지점 (`updateAt` · `placeSceneInFrame`) + 명령 (`setRuler`) 시 1회 — `syncRuler` (결정 R2).
   //    Floating Origin 이동 이벤트는 쓰지 않는다 (축 T2 (c) 기각과 같은 이유).
   //  - 가시성 (`setEnabled`) 은 명령 (`setRuler`) 에서만 (결정 R2 — 결정 T7 과 같은 규칙). observer 없음.
   //  - 엔진 게이트 없음 — 끝점이 메시 위치 그 자체라 N-body 에서도 메시와 어긋나지 않는다 (trail 결정 T8 과 다르다).
@@ -2384,7 +2384,7 @@ export function createSolarSystemScene(
   let rulerPair: readonly [string, string] | null = null;
   /**
    * #1341 결정 R2 — 자 선 끝점을 body `mesh.position` 과 같은 기준계 `(origin, scale)` 로 기록한다.
-   * 호출부는 `syncTrails` 와 같은 두 곳 (`updateAt` · `setTier`) + `setRuler` 명령 시 1회 (`bodyFrame` 값).
+   * 호출부는 `syncTrails` 와 같은 두 곳 (`updateAt` · `placeSceneInFrame`) + `setRuler` 명령 시 1회 (`bodyFrame` 값).
    */
   const syncRuler = (ox: number, oy: number, oz: number, scale: number): void => {
     if (rulerLine === null || rulerPair === null) return;
@@ -2527,7 +2527,7 @@ export function createSolarSystemScene(
   const syncAsteroidBelt = (): void => {
     if (asteroidBelt) {
       // P12-A #298 B1 — 현 tier 의 renderScale 을 매 프레임 주입. tier 전환 시 다음 프레임에 자동 반영.
-      // #1319 결정 2 — origin 도 함께: `bodyFrame` 은 이 함수 위쪽 mesh 루프가 쓴 값이다 (primary follow 이전).
+      // #1319 결정 2 — origin 도 함께: `bodyFrame` 은 메시가 놓인 기준계다 (primary follow 이전).
       if (
         asteroidStartIndex >= 0 &&
         newtonEngine &&
@@ -2584,8 +2584,8 @@ export function createSolarSystemScene(
     // mismatch, 실측 drift 최대 1733% = ring 이 body 대비 28배 어긋난 채 렌더). setTier 는 pause 무관
     // 경로이므로 여기서 host 값으로 즉시 동기해야 tier 전환 즉시 ring 이 body 와 스케일 정합
     // (updateAt 의 ring-anchor 동기 블록과 동일 수식).
-    // ring host 4개 한정 (ringAnchors 는 selfRotation + 자전 ring body 만 보유). host.position/scaling 은
-    // 위 루프에서 새 tier 값으로 확정된 상태 (rotation 은 제외 — anchor 는 비회전으로 wobble 0 유지).
+    // ring host 4개 한정 (ringAnchors 는 selfRotation + 자전 ring body 만 보유). host.position 은 위 루프가,
+    // scaling 은 호출자가 먼저 확정한 상태 (rotation 은 제외 — anchor 는 비회전으로 wobble 0 유지).
     for (const [id, anchor] of ringAnchors) {
       const host = meshes.get(id);
       if (!host) continue;
@@ -3057,6 +3057,8 @@ export function createSolarSystemScene(
       // cam.globalPosition 은 scene unit. P12-A 이후 1 unit 크기는 tier 별 상이 — 환산 factor 는
       // 현재 tier 의 renderScale 역수 (1/sceneUnitPerMeter). fo 는 m 단위 계약.
       const metersPerSceneUnit = sceneUnitPerMeter > 0 ? 1 / sceneUnitPerMeter : AU;
+      // 전환 도중 자유 시점으로 들어오면 마지막 렌더 뒤에 target 이 크게 옮겨져 있다 — `globalPosition` 을 지금 값으로.
+      cam.getViewMatrix(true);
       const cameraLocalMeters = [
         cam.globalPosition.x * metersPerSceneUnit,
         cam.globalPosition.y * metersPerSceneUnit,
