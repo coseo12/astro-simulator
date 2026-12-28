@@ -154,15 +154,15 @@ export function SensitivitySettingsModal() {
                   />
                 </Slider.Root>
                 <div className="flex justify-between mt-0.5">
-                  <span className="num text-[10px] text-fg-secondary">
+                  <span className="num text-caption text-fg-secondary">
                     {formatValue(axis, range.min)}
                     {range.unit}
                   </span>
-                  <span className="num text-[10px] text-fg-secondary">
+                  <span className="num text-caption text-fg-secondary">
                     기본 {formatValue(axis, FREE_FLY_SENSITIVITY_DEFAULT[axis])}
                     {range.unit}
                   </span>
-                  <span className="num text-[10px] text-fg-secondary">
+                  <span className="num text-caption text-fg-secondary">
                     {formatValue(axis, range.max)}
                     {range.unit}
                   </span>

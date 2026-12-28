@@ -12,9 +12,9 @@ Semantic Versioning을 따른다.
 ### Changed
 
 - **[#1483] 첫 화면과 「전체 보기」 시점** ([#1483](https://github.com/coseo12/astro-simulator/issues/1483)). ADR [`20261224-1459`](docs/decisions/20261224-1459-sunlit-focus-view.md) Amendment 2.
-  - 황도 북쪽에서 비스듬히 내려다보고, 접속한 시각의 지구가 늘 화면 오른쪽 아래에 온다. 종전에는 날짜에 따라 지구가 위쪽 막대에 가리거나 휴대폰 폭에서 화면 밖에 있었다.
+  - 황도 북쪽에서 비스듬히 내려다보고, 접속한 시각의 지구가 날짜와 무관하게 화면 오른쪽 아래에 온다. 종전에는 날짜에 따라 지구가 위쪽 막대에 가리거나 휴대폰 폭에서 화면 밖에 있었다.
   - 카메라 거리와 교육 투어의 시점은 그대로다.
-- **[#1483] 글꼴 크기** ([#1483](https://github.com/coseo12/astro-simulator/issues/1483)). 작은 글자 11 → 12px, 보조 본문 13 → 14px, 본문 15 → 16px.
+- **[#1483] 글꼴 크기** ([#1483](https://github.com/coseo12/astro-simulator/issues/1483)). 작은 글자 10 · 11 → 12px, 보조 본문 13 → 14px, 본문 15 → 16px.
 
 ## [0.114.1] - 2026-12-28
 

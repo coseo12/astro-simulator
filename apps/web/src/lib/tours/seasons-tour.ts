@@ -16,7 +16,7 @@ import type { TourDef } from './types';
 const SUN_VIEW_DISPLAY = { clouds: false, orbits: false, labels: false } as const;
 
 /**
- * 근원일점 단계 (1 · 2) 의 시점 — 앱 첫 화면과 같은 「황도 위 비스듬히」 (절대 시점). 시점을 두지 않으면 진입 경로가 화면을 정한다
+ * 근원일점 단계 (1 · 2) 의 시점 — 고정 각의 「황도 위 비스듬히」 (절대 시점). 시점을 두지 않으면 진입 경로가 화면을 정한다
  * (#1390 Amendment 1 과 같은 기전) — 특히 3 단계 (`from-sun`) 에서 「이전」 으로 오면 카메라가 태양 → 지구 선 위에 남아 거리 자 선이
  * 카메라를 관통해 보이지 않는다.
  */

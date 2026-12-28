@@ -659,9 +659,10 @@ export class CameraController {
    * target · radius 는 그대로다.
    */
   snapTo(view: CameraView): void {
-    this.#cancelTurn();
     const end = this.#resolveEndPose(view.viewDirection, view.viewUp);
-    if (end) this.#setPose(end.up, end.alpha, end.beta);
+    if (!end) return;
+    this.#cancelTurn();
+    this.#setPose(end.up, end.alpha, end.beta);
   }
 
   /**

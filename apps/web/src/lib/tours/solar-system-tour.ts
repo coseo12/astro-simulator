@@ -6,7 +6,7 @@ import { TOUR_OVERVIEW, type TourDef } from './types';
 export const SOLAR_SYSTEM_TOUR_JD = startOfYearJulianDate(2026);
 
 /**
- * 전 단계 시점 — 앱 첫 화면과 같은 「황도 위 비스듬히 내려다보기」 (#1390 Amendment 1). 지정하지 않으면 시점 각이 진입 경로마다
+ * 전 단계 시점 — 고정 각으로 「황도 위 비스듬히 내려다보기」 (#1390 Amendment 1). 지정하지 않으면 시점 각이 진입 경로마다
  * 달라져, 「다음」 으로 순회할 때 7단계가 황도면을 옆에서 보게 된다 (실측 beta 102.6° — 궤도가 세로선으로 겹친다). 천체 단계도 같은
  * 시점으로 둬 진입 경로와 무관하게 같은 화면이 나오게 한다 (사용자 승인 2026-10-23).
  */
