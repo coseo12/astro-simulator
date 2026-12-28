@@ -15,6 +15,7 @@ import type { SimMode } from '@astro-simulator/shared';
 import { useSimStore } from '@/store/sim-store';
 import { useSwitchMode } from '@/core/use-switch-mode';
 import { nextFocusableAfter } from '@/lib/focus-trap';
+import { useSimpleLayout } from './simple-ui';
 
 interface ModeDef {
   id: SimMode;
@@ -67,8 +68,11 @@ function resolveMenuPosition(trigger: HTMLElement): MenuPosition {
  *   - `max-sm`: 현재 모드 1개 + 펼침 메뉴 (`ModeMenuCompact`). 종전 (#1281) 은 비활성 모드만 숨겼는데, 교육을 켜면 그 숨김이
  *     풀려 좌측 그룹이 375 가용폭 351px 를 15px 넘긴다 (ADR `20261021-1390` 1-E). 메뉴로 접으면 상단 바 폭이 **모드 개수와
  *     무관**해진다 — 교육 활성 (PR1) 이 바 폭을 바꾸지 않는다.
+ *
+ * #1488 — 관찰 · 교육 모드는 모든 폭에서 펼침 메뉴 하나다. 아직 없는 샌드박스는 연구 모드에서만 보인다.
  */
 export function ModeSwitcher() {
+  const simple = useSimpleLayout();
   const mode = useSimStore((s) => s.mode);
   // #1281 — 관찰 모드 카드의 「자세히 → 연구 모드」와 같은 전환 경로.
   const switchMode = useSwitchMode();
@@ -88,7 +92,9 @@ export function ModeSwitcher() {
   return (
     <>
       <div
-        className="flex items-center gap-0.5 bg-bg-surface/80 backdrop-blur border border-border-subtle rounded-sm p-0.5 overflow-x-auto whitespace-nowrap max-w-full max-sm:hidden"
+        className={`flex items-center gap-0.5 bg-bg-surface/80 backdrop-blur border border-border-subtle rounded-sm p-0.5 overflow-x-auto whitespace-nowrap max-w-full ${
+          simple ? 'hidden' : 'max-sm:hidden'
+        }`}
         data-testid="mode-switcher"
       >
         {MODES.map((m) => {
@@ -116,7 +122,7 @@ export function ModeSwitcher() {
           );
         })}
       </div>
-      <ModeMenuCompact mode={mode} onSelect={switchMode} />
+      <ModeMenuCompact mode={mode} simple={simple} onSelect={switchMode} />
     </>
   );
 }
@@ -132,7 +138,15 @@ export function ModeSwitcher() {
  * 비활성 모드 (샌드박스 — 교육은 #1390 PR1 에서 활성) 는 메뉴 안에 `disabled` 항목으로 남기고 사유 「P2+ 예정」 을 **보이는 글자**로 둔다 — 터치에는
  * `title` 툴팁이 없다. `sm` 이상에서는 `sm:hidden` 이라 트리거가 보이지 않는다 (resize 로 경계를 넘으면 열린 메뉴는 닫힌다).
  */
-function ModeMenuCompact({ mode, onSelect }: { mode: SimMode; onSelect: (next: SimMode) => void }) {
+function ModeMenuCompact({
+  mode,
+  simple,
+  onSelect,
+}: {
+  mode: SimMode;
+  simple: boolean;
+  onSelect: (next: SimMode) => void;
+}) {
   const open = useSimStore((s) => s.modeMenuOpen);
   const setOpen = useSimStore((s) => s.setModeMenuOpen);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -295,17 +309,28 @@ function ModeMenuCompact({ mode, onSelect }: { mode: SimMode; onSelect: (next: S
         onClick={handleTriggerClick}
         onKeyDown={handleTriggerKeyDown}
         onBlur={handleBlur}
-        className={`sm:hidden shrink-0 inline-flex items-center gap-0.5 rounded-sm border p-0.5 pr-1 backdrop-blur transition-colors ${
+        className={`shrink-0 inline-flex items-center border backdrop-blur transition-colors ${
+          simple ? 'rounded-lg p-[3px]' : 'sm:hidden gap-0.5 rounded-sm p-0.5 pr-1'
+        } ${
           open
             ? 'bg-primary/20 border-primary/40'
             : 'bg-bg-surface/80 border-border-subtle hover:bg-bg-elevated'
         }`}
         style={{ transitionDuration: 'var(--duration-fast)' }}
       >
-        <span className="num text-caption px-2 py-1 rounded-xs min-h-6 bg-primary/25 text-fg-primary">
-          {currentLabel}
-        </span>
-        <ChevronDown size={12} aria-hidden="true" className="text-fg-secondary" />
+        {simple ? (
+          <span className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary/25 px-2.5 text-body-sm text-fg-primary">
+            {currentLabel}
+            <ChevronDown size={14} aria-hidden="true" />
+          </span>
+        ) : (
+          <>
+            <span className="num text-caption px-2 py-1 rounded-xs min-h-6 bg-primary/25 text-fg-primary">
+              {currentLabel}
+            </span>
+            <ChevronDown size={12} aria-hidden="true" className="text-fg-secondary" />
+          </>
+        )}
       </button>
       {open && position
         ? createPortal(
@@ -320,7 +345,7 @@ function ModeMenuCompact({ mode, onSelect }: { mode: SimMode; onSelect: (next: S
               className="fixed z-[var(--z-dropdown)] flex flex-col gap-0.5 bg-bg-surface border border-border-subtle rounded-sm p-1 shadow-lg"
               style={{ top: position.top, left: position.left, width: MENU_WIDTH_PX }}
             >
-              {MODES.map((m) => {
+              {MODES.filter((m) => m.enabled || !simple).map((m) => {
                 const checked = mode === m.id;
                 return (
                   <button

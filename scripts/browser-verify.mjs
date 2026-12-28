@@ -12,7 +12,12 @@
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { clickFocusBody, openBodyMenu, withBrowser } from './browser-verify-utils.mjs';
+import {
+  clickFocusBody,
+  clickTimePreset,
+  switchUiMode,
+  withBrowser,
+} from './browser-verify-utils.mjs';
 
 const baseUrl = process.argv[2] ?? 'http://localhost:3001';
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -43,14 +48,7 @@ await withBrowser({}, async (browser) => {
   await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(1500); // Babylon 초기화 대기
 
-  // HUD 텍스트 확인
-  const hudText = await page.textContent('body');
   check('canvas 엘리먼트 존재', (await page.$('canvas')) !== null);
-  check(
-    'HUD renderer 표시',
-    /renderer\s*·\s*(webgpu|webgl2)/.test(hudText ?? ''),
-    (hudText ?? '').match(/renderer\s*·\s*\w+/)?.[0] ?? '없음',
-  );
   // #1281 — 천체 바로가기는 「천체 ▾」 메뉴 항목이다 (닫히면 언마운트) — 정적 단계에서는 트리거 존재를 본다.
   check('천체 메뉴 트리거 존재', (await page.$('[data-testid="body-menu-trigger"]')) !== null);
   check('reset 버튼 존재', (await page.$('[data-testid="focus-reset"]')) !== null);
@@ -69,42 +67,43 @@ await withBrowser({}, async (browser) => {
 
   // ===== Level 2: 인터랙션 =====
   console.log('\n[Level 2] 인터랙션 검증');
-  // #1281 — 메뉴로 지구 선택 → 메뉴가 닫히므로 다시 열어 항목의 선택 상태(`aria-checked`)를 본다.
+  // #1488 — 지구는 행성 줄의 버튼이다. 선택 상태(`aria-pressed`)를 본다.
   try {
     await clickFocusBody(page, 'earth');
     await page.waitForTimeout(500); // 카메라 애니메이션 대기
-    await openBodyMenu(page);
-    const checked = await page.getAttribute('[data-testid="focus-earth"]', 'aria-checked');
-    await page.keyboard.press('Escape');
-    check('지구 포커스 클릭 시 selected 상태 전환', checked === 'true', `aria-checked=${checked}`);
+    const pressed = await page.getAttribute('[data-testid="focus-earth"]', 'aria-pressed');
+    check('지구 포커스 클릭 시 selected 상태 전환', pressed === 'true', `aria-pressed=${pressed}`);
   } catch (e) {
     check('지구 포커스 클릭 시 selected 상태 전환', false, e.message);
   }
 
-  // DateTimePicker 렌더
-  check('DateTimePicker 렌더', (await page.$('[data-testid="datetime-picker"]')) !== null);
   // #841 — UnitToggle 제거 (display-only 정리). 잔재 재유입 회귀 가드.
   check('UnitToggle 부재 (#841 제거)', (await page.$('[data-testid="unit-toggle"]')) === null);
 
   // 모드 전환 — research 클릭
-  const researchBtn = await page.$('[data-testid="mode-research"]');
-  if (researchBtn) {
-    await researchBtn.click();
+  {
+    await switchUiMode(page, 'research');
     await page.waitForTimeout(500); // 패널 애니메이션 대기
     const mode = await page.evaluate(() => document.documentElement.getAttribute('data-mode'));
     check('research 모드 클릭 시 data-mode 갱신', mode === 'research', `data-mode=${mode}`);
     // 연구 모드에서 좌/우 패널 표시
     check('연구 모드 좌 패널 표시', (await page.$('[data-testid="panel-left"]')) !== null);
     check('연구 모드 우 패널 표시', (await page.$('[data-testid="panel-right"]')) !== null);
+    // #1488 — renderer 글자와 날짜 입력은 연구 모드 상단에 있다.
+    const hudText = (await page.textContent('body')) ?? '';
+    check(
+      'HUD renderer 표시',
+      /renderer\s*·\s*(webgpu|webgl2)/.test(hudText),
+      hudText.match(/renderer\s*·\s*\w+/)?.[0] ?? '없음',
+    );
+    check('DateTimePicker 렌더', (await page.$('[data-testid="datetime-picker"]')) !== null);
     // 다시 observe로 전환 → 패널 사라짐
-    await page.click('[data-testid="mode-observe"]');
+    await switchUiMode(page, 'observe');
     await page.waitForTimeout(500);
     check(
       '관찰 모드 복귀 시 좌 패널 언마운트',
       (await page.$('[data-testid="panel-left"]')) === null,
     );
-  } else {
-    check('research 모드 클릭 시 data-mode 갱신', false, 'research 버튼 없음');
   }
 
   // #1390 PR1 — education 활성 (가이드 투어). sandbox 는 여전히 비활성.
@@ -133,15 +132,10 @@ await withBrowser({}, async (browser) => {
   }
 
   // 속도 프리셋 1y 클릭
-  const yearPreset = await page.$('[data-testid="time-preset-1y"]');
-  if (yearPreset) {
-    await yearPreset.click();
-    await page.waitForTimeout(200);
-    check(
-      '1y 프리셋 클릭 시 active 상태',
-      ((await yearPreset.getAttribute('class')) ?? '').includes('border-primary'),
-    );
-  }
+  await clickTimePreset(page, '1y');
+  await page.waitForTimeout(200);
+  const speedLabel = (await page.textContent('[data-testid="time-speed-trigger"]')) ?? '';
+  check('1y 프리셋 클릭 시 빠르기 표시', speedLabel.includes('1년'), speedLabel);
 
   await page.screenshot({ path: join(screenshotDir, '02-interaction.png') });
 

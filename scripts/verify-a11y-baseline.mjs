@@ -36,7 +36,7 @@
  *     안 하도록 `data-testid` 셀렉터에만 의존 (임의 CSS 클래스 금지). 트리거 부재 시
  *     명시 throw — 가드가 조용히 통과하지 않음.
  */
-import { withBrowser } from './browser-verify-utils.mjs';
+import { revealTool, switchUiMode, withBrowser } from './browser-verify-utils.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -216,11 +216,7 @@ async function measureOpenSurfaces(page) {
   await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(2000);
 
-  const modeResearch = page.locator('[data-testid="mode-research"]');
-  if ((await modeResearch.count()) === 0) {
-    throw new Error('[open-surface] mode-research 트리거 부재 — 마크업 변경? (testid 셀렉터 깨짐)');
-  }
-  await modeResearch.click();
+  await switchUiMode(page, 'research');
   // AnimatePresence 패널 슬라이드+페이드 정착 대기 (우 패널 = celestial/satellite/scenario).
   await waitForSurfaceStable(page, '[data-testid="panel-right"]');
   await waitForSurfaceStable(page, '[data-testid="panel-left"]');
@@ -240,24 +236,7 @@ async function measureOpenSurfaces(page) {
   results['research-panels'].violations += left.violations;
   results['research-panels'].nodes.push(...left.nodes);
 
-  // 패널을 닫는다 (observe 모드 복귀). 패널은 z-[var(--z-panel)] 로 모달 backdrop(z-40)보다 위라,
-  // 패널이 열린 채 모달을 열면 패널이 모달 close 버튼의 pointer event 를 가로챈다 (실측 확인).
-  await page.locator('[data-testid="mode-observe"]').click();
-  await page.waitForSelector('[data-testid="panel-right"]', { state: 'detached', timeout: 5000 });
-
-  // ----- 2. about-modal -----
-  const aboutBtn = page.locator('[data-testid="about-button"]');
-  if ((await aboutBtn.count()) === 0) {
-    throw new Error('[open-surface] about-button 트리거 부재 — 마크업 변경? (testid 셀렉터 깨짐)');
-  }
-  await aboutBtn.click();
-  await waitForSurfaceStable(page, '[data-testid="about-modal"]');
-  results['about-modal'] = await scanColorContrast(page, '[data-testid="about-modal"]');
-  // 모달 닫기 (다음 모달과 z-index 간섭 방지).
-  await page.locator('[data-testid="about-close"]').click();
-  await page.waitForSelector('[data-testid="about-modal"]', { state: 'detached', timeout: 5000 });
-
-  // ----- 3. sensitivity-settings-modal -----
+  // ----- 2. sensitivity-settings-modal (#1488 — 연구 모드에만 있어 패널을 닫기 전에 연다) -----
   const sensBtn = page.locator('[data-testid="sensitivity-settings-button"]');
   if ((await sensBtn.count()) === 0) {
     throw new Error(
@@ -276,6 +255,24 @@ async function measureOpenSurfaces(page) {
     timeout: 5000,
   });
 
+  // 패널을 닫는다 (observe 모드 복귀). 패널은 z-[var(--z-panel)] 로 모달 backdrop(z-40)보다 위라,
+  // 패널이 열린 채 모달을 열면 패널이 모달 close 버튼의 pointer event 를 가로챈다 (실측 확인).
+  await switchUiMode(page, 'observe');
+  await page.waitForSelector('[data-testid="panel-right"]', { state: 'detached', timeout: 5000 });
+
+  // ----- 3. about-modal -----
+  const aboutBtn = page.locator('[data-testid="about-button"]');
+  if ((await aboutBtn.count()) === 0) {
+    throw new Error('[open-surface] about-button 트리거 부재 — 마크업 변경? (testid 셀렉터 깨짐)');
+  }
+  await revealTool(page, 'about-button');
+  await aboutBtn.click();
+  await waitForSurfaceStable(page, '[data-testid="about-modal"]');
+  results['about-modal'] = await scanColorContrast(page, '[data-testid="about-modal"]');
+  // 모달 닫기 (다음 모달과 z-index 간섭 방지).
+  await page.locator('[data-testid="about-close"]').click();
+  await page.waitForSelector('[data-testid="about-modal"]', { state: 'detached', timeout: 5000 });
+
   // ----- 4. display-panel (#1265 D13 — 비모달 드롭다운. 트리거 재클릭으로 닫는다) -----
   const displayBtn = page.locator('[data-testid="display-panel-toggle"]');
   if ((await displayBtn.count()) === 0) {
@@ -283,6 +280,7 @@ async function measureOpenSurfaces(page) {
       '[open-surface] display-panel-toggle 트리거 부재 — 마크업 변경? (testid 셀렉터 깨짐)',
     );
   }
+  await revealTool(page, 'display-panel-toggle');
   await displayBtn.click();
   await waitForSurfaceStable(page, '[data-testid="display-panel"]');
   results['display-panel'] = await scanColorContrast(page, '[data-testid="display-panel"]');

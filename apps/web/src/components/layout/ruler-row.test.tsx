@@ -41,12 +41,12 @@ function select(id: string | null) {
 }
 
 describe('#1341 거리 자 — 관찰 모드 카드 흐름 (E5 단위 축)', () => {
-  it('「기준점으로」 → 기준점 = 그 시점 선택 · 같은 천체면 안내 문구 · 다른 천체 선택 → 거리 행', () => {
+  it('기준점 = 지금 천체면 안내 문구 · 다른 천체 선택 → 거리 행', () => {
     useSimStore.setState({ selectedBodyId: 'earth' });
     render(<BodyInfoCard />);
-    expect(screen.queryByTestId('ruler-distance')).toBeNull();
-    fireEvent.click(screen.getByTestId('ruler-set-anchor'));
-    expect(useSimStore.getState().rulerAnchorId).toBe('earth');
+    // #1488 — 관찰 카드에는 켜는 버튼이 없다. 기준점은 연구 모드 · 링크에서 정한다.
+    expect(screen.queryByTestId('ruler')).toBeNull();
+    act(() => useSimStore.getState().setRulerAnchor('earth'));
     expect(screen.getByTestId('ruler-hint')).toHaveTextContent('지구까지 거리를 표시합니다');
     expect(screen.queryByTestId('ruler-distance')).toBeNull();
 
@@ -96,7 +96,7 @@ describe('#1341 거리 자 — 관찰 모드 카드 흐름 (E5 단위 축)', () 
     expect(screen.getAllByTestId('ruler-visual-scale-notice')).toHaveLength(1);
   });
 
-  it('「기준점 해제」 → 행 사라짐 · 「기준점으로」 복귀 / 다른 천체에서 「기준점으로」 → 기준점 교체', () => {
+  it('「기준점 해제」 → 행 사라짐 / 다른 천체에서 「기준점으로」 → 기준점 교체', () => {
     useSimStore.setState({ selectedBodyId: 'mars', rulerAnchorId: 'earth' });
     render(<BodyInfoCard />);
     fireEvent.click(screen.getByTestId('ruler-set-anchor'));
@@ -104,8 +104,7 @@ describe('#1341 거리 자 — 관찰 모드 카드 흐름 (E5 단위 축)', () 
     expect(screen.getByTestId('ruler-hint')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('ruler-clear'));
     expect(useSimStore.getState().rulerAnchorId).toBeNull();
-    expect(screen.queryByTestId('ruler-hint')).toBeNull();
-    expect(screen.getByTestId('ruler-set-anchor')).toBeInTheDocument();
+    expect(screen.queryByTestId('ruler')).toBeNull();
   });
 
   it('Esc (자유시점) → 카드 사라짐 · 기준점은 남는다', () => {

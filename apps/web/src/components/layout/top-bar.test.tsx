@@ -102,6 +102,7 @@ describe('TopBar — 자동 숨김', () => {
  * 상태 · 속성 · 리스너 배선만 본다 (실제 375 · 360 배치는 실 브라우저 검증 — PR 기록).
  */
 describe('TopBar — 오버플로 메뉴 (#1313)', () => {
+  beforeEach(() => useSimStore.setState({ mode: 'research' }));
   const toggle = () => screen.getByTestId('topbar-overflow-toggle');
   const group = () => screen.getByTestId('topbar-right');
   const renderBar = () =>
@@ -224,7 +225,31 @@ describe('TopBar — 오버플로 메뉴 (#1313)', () => {
     canvas.remove();
   });
 
+  it('#1488 — 관찰 모드는 모든 폭에서 「⋯」 하나로 접고, 목록 밖의 화면 버튼을 누르면 닫는다', () => {
+    useSimStore.setState({ mode: 'observe' });
+    render(
+      <div>
+        <TopBar right={<button type="button">안</button>} />
+        <button type="button" data-testid="scene-button">
+          밖
+        </button>
+      </div>,
+    );
+    expect(toggle().className).not.toContain('sm:hidden');
+    expect(group().className.split(/\s+/)).toContain('hidden');
+    fireEvent.click(toggle());
+    expect(group().className.split(/\s+/)).not.toContain('hidden');
+    fireEvent.pointerDown(screen.getByText('안'));
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true');
+    // 모달 · 표시 패널은 화면 밖 (portal) 이라 닫지 않는다.
+    fireEvent.pointerDown(document.body);
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.pointerDown(screen.getByTestId('scene-button'));
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('열린 동안 관찰 모드 자동 숨김을 억제한다', () => {
+    useSimStore.setState({ mode: 'observe' });
     renderBar();
     fireEvent.click(toggle());
     act(() => {

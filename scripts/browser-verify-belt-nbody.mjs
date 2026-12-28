@@ -48,7 +48,9 @@ await withBrowser(
 
     // ===== 1. 정적 =====
     console.log('\n[1/3] 정적 — beltNbody=1 + engine=webgpu 진입');
-    await page.goto(`${baseUrl}/?engine=webgpu&belt=500&beltNbody=1`, { waitUntil: 'networkidle' });
+    await page.goto(`${baseUrl}/?engine=webgpu&belt=500&beltNbody=1&mode=research`, {
+      waitUntil: 'networkidle',
+    });
     await page.waitForTimeout(2500);
 
     check('canvas 엘리먼트', (await page.$('canvas')) !== null);

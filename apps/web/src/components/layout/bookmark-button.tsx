@@ -1,7 +1,9 @@
 'use client';
 
 import { useSimStore } from '@/store/sim-store';
+import { Check, Link } from 'lucide-react';
 import { useCallback, useState } from 'react';
+import { SIMPLE_MENU_ITEM } from './simple-ui';
 
 /**
  * 현재 시뮬 상태(t/focus/speed/engine/mode)를 담은 URL을 클립보드에 복사 (#108).
@@ -9,7 +11,7 @@ import { useCallback, useState } from 'react';
  * URL sync는 기본 쓰기를 t에 대해 하지 않는다(매 프레임 쓰기 → 렌더 폭주).
  * 대신 이 버튼으로 "지금 이 순간"의 스냅샷을 URL로 고정해 공유/복원 가능.
  */
-export function BookmarkButton() {
+export function BookmarkButton({ menuItem = false }: { menuItem?: boolean } = {}) {
   const julianDate = useSimStore((s) => s.julianDate);
   const mode = useSimStore((s) => s.mode);
   const selectedBodyId = useSimStore((s) => s.selectedBodyId);
@@ -40,6 +42,22 @@ export function BookmarkButton() {
       window.prompt('이 URL을 복사하세요', text);
     }
   }, [julianDate, mode, selectedBodyId, timeScale, physicsEngine]);
+
+  if (menuItem) {
+    return (
+      <button
+        type="button"
+        data-testid="bookmark-button"
+        onClick={copy}
+        disabled={julianDate === null}
+        title="지금 보는 시각과 천체를 담은 링크를 복사"
+        className={SIMPLE_MENU_ITEM}
+      >
+        {copied ? <Check size={16} aria-hidden="true" /> : <Link size={16} aria-hidden="true" />}
+        <span role="status">{copied ? '복사했습니다' : '링크 복사'}</span>
+      </button>
+    );
+  }
 
   return (
     <button

@@ -173,6 +173,7 @@ import {
   pinFirstScreenView,
   waitForLodSettle,
   withBrowser,
+  revealTool,
 } from '../../../scripts/browser-verify-utils.mjs';
 
 const BASE_URL = resolveBaseUrl();
@@ -744,11 +745,24 @@ const SOFTWARE_GATED_IDS = [
   'flares',
 ];
 
-/** 패널 열림/닫힘을 트리거 클릭으로 맞춘다. 결과(패널 개수)는 호출부가 판정한다. */
+/**
+ * 관찰 · 교육 모드의 「⋯」 를 닫는다 (#1488). 캡처와 무입력 판정이 「아무것도 열리지 않은 화면」 에서 시작하게 한다.
+ */
+async function closeOverflow(page) {
+  const toggle = page.locator(OVERFLOW_TOGGLE);
+  if ((await toggle.isVisible()) && (await toggle.getAttribute('aria-expanded')) === 'true')
+    await toggle.click({ timeout: READY_TIMEOUT_MS });
+}
+
+/** 패널 열림/닫힘을 트리거 클릭으로 맞춘다 (#1488 — 트리거가 「⋯」 안이면 먼저 연다). 결과(패널 개수)는 호출부가 판정한다. */
 async function setPanelOpen(page, open) {
   const trigger = page.locator(PANEL_TRIGGER);
   const expanded = (await trigger.getAttribute('aria-expanded')) === 'true';
-  if (expanded !== open) await trigger.click({ timeout: READY_TIMEOUT_MS });
+  if (expanded !== open) {
+    await revealTool(page, 'display-panel-toggle', { timeout: READY_TIMEOUT_MS });
+    await trigger.click({ timeout: READY_TIMEOUT_MS });
+  }
+  if (!open) await closeOverflow(page);
 }
 
 const panelCount = (page) => page.locator(PANEL).count();
@@ -858,6 +872,7 @@ async function readBookmarkUrl(page) {
       },
     });
   });
+  await revealTool(page, 'bookmark-button', { timeout: READY_TIMEOUT_MS });
   await page.locator('[data-testid="bookmark-button"]').click({ timeout: READY_TIMEOUT_MS });
   try {
     await page.waitForFunction(() => window.__bookmarkCopies.length > 0, undefined, {
@@ -1216,6 +1231,9 @@ async function runUiModes(browser, out, pages) {
       await setPanelOpen(M.page, false);
     }
     // D2 — 우측 그룹 버튼 전부 뷰포트 안 (#887) · 좌측 단축 바 버튼 전부 스크롤로 도달 + 그 지점에서 클릭 가능.
+    // #1488 — 「⋯」 뒤에 접힌 버튼은 상자가 없어 (폭 0) 공허하게 통과한다. 펼친 뒤 잰다.
+    if (triggers === 1)
+      await revealTool(M.page, 'display-panel-toggle', { timeout: READY_TIMEOUT_MS });
     const layout = await M.page.evaluate((vw) => {
       const right = [...document.querySelectorAll('[data-testid="topbar-right"] button')].map(
         (el) => {
@@ -1312,6 +1330,10 @@ async function runUiInteraction(browser, out, pages) {
     panels: await panelCount(page),
   };
   await setPanelOpen(page, false);
+
+  // #1488 — 단축 바 궤도선 버튼 (D3) 과 펼쳐진 우측 그룹 (D14 Tab 순서) 은 연구 모드에만 있다. 여기부터 연구 모드로 잰다.
+  await page.evaluate(() => window.__simStore.getState().setMode('research'));
+  await page.locator('[data-testid="toggle-orbits"]').waitFor({ timeout: READY_TIMEOUT_MS });
 
   // ── D3 — 패널 궤도선 ↔ 단축 바 궤도선 ↔ store ──
   const readOrbitSync = async () => {
@@ -1713,7 +1735,13 @@ async function runUiUrl(browser, out, pages) {
  * 「트리거가 움직였는가」 는 하네스 조건, 「닫혔는가」 는 제품 속성 (게이트).
  */
 async function runUiTriggerScroll(browser, out, pages) {
-  const W = await setupUiPage(browser, pages, UI_BASE, 'W-narrow', SCROLLER_VIEWPORT);
+  const W = await setupUiPage(
+    browser,
+    pages,
+    `${UI_BASE}&mode=research`,
+    'W-narrow',
+    SCROLLER_VIEWPORT,
+  );
   await recordBootCaps(W, out);
   const { page } = W;
   await setPanelOpen(page, true);
@@ -1747,7 +1775,13 @@ async function runUiTriggerScroll(browser, out, pages) {
  * 닫기」 판본은 닫는다 — 판별 축이 같다.
  */
 async function runUiRace(browser, out, pages) {
-  const Q = await setupUiPage(browser, pages, UI_BASE, 'Q-race', SCROLLER_VIEWPORT);
+  const Q = await setupUiPage(
+    browser,
+    pages,
+    `${UI_BASE}&mode=research`,
+    'Q-race',
+    SCROLLER_VIEWPORT,
+  );
   await recordBootCaps(Q, out);
   const { page } = Q;
   // 레이스의 재료가 실제로 생겼는지 센다 — 0 이면 이 환경에서 레이스를 재현할 수 없다 (전제 21). 재료는 「Tab 이

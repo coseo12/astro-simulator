@@ -1,7 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { J2000_JD } from '@astro-simulator/shared';
 import { time as timeApi } from '@astro-simulator/core';
-import { datetimeLocalToIsoUtc, formatUtcLabel, UTC_LABEL_EMPTY } from './sim-time-format';
+import {
+  datetimeLocalToIsoLocal,
+  datetimeLocalToIsoUtc,
+  formatSimClock,
+  formatSimDateKo,
+  formatSpeedKo,
+  formatUtcLabel,
+  UTC_LABEL_EMPTY,
+} from './sim-time-format';
 
 /** Date 가 표현하는 최대 절대 시각 [ms] (ECMAScript 명세 — ±1e8 일). */
 const MAX_DATE_MS = 8.64e15;
@@ -90,5 +98,64 @@ describe('datetimeLocalToIsoUtc (#1288 D5)', () => {
 
   it('JS Date 범위 밖 연도 → null', () => {
     expect(datetimeLocalToIsoUtc('300000-01-01T00:00')).toBeNull();
+  });
+});
+
+describe('사용자 시간대 표기 (#1488)', () => {
+  const jd = (y: number, m: number, d: number, h = 12, min = 0) =>
+    timeApi.dateToJulianDate(new Date(y, m - 1, d, h, min, 30));
+  const originalTz = process.env.TZ;
+  afterEach(() => {
+    process.env.TZ = originalTz;
+  });
+
+  it.each(['Asia/Seoul', 'America/Los_Angeles', 'UTC'])(
+    '%s — 날짜와 시각이 그 지역 달력과 같다',
+    (tz) => {
+      process.env.TZ = tz;
+      expect(formatSimDateKo(jd(2026, 12, 29, 0, 5))).toBe('2026년 12월 29일');
+      expect(formatSimDateKo(jd(2026, 12, 29, 23, 55))).toBe('2026년 12월 29일');
+      expect(formatSimClock(jd(2026, 12, 29, 9, 7))).toBe('09:07');
+      expect(datetimeLocalToIsoLocal('2030-06-01T09:30')).toBe(
+        new Date(2030, 5, 1, 9, 30).toISOString(),
+      );
+    },
+  );
+
+  it('같은 순간도 지역에 따라 날짜가 다르다', () => {
+    const moment = timeApi.dateToJulianDate(new Date('2026-12-28T20:00:30Z'));
+    process.env.TZ = 'Asia/Seoul';
+    expect(formatSimDateKo(moment)).toBe('2026년 12월 29일');
+    process.env.TZ = 'UTC';
+    expect(formatSimDateKo(moment)).toBe('2026년 12월 28일');
+  });
+
+  it('시각이 없거나 달력을 벗어나도 예외가 없다', () => {
+    expect(formatSimDateKo(null)).toBe(UTC_LABEL_EMPTY);
+    expect(formatSimClock(null)).toBe(UTC_LABEL_EMPTY);
+    expect(formatSimDateKo(jdOf(Date.UTC(12_000, 5, 1)))).toBe('12000년');
+    const bce = new Date(0);
+    bce.setUTCFullYear(-499, 5, 1);
+    expect(formatSimDateKo(jdOf(bce.getTime()))).toBe('기원전 500년');
+    const beyond = J2000_JD + EXTREME_YEARS * DAYS_PER_JULIAN_YEAR;
+    expect(formatSimDateKo(beyond)).toBe(`JD ${beyond.toFixed(1)}`);
+    expect(formatSimClock(beyond)).toBe(UTC_LABEL_EMPTY);
+    expect(datetimeLocalToIsoLocal('2030-13-01T00:00')).toBeNull();
+  });
+
+  it('빠르기 — 연구 모드 배속 버튼과 같은 값은 1단위로 읽힌다', () => {
+    const p = timeApi.TimeScalePreset;
+    expect(
+      [
+        p.REAL_TIME,
+        p.HOUR_PER_SEC,
+        p.DAY_PER_SEC,
+        p.MONTH_PER_SEC,
+        p.YEAR_PER_SEC,
+        p.DECADE_PER_SEC,
+        p.CENTURY_PER_SEC,
+      ].map(formatSpeedKo),
+    ).toEqual(['1초', '1시간', '1일', '1달', '1년', '10년', '100년']);
+    expect([-21_600, 604_800, 0.5].map(formatSpeedKo)).toEqual(['6시간', '7일', '0.5초']);
   });
 });

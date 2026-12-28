@@ -101,7 +101,8 @@ async function measure() {
   return withBrowser({}, async (browser) => {
     const page = await browser.newPage();
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
+    // #1488 — JD · renderer · 축척 글자 박스는 연구 모드에만 있다.
+    await page.goto(`${baseUrl}/?mode=research`, { waitUntil: 'networkidle' });
     await page.waitForTimeout(2000);
 
     // negative 입증 — 더미 미달 backing 을 주입한 chip 을 추가해 가드 fail 을 강제.

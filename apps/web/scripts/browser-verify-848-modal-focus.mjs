@@ -67,7 +67,11 @@ const record = (scenario, pass, detail) => {
 };
 
 async function boot(page) {
-  await bootstrapScene(page, { baseUrl: BASE_URL, query: '/?gpu=a&lod=auto', settleMs: SETTLE_MS });
+  await bootstrapScene(page, {
+    baseUrl: BASE_URL,
+    query: '/?gpu=a&lod=auto&mode=research',
+    settleMs: SETTLE_MS,
+  });
 }
 
 /** 트리거를 클릭해 모달을 연다 (부재 시 명시 throw — 가드가 조용히 통과하지 않도록). */

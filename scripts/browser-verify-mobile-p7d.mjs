@@ -188,7 +188,8 @@ await withBrowser(
       });
       page.on('pageerror', (e) => pageErrors.push(e.message));
 
-      await page.goto(`${baseUrl}/?bh=2`, { waitUntil: 'networkidle' });
+      // #1488 — JD 글자는 연구 모드에만 있다.
+      await page.goto(`${baseUrl}/?bh=2&mode=research`, { waitUntil: 'networkidle' });
       await page.waitForTimeout(1500);
       // JD 초기값 획득 → 재생 → 3초 후 증가 확인.
       const jdBefore = await page.evaluate(() =>

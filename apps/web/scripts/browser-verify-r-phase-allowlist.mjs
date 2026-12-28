@@ -144,7 +144,7 @@ async function setupPage(browser) {
  * 버튼 disabled 상태 검증.
  *
  * 단언:
- *   - allowlist 박제 body 는 [data-testid=focus-<id>] 가 disabled 아님 + aria-disabled='false' + data-r-phase-disabled='false'
+ *   - allowlist 박제 body 는 [data-testid=focus-<id>] 가 disabled 아님 + aria-disabled · data-r-phase-disabled 가 'true' 아님
  *   - allowlist 외 body 는 disabled + aria-disabled='true' + data-r-phase-disabled='true'
  */
 async function verifyButtonStates(page) {
@@ -158,7 +158,8 @@ async function verifyButtonStates(page) {
     const isDisabled = await btn.evaluate((el) => el.hasAttribute('disabled'));
     const ariaDisabled = await btn.getAttribute('aria-disabled');
     const dataDisabled = await btn.getAttribute('data-r-phase-disabled');
-    const pass = !isDisabled && ariaDisabled === 'false' && dataDisabled === 'false';
+    // #1488 — 행성 줄과 「더 보기」 는 갈 수 있는 천체만 보인다. 비활성 표시 속성 자체가 없다.
+    const pass = !isDisabled && ariaDisabled !== 'true' && dataDisabled !== 'true';
     results.push({
       body,
       expected: 'enabled',

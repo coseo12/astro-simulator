@@ -41,7 +41,7 @@ export const SEASONS_TOUR = {
   id: 'seasons',
   title: '계절은 왜 바뀌나',
   shortTitle: '계절',
-  summary: '태양과의 거리가 아니라 기울어진 자전축이 계절을 만드는 까닭',
+  summary: '기울어진 자전축이 계절을 만든다',
   steps: [
     {
       id: 'aphelion',

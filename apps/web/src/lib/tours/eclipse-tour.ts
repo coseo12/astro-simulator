@@ -29,7 +29,7 @@ export const ECLIPSE_TOUR = {
   id: 'eclipse',
   title: '일식은 왜 생기나',
   shortTitle: '일식',
-  summary: '달 그림자가 지구에 떨어지는 순간과, 매달 일식이 일어나지 않는 이유',
+  summary: '달 그림자가 지구에 떨어지는 순간',
   steps: [
     {
       id: 'alignment',

@@ -42,7 +42,7 @@ export const CONSTELLATION_TOUR = {
   id: 'constellations',
   title: '계절의 별자리',
   shortTitle: '별자리',
-  summary: '한밤에 보이는 별자리가 계절마다 바뀌는 까닭 (북반구 기준)',
+  summary: '밤하늘이 계절마다 바뀌는 까닭',
   steps: [
     {
       id: 'fixed-stars',

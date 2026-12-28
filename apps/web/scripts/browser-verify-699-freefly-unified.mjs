@@ -53,7 +53,7 @@
  * 환경변수: BASE_URL (기본 http://localhost:3000)
  */
 
-import { withBrowser } from '../../../scripts/browser-verify-utils.mjs';
+import { revealTool, withBrowser } from '../../../scripts/browser-verify-utils.mjs';
 
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:3000';
 const flags = { json: process.argv.slice(2).includes('--json') };
@@ -658,6 +658,7 @@ async function scenarioEntryAutoFocus(browser) {
     await boot(page);
     // default 진입(focus 없이도 탐색 버튼은 항상 활성 — #699 ADR §5-5). 실제 버튼 click 으로 진입해
     // 포커스가 버튼/BODY 에 남는 실 사용 경로를 재현한다 (page.evaluate/store action 아님).
+    await revealTool(page, 'focus-free-fly');
     await page.locator('[data-testid="focus-free-fly"]').click();
     await page.waitForTimeout(1500);
     // 진입 직후 activeElement 가 canvas 인지 — refocusCanvas() 자동 포커스 부여 검증.

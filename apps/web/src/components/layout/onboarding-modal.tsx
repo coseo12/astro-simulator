@@ -7,6 +7,7 @@ import { R_PHASE_BODY_ALLOWLIST } from '@astro-simulator/core';
 import { Modal } from '@/components/ui/modal';
 import { getOnboardingDismissed, markOnboardingDismissed } from '@/lib/onboarding-storage';
 import { parseTourParam } from '@/lib/tours/parse-tour-param';
+import { SIMPLE_MENU_ITEM } from './simple-ui';
 
 /**
  * #737 — 첫 진입 온보딩 + 조작 가이드 모달.
@@ -59,16 +60,19 @@ const EXPLORABLE_BODY_COUNT = R_PHASE_BODY_ALLOWLIST.length;
 
 /** 마우스·키보드 조작 안내 (데스크톱). */
 const POINTER_GUIDE: ReadonlyArray<{ action: string; how: string }> = [
-  { action: '천체 이동', how: '상단 단축 바의 천체 버튼 클릭' },
+  { action: '천체 이동', how: '아래쪽 행성 줄에서 고르기 (연구 모드는 위쪽 "천체" 메뉴)' },
   { action: '천체 선택', how: '화면의 천체를 직접 클릭 (같은 위치 반복 클릭 = 뒤 천체 순환)' },
-  { action: '줌', how: '마우스 휠 위/아래' },
+  { action: '줌', how: '마우스 휠 위/아래, 또는 오른쪽 + − 버튼' },
   { action: '회전', how: '드래그 또는 방향키 ←↑↓→' },
-  { action: '처음으로', how: '단축 바 "reset" 버튼' },
+  { action: '처음으로', how: '위쪽 "전체 보기" 버튼 (연구 모드는 "reset")' },
 ];
 
 /** 탐색(free-fly) 모드 조작 안내 (마우스·키보드 전용). */
 const FREE_FLY_GUIDE: ReadonlyArray<{ action: string; how: string }> = [
-  { action: '탐색 모드 진입', how: '단축 바 "탐색" 버튼, 또는 천체 선택 중 Esc' },
+  {
+    action: '자유 시점 진입',
+    how: '"⋯" 메뉴의 "자유 시점" (연구 모드는 "탐색"), 또는 천체 선택 중 Esc',
+  },
   { action: '이동', how: 'W/S 전후진 · A/D 좌우 · Q/E 상하' },
   { action: '패닝', how: '우클릭 드래그' },
   { action: '줌', how: '마우스 휠' },
@@ -76,7 +80,10 @@ const FREE_FLY_GUIDE: ReadonlyArray<{ action: string; how: string }> = [
 
 /** 터치(모바일) 조작 안내 — WASD/우클릭 대신 터치 제스처. */
 const TOUCH_GUIDE: ReadonlyArray<{ action: string; how: string }> = [
-  { action: '천체 이동', how: '상단 단축 바의 천체 버튼 탭' },
+  {
+    action: '천체 이동',
+    how: '아래쪽 행성 줄을 옆으로 밀어 고르기 (연구 모드는 위쪽 "천체" 메뉴)',
+  },
   { action: '천체 선택', how: '화면의 천체를 탭' },
   { action: '줌', how: '두 손가락 핀치 (오므리기/벌리기)' },
   { action: '회전', how: '한 손가락 드래그' },
@@ -103,7 +110,7 @@ function GuideTable({
   );
 }
 
-export function OnboardingModal() {
+export function OnboardingModal({ menuItem = false }: { menuItem?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
 
@@ -144,13 +151,21 @@ export function OnboardingModal() {
         data-testid="onboarding-button"
         title="조작 가이드 (천체 이동 / 선택 / 줌 / 탐색)"
         aria-label="조작 가이드 열기"
-        className="num text-caption shrink-0 whitespace-nowrap max-[1536px]:inline-flex max-[1536px]:items-center bg-bg-surface/80 backdrop-blur border border-border-subtle rounded-sm px-2 py-1 text-fg-secondary hover:bg-bg-elevated transition-colors"
+        className={
+          menuItem
+            ? SIMPLE_MENU_ITEM
+            : 'num text-caption shrink-0 whitespace-nowrap max-[1536px]:inline-flex max-[1536px]:items-center bg-bg-surface/80 backdrop-blur border border-border-subtle rounded-sm px-2 py-1 text-fg-secondary hover:bg-bg-elevated transition-colors'
+        }
         style={{ transitionDuration: 'var(--duration-fast)' }}
       >
         {/* #1281 — 1536 미만은 아이콘만, 라벨은 `sr-only` 로 접근 가능한 이름 보존 (계약 D5 · D9(d)). 모바일 세로 눌림뿐 아니라
             Linux 폰트(CI ubuntu)의 1280 에서 우측 그룹이 넘쳐 `?` 가 화면 밖으로 밀렸다 (PR #1283 CI 실측 우단 1286.6). */}
-        <Keyboard size={14} aria-hidden="true" className="min-[1536px]:hidden" />
-        <span className="max-[1536px]:sr-only">조작 가이드</span>
+        <Keyboard
+          size={menuItem ? 16 : 14}
+          aria-hidden="true"
+          className={menuItem ? undefined : 'min-[1536px]:hidden'}
+        />
+        <span className={menuItem ? undefined : 'max-[1536px]:sr-only'}>조작 가이드</span>
       </button>
 
       <Modal
@@ -165,8 +180,8 @@ export function OnboardingModal() {
       >
         <p className="text-caption text-fg-secondary mb-5">
           태양계 시뮬레이터에 오신 걸 환영합니다. 아래 조작으로 {EXPLORABLE_BODY_COUNT}개 천체를
-          자유롭게 둘러볼 수 있습니다. 이 안내는 우측 상단 &quot;조작 가이드&quot; 버튼(모바일은
-          &quot;⋯&quot; 메뉴 안)으로 언제든 다시 볼 수 있습니다.
+          자유롭게 둘러볼 수 있습니다. 이 안내는 오른쪽 위 &quot;⋯&quot; 메뉴의 &quot;조작
+          가이드&quot;에서 언제든 다시 볼 수 있습니다.
         </p>
 
         <section className="mb-5">
@@ -175,7 +190,7 @@ export function OnboardingModal() {
         </section>
 
         <section className="mb-5 pt-4 border-t border-border-subtle">
-          <h3 className="text-body-sm text-fg-secondary mb-2">탐색 모드 (자유시점)</h3>
+          <h3 className="text-body-sm text-fg-secondary mb-2">자유 시점</h3>
           <GuideTable rows={FREE_FLY_GUIDE} testId="onboarding-freefly-guide" />
         </section>
 

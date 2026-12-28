@@ -15,7 +15,12 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { clickFocusBody, pressTimePlay, withBrowser } from './browser-verify-utils.mjs';
+import {
+  clickFocusBody,
+  pressTimePlay,
+  withBrowser,
+  clickTimePreset,
+} from './browser-verify-utils.mjs';
 
 const baseUrl = process.argv[2] ?? 'http://localhost:3001';
 const MIN_FPS = 30; // 헤드리스 Chromium 하드웨어 가속 제한 — 실 브라우저 60 기대
@@ -66,12 +71,12 @@ await withBrowser({}, async (browser) => {
   // 2. 재생 ×1일/초 (기본)
   // P7-E #210 — silent-fail 방지.
   await pressTimePlay(page, { skipIfAbsent: true });
-  await page.click('[data-testid="time-preset-1d"]').catch(() => {});
+  await clickTimePreset(page, '1d').catch(() => {});
   await page.waitForTimeout(300);
   scenarios.push({ name: '재생 ×1일/초', fps: await measureFps(SCENARIO_DURATION_MS) });
 
   // 3. 재생 ×1년/초
-  await page.click('[data-testid="time-preset-1y"]').catch(() => {});
+  await clickTimePreset(page, '1y').catch(() => {});
   await page.waitForTimeout(300);
   scenarios.push({ name: '재생 ×1년/초', fps: await measureFps(SCENARIO_DURATION_MS) });
 

@@ -1,6 +1,7 @@
 'use client';
 
 import { useSimStore } from '@/store/sim-store';
+import { isSimpleLayout } from './simple-ui';
 
 /**
  * 코너 HUD — 반투명 + 블러. 좌상 시각, 우상 렌더러/FPS, 상단 중앙 알림.
@@ -11,6 +12,9 @@ import { useSimStore } from '@/store/sim-store';
  *   - 데이터 출처 Tier 는 카드의 한 줄로 옮겼고 데이터 파일 루트 `tier` 에서 읽는다 (계약 D8).
  */
 export function HudCorners() {
+  const mode = useSimStore((s) => s.mode);
+  // #1488 — 관찰 · 교육 모드는 JD 와 렌더러 이름을 보이지 않는다. 오류 · 불러오는 중 · URL 로 켠 측정 배지는 남는다.
+  const simple = isSimpleLayout(mode);
   const renderer = useSimStore((s) => s.rendererKind);
   const engineError = useSimStore((s) => s.engineError);
   const engineNotice = useSimStore((s) => s.engineNotice);
@@ -34,7 +38,7 @@ export function HudCorners() {
         data-testid="hud-top-left"
         className="absolute top-14 left-2 flex flex-col gap-1 text-caption num text-fg-secondary pointer-events-none"
       >
-        {julianDate !== null && (
+        {!simple && julianDate !== null && (
           <div data-hud-chip className="hud-chip px-2 py-1">
             JD {julianDate.toFixed(3)}
           </div>
@@ -45,15 +49,19 @@ export function HudCorners() {
       <div
         data-testid="hud-top-right"
         data-r1-region="hud-top-right"
-        className="absolute top-14 right-2 flex flex-col gap-1 text-caption num text-fg-secondary items-end pointer-events-none"
+        className={`absolute ${simple ? 'top-16' : 'top-14'} right-2 flex flex-col gap-1 text-caption num text-fg-secondary items-end pointer-events-none`}
       >
-        <div data-hud-chip className="hud-chip px-2 py-1">
-          {engineError
-            ? `ERR · ${engineError}`
-            : renderer
-              ? `renderer · ${renderer}`
-              : 'initializing…'}
-        </div>
+        {(!simple || engineError || !renderer) && (
+          <div data-hud-chip className="hud-chip px-2 py-1">
+            {engineError
+              ? `${simple ? '화면을 그리지 못했습니다' : 'ERR'} · ${engineError}`
+              : renderer
+                ? `renderer · ${renderer}`
+                : simple
+                  ? '불러오는 중…'
+                  : 'initializing…'}
+          </div>
+        )}
         {showFps && fps !== null && (
           <div data-testid="hud-fps" data-hud-chip className="hud-chip px-2 py-1">
             {Math.round(fps)} fps
@@ -73,7 +81,7 @@ export function HudCorners() {
           data-testid="engine-notice"
           data-notice-key={engineNotice.key}
           role="status"
-          className="absolute top-14 left-1/2 -translate-x-1/2 max-w-md text-caption num text-fg-primary bg-bg-surface/90 backdrop-blur px-3 py-1.5 rounded-sm border border-border-subtle flex items-center gap-2"
+          className={`absolute ${mode === 'observe' ? 'top-[112px] md:top-16' : simple ? 'top-16' : 'top-14'} left-1/2 -translate-x-1/2 z-[calc(var(--z-hud)_+_2)] w-max max-w-[min(28rem,calc(100vw-1rem))] text-caption num text-fg-primary bg-bg-surface/90 backdrop-blur px-3 py-1.5 rounded-sm border border-border-subtle flex items-center gap-2`}
         >
           <span>{engineNotice.message}</span>
           <button
