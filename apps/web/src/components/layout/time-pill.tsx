@@ -30,6 +30,9 @@ const PANEL_BUTTON =
 const PANEL_BUTTON_ON = 'border-primary/40 bg-primary/20 text-fg-primary';
 const PANEL_BUTTON_OFF = 'border-border-subtle text-fg-secondary hover:bg-bg-elevated';
 
+/** 낮은 화면에서 날짜를 고르는 동안 숨긴다 — 입력이 이 줄 안으로 들어와 칸이 높아지지 않는다 (투어 카드가 놓일 자리를 남긴다). */
+const HIDE_WHILE_PICKING = '[@media(max-height:480px)]:hidden';
+
 /** 시간 줄과 펼친 칸의 간격 (px) — 아래 `gap-1.5`. */
 const PANEL_GAP_PX = 6;
 
@@ -59,6 +62,7 @@ export function TimePill({ playback, atTop }: { playback: TimePlayback; atTop: b
   const panelId = useId();
   const reverse = nextScale < 0;
   const speed = Math.abs(nextScale);
+  const whilePicking = picking ? HIDE_WHILE_PICKING : '';
   const PanelIcon = expanded === atTop ? ChevronUp : ChevronDown;
 
   const panel = expanded ? (
@@ -75,7 +79,7 @@ export function TimePill({ playback, atTop }: { playback: TimePlayback; atTop: b
           data-testid="time-reverse"
           aria-pressed={reverse}
           onClick={toggleReverse}
-          className={`${PANEL_BUTTON} ${reverse ? PANEL_BUTTON_ON : PANEL_BUTTON_OFF}`}
+          className={`${PANEL_BUTTON} ${reverse ? PANEL_BUTTON_ON : PANEL_BUTTON_OFF} ${whilePicking}`}
         >
           <Rewind size={14} aria-hidden="true" className="max-sm:hidden" />
           거꾸로
@@ -90,18 +94,26 @@ export function TimePill({ playback, atTop }: { playback: TimePlayback; atTop: b
         >
           날짜 고르기
         </button>
-        <TimeEventsButton labeled />
+        <span className={`contents ${whilePicking}`}>
+          <TimeEventsButton labeled />
+        </span>
         <button
           type="button"
           data-testid="time-now-panel"
           onClick={jumpToNow}
-          className={`${PANEL_BUTTON} ${PANEL_BUTTON_OFF} md:hidden`}
+          className={`${PANEL_BUTTON} ${PANEL_BUTTON_OFF} md:hidden ${whilePicking}`}
         >
           지금
         </button>
-        <TimeClock />
+        <span className={`ml-auto ${whilePicking}`}>
+          <TimeClock />
+        </span>
+        {picking ? (
+          <div className="basis-full [@media(max-height:480px)]:-my-2 [@media(max-height:480px)]:basis-auto">
+            <DateTimePicker local />
+          </div>
+        ) : null}
       </div>
-      {picking ? <DateTimePicker local /> : null}
     </div>
   ) : null;
 
@@ -191,7 +203,7 @@ function TimeDate() {
   return (
     <span
       data-testid="time-date"
-      className="min-w-[8.75rem] whitespace-nowrap px-1.5 text-center text-body-sm tabular-nums text-fg-primary"
+      className="min-w-[8.75rem] whitespace-nowrap px-1.5 max-[359px]:min-w-0 max-[359px]:px-0.5 text-center text-body-sm tabular-nums text-fg-primary"
     >
       {text}
     </span>
@@ -203,7 +215,7 @@ function TimeClock() {
   return (
     <span
       data-testid="time-clock"
-      className="ml-auto whitespace-nowrap text-caption tabular-nums text-fg-secondary"
+      className="whitespace-nowrap text-caption tabular-nums text-fg-secondary"
     >
       {text}
     </span>
