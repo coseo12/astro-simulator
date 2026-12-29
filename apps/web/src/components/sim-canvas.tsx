@@ -3,7 +3,6 @@
 import {
   SimulationCore,
   scene as sceneApi,
-  time as timeApi,
   gpu as gpuApi,
   coords as coordsApi,
   ephemeris as ephemerisApi,
@@ -69,6 +68,7 @@ import { overviewView } from '@/lib/overview-view';
 import { ECLIPTIC_NORTH_VIEW_UP, sunlitView, toParentOverOrbit } from '@/lib/sunlit-view';
 import { getBodyScale, getBodyScaleForP, DEFAULT_BODY_SCALE_P } from '@/constants/body-scale';
 import { parseBodyScaleP } from '@/core/parse-body-scale-p';
+import { parseStartJd } from '@/core/parse-start-jd';
 // #1234 C2-H3 — 부팅 단계 계측 (dev 전용 기록기. prod 에서는 호출이 즉시 반환하고
 // `window.__bootPhases` 는 정의되지 않는다 — boot-phases.ts §계약).
 import { markBootPhase, nextBootChain } from '@/core/boot-phases';
@@ -600,8 +600,8 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
       onBootPhase: markPhase,
       // #1444 — 셰이더 변환기를 앱에서 직접 제공한다 (값은 next.config.mjs 가 빌드 때 넣는다).
       shaderCompilerBaseUrl: process.env.NEXT_PUBLIC_SHADER_COMPILER_BASE_URL,
-      // #1469 — 접속한 순간의 시각에서 시작한다. URL `?t=` · 투어가 있으면 url-sync · 투어 컨트롤러가 그 시각으로 옮긴다.
-      initialJulianDate: timeApi.dateToJulianDate(new Date()),
+      // #1469 — URL `?t=` 의 시각, 없으면 접속한 순간에서 시작한다. 투어는 컨트롤러가 그 시각으로 옮긴다.
+      initialJulianDate: parseStartJd(window.location.search, new Date()),
     });
     // Babylon이 기본 tabindex=1을 설정 — a11y(WCAG 2.4.3) 권고상 양수 금지.
     // 아래 `canvasTabIndex` 지정과 **이중 방어** — 여기 setAttribute 만으로는 engine 기동 전

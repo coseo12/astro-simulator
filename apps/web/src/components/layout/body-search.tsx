@@ -15,6 +15,7 @@ import { Modal } from '@/components/ui/modal';
 import { useSimCommand } from '@/core/sim-context';
 import { kindLabel } from '@/lib/body-info';
 import { searchBodies } from '@/lib/body-search';
+import { SIMPLE_BUTTON } from './simple-ui';
 
 /** 단축키 안내 문구 — 트리거 title · 대화상자 안내가 같은 문자열을 쓴다. */
 const SHORTCUT_HINT = '/ · Ctrl+K';
@@ -72,7 +73,7 @@ function isSlash(e: KeyboardEvent): boolean {
  *   - **`/`** — 편집 요소 포커스 중에는 단축키로 보지 않는다 (글자 입력). Ctrl/⌘+K 는 편집 요소에서도 연다.
  *     한글 조합 중(`isComposing`)인 키는 단축키로 보지 않는다.
  */
-export function BodySearch() {
+export function BodySearch({ labeled = false }: { labeled?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -170,20 +171,29 @@ export function BodySearch() {
       <button
         type="button"
         data-testid="body-search-trigger"
-        aria-label="천체 검색"
+        aria-label={labeled ? '천체 찾기' : '천체 검색'}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-keyshortcuts="/ Control+K Meta+K"
         title={`천체 검색 (${SHORTCUT_HINT})`}
         onClick={openSearch}
-        className={`num text-mini min-w-6 min-h-6 shrink-0 px-1 py-0.5 rounded-sm border inline-flex items-center justify-center transition-colors ${
-          open
-            ? 'bg-primary/20 text-fg-primary border-primary/40'
-            : 'bg-bg-surface/80 text-fg-secondary border-border-subtle hover:bg-bg-elevated'
-        }`}
+        className={
+          labeled
+            ? SIMPLE_BUTTON
+            : `num text-mini min-w-6 min-h-6 shrink-0 px-1 py-0.5 rounded-sm border inline-flex items-center justify-center transition-colors ${
+                open
+                  ? 'bg-primary/20 text-fg-primary border-primary/40'
+                  : 'bg-bg-surface/80 text-fg-secondary border-border-subtle hover:bg-bg-elevated'
+              }`
+        }
         style={{ transitionDuration: 'var(--duration-fast)' }}
       >
-        <Search size={14} aria-hidden="true" />
+        <Search size={labeled ? 16 : 14} aria-hidden="true" />
+        {labeled ? (
+          <>
+            천체<span className="max-lg:hidden">찾기</span>
+          </>
+        ) : null}
       </button>
       <Modal
         open={open}

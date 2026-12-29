@@ -121,7 +121,9 @@ const { fps200, fps10k, bigErrs, rendererInFallback } = await withBrowser(
     page2.on('console', (m) => {
       if (m.type() === 'error') consoleErrors2.push(m.text());
     });
-    await page2.goto(`${baseUrl}/?engine=webgpu&belt=500`, { waitUntil: 'networkidle' });
+    await page2.goto(`${baseUrl}/?engine=webgpu&belt=500&mode=research`, {
+      waitUntil: 'networkidle',
+    });
     await page2.waitForTimeout(2000);
     const hud = (await page2.textContent('[data-testid="hud-top-right"]')) ?? '';
     const rendererInFallback = hud.match(/renderer\s*·\s*(\w+)/)?.[1];

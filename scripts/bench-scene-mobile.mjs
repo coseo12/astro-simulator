@@ -21,7 +21,7 @@ import { devices } from 'playwright';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { pressTimePlay, withBrowser } from './browser-verify-utils.mjs';
+import { pressTimePlay, withBrowser, clickTimePreset } from './browser-verify-utils.mjs';
 
 const baseUrl = process.argv[2] ?? 'http://localhost:3001';
 const SAMPLE_MS = Number(process.env.BENCH_SAMPLE_MS ?? 10_000);
@@ -75,7 +75,7 @@ const { vvFps, yoshidaFps } = await withBrowser(
       await page.waitForTimeout(2000);
       // P7-E #210 — silent-fail 방지.
       await pressTimePlay(page, { skipIfAbsent: true });
-      await page.click('[data-testid="time-preset-1y"]').catch(() => {});
+      await clickTimePreset(page, '1y').catch(() => {});
       await page.waitForTimeout(500);
       return measureFps(SAMPLE_MS);
     }

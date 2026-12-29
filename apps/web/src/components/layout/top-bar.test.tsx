@@ -102,6 +102,7 @@ describe('TopBar — 자동 숨김', () => {
  * 상태 · 속성 · 리스너 배선만 본다 (실제 375 · 360 배치는 실 브라우저 검증 — PR 기록).
  */
 describe('TopBar — 오버플로 메뉴 (#1313)', () => {
+  beforeEach(() => useSimStore.setState({ mode: 'research' }));
   const toggle = () => screen.getByTestId('topbar-overflow-toggle');
   const group = () => screen.getByTestId('topbar-right');
   const renderBar = () =>
@@ -224,7 +225,64 @@ describe('TopBar — 오버플로 메뉴 (#1313)', () => {
     canvas.remove();
   });
 
+  it('#1488 — 빠르기 · 「더 보기」 메뉴가 떠 있으면 Esc 를 양보한다', () => {
+    renderBar();
+    fireEvent.click(toggle());
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    document.body.appendChild(menu);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true');
+    menu.remove();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('#1488 — 이미 자유 시점일 때 「자유 시점」 을 다시 눌러도 닫힌다', () => {
+    useSimStore.setState({ mode: 'observe', freeFlyMode: true });
+    render(<TopBar right={<button type="button" data-testid="focus-free-fly" />} />);
+    fireEvent.click(toggle());
+    fireEvent.click(screen.getByTestId('focus-free-fly'));
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+    useSimStore.setState({ freeFlyMode: false });
+  });
+
+  it('#1488 — 목록의 버튼으로 자유 시점에 들어가면 닫고 포커스를 「⋯」 로 돌린다', () => {
+    useSimStore.setState({ mode: 'observe', freeFlyMode: false });
+    render(<TopBar right={<button type="button" data-testid="focus-free-fly" />} />);
+    fireEvent.click(toggle());
+    screen.getByTestId('focus-free-fly').focus();
+    act(() => useSimStore.setState({ freeFlyMode: true }));
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(toggle());
+    act(() => useSimStore.setState({ freeFlyMode: false }));
+  });
+
+  it('#1488 — 관찰 모드는 모든 폭에서 「⋯」 하나로 접고, 목록 밖의 화면 버튼을 누르면 닫는다', () => {
+    useSimStore.setState({ mode: 'observe' });
+    render(
+      <div>
+        <TopBar right={<button type="button">안</button>} />
+        <button type="button" data-testid="scene-button">
+          밖
+        </button>
+      </div>,
+    );
+    expect(toggle().className).not.toContain('sm:hidden');
+    expect(group().className.split(/\s+/)).toContain('hidden');
+    fireEvent.click(toggle());
+    expect(group().className.split(/\s+/)).not.toContain('hidden');
+    fireEvent.pointerDown(screen.getByText('안'));
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true');
+    // 모달 · 표시 패널은 화면 밖 (portal) 이라 닫지 않는다.
+    fireEvent.pointerDown(document.body);
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.pointerDown(screen.getByTestId('scene-button'));
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('열린 동안 관찰 모드 자동 숨김을 억제한다', () => {
+    useSimStore.setState({ mode: 'observe' });
     renderBar();
     fireEvent.click(toggle());
     act(() => {

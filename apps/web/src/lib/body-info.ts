@@ -7,7 +7,7 @@ import { AU } from '@astro-simulator/shared';
  *
  * 연구 모드 우 패널(`celestial-info-panel.tsx`)과 관찰 모드 정보 카드(`body-info-card.tsx`)가
  * 같은 라벨·조회·주기 계산·차단 문구를 쓰도록 패널에서 추출했다 (이슈 #1281 §재사용 대상).
- * 카드 전용 사람 단위 포맷터(km 한국어 단위 · AU · 반지름 · 조사)도 여기 둔다.
+ * 카드 전용 사람 단위 포맷터(km 한국어 단위 · 지구와 견준 크기 · 주기)도 여기 둔다.
  */
 
 export type LoadedCelestialBody = ephemeris.LoadedCelestialBody;
@@ -97,8 +97,6 @@ const MAN = 1e4; // 만
 const EOK = 1e8; // 억
 /** 이 값 미만의 「만」 단위는 소수 1자리 (38.4만), 이상은 정수 콤마 (5,791만). */
 const MAN_DECIMAL_LIMIT = 1e6;
-/** 반지름이 이 값(km) 미만이면 소수 1자리 (5.5 km). */
-const RADIUS_DECIMAL_LIMIT_KM = 100;
 
 /** 정수 천 단위 콤마. `toLocaleString` 은 런타임 ICU 유무에 따라 출력이 갈려 쓰지 않는다. */
 export function groupThousands(n: number): string {
@@ -140,31 +138,29 @@ export function formatSunDistance(meters: number, auDigits = AU_DISPLAY_DIGITS):
   return `${(meters / AU).toFixed(auDigits)} AU · ${formatKmKo(meters / 1000)}`;
 }
 
-/** 반지름 — km. 100 미만 소수 1자리, 이상 정수 콤마. 입력은 m. */
-export function formatRadiusKm(meters: number): string {
-  const km = meters / 1000;
-  if (km < RADIUS_DECIMAL_LIMIT_KM) return `${km.toFixed(1)} km`;
-  return `${groupThousands(km)} km`;
+// ---------------------------------------------------------------------------
+// 관찰 모드 카드 — 지구와 견준 값 (#1488)
+// ---------------------------------------------------------------------------
+
+/** 지구 지름의 이 배수 미만이면 분수로 적는다 — 「0.0009배」 는 읽히지 않는다. */
+const SIZE_FRACTION_LIMIT = 0.1;
+
+/** 크기 — `지구 지름의 9.4배` · `지구 지름의 1/13`. 지구 자신은 지름을 km 로. 입력은 반지름 m. */
+export function formatSizeVsEarth(radiusM: number, earthRadiusM: number): string {
+  const ratio = radiusM / earthRadiusM;
+  if (ratio === 1) return `지름 ${groupThousands((2 * radiusM) / 1000)} km`;
+  if (ratio >= 10) return `지구 지름의 ${groupThousands(ratio)}배`;
+  if (ratio >= 1) return `지구 지름의 ${ratio.toFixed(1)}배`;
+  if (ratio >= SIZE_FRACTION_LIMIT) return `지구 지름의 ${ratio.toFixed(2)}배`;
+  return `지구 지름의 1/${groupThousands(1 / ratio)}`;
 }
 
-const HANGUL_SYLLABLE_START = 0xac00;
-const HANGUL_SYLLABLE_END = 0xd7a3;
-const JONGSEONG_COUNT = 28;
-/** 종성 인덱스 8 = ㄹ. 「ㄹ」 받침 뒤에는 「으로」가 아니라 「로」가 온다. */
-const JONGSEONG_RIEUL = 8;
-
-/**
- * 「(으)로」 조사 — 받침이 있고 ㄹ 이 아니면 `으로`, 그 밖은 `로`.
- * 마지막 글자가 한글 음절이 아니면 `(으)로` (추측하지 않는다).
- */
-export function josaRo(word: string): string {
-  const last = word.charCodeAt(word.length - 1);
-  if (!(last >= HANGUL_SYLLABLE_START && last <= HANGUL_SYLLABLE_END)) return '(으)로';
-  const jong = (last - HANGUL_SYLLABLE_START) % JONGSEONG_COUNT;
-  return jong === 0 || jong === JONGSEONG_RIEUL ? '로' : '으로';
-}
-
-/** 위성 카드의 모체 거리 라벨 — `지구로부터 거리` / `목성으로부터 거리`. */
-export function parentDistanceLabel(parentNameKo: string): string {
-  return `${parentNameKo}${josaRo(parentNameKo)}부터 거리`;
+/** 주기 — `29.4년` · `365일` · `27.3일` · `559년`. */
+export function formatPeriodKo(seconds: number): string {
+  const days = seconds / SECONDS_PER_DAY;
+  const years = days / DAYS_PER_YEAR;
+  if (years >= 100) return `${groupThousands(years)}년`;
+  if (years >= 1.5) return `${years.toFixed(1)}년`;
+  if (days >= 100) return `${groupThousands(days)}일`;
+  return `${days.toFixed(1)}일`;
 }

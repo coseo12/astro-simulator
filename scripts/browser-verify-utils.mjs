@@ -111,6 +111,59 @@ export async function clickFocusBody(page, bodyId, options = {}) {
 }
 
 /**
+ * 상단 오른쪽 도구 (`testId`) 를 누를 수 있게 한다 (#1488).
+ *
+ * 관찰 · 교육 모드는 모든 폭에서, 연구 모드는 모바일에서 이 도구들이 「⋯」 뒤에 접혀 있다. 이미 보이면 아무것도 하지
+ * 않는다. 도구가 DOM 에 없거나 「⋯」 를 열어도 안 보이면 throw 한다 (조용한 통과 금지 — #1209).
+ *
+ * @returns 「⋯」 를 이 호출이 열었는지
+ */
+export async function revealTool(page, testId, options = {}) {
+  const timeout = options.timeout ?? 2000;
+  const tool = page.locator(`[data-testid="${testId}"]`);
+  if ((await tool.count()) === 0) {
+    throw new Error(`[browser-verify-utils] data-testid="${testId}" 부재 — 상단 도구 회귀 가능성`);
+  }
+  if (await tool.isVisible()) return false;
+  await clickTestId(page, 'topbar-overflow-toggle', { timeout, reason: '「⋯」 메뉴 회귀 가능성' });
+  await tool.waitFor({ state: 'visible', timeout });
+  return true;
+}
+
+/**
+ * 모드 버튼으로 모드를 바꾼다 (#1488) — 연구 모드는 버튼 그룹, 관찰 · 교육 모드와 모바일은 메뉴다.
+ */
+export async function switchUiMode(page, mode, options = {}) {
+  const timeout = options.timeout ?? 2000;
+  const button = page.locator(`[data-testid="mode-${mode}"]`);
+  if ((await button.count()) > 0 && (await button.isVisible())) {
+    await button.click({ timeout });
+    return;
+  }
+  await clickTestId(page, 'mode-menu-trigger', { timeout, reason: '모드 메뉴 회귀 가능성' });
+  await clickTestId(page, `mode-menu-${mode}`, { timeout, reason: '모드 항목 회귀 가능성' });
+}
+
+/**
+ * 재생 빠르기를 고른다 (#1488) — 연구 모드는 버튼 줄, 관찰 · 교육 모드는 「1초에 …」 메뉴 항목이다. testid 는 같다.
+ *
+ * @param preset `1s` · `1h` · `1d` · `1M` · `1y` · `10y` · `100y`
+ */
+export async function clickTimePreset(page, preset, options = {}) {
+  const testId = `time-preset-${preset}`;
+  if ((await page.locator(`[data-testid="${testId}"]`).count()) === 0) {
+    await clickTestId(page, 'time-speed-trigger', {
+      timeout: options.timeout,
+      reason: '빠르기 메뉴 회귀 가능성',
+    });
+  }
+  return clickTestId(page, testId, {
+    timeout: options.timeout,
+    reason: '빠르기 항목 회귀 가능성',
+  });
+}
+
+/**
  * `[data-testid="time-play"]` 버튼을 pre-assert 후 클릭.
  *
  * 셀렉터 부재 시 `Error` throw — 기존 `.catch(() => {})` 로 silent 삼키던 패턴을

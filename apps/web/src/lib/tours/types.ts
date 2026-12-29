@@ -31,7 +31,10 @@ export interface TourStep {
   /** 안정 id (테스트 · 문안 참조용). URL `step` 은 1-based 인덱스다. */
   id: string;
   title: string;
-  /** 설명 2~4 문장 — 375 바텀시트에서 접지 않고 읽히는 길이 (DoD E11 — `TOUR_BODY_MAX_CHARS`). */
+  /**
+   * 설명 2~4 문장 — 375 바텀시트에서 접지 않고 읽히는 길이 (DoD E11 — `TOUR_BODY_MAX_CHARS`).
+   * 단계 시각의 날짜는 직접 적지 않고 `{date}` 로 쓴다 — 시간 줄이 사용자 시간대라 고정 날짜는 하루 어긋난다 (#1488).
+   */
   body: string;
   camera: TourCamera;
   /** 생략 = 시각 유지. */
@@ -59,6 +62,9 @@ export interface TourDef {
   summary: string;
   steps: readonly TourStep[];
 }
+
+/** 본문에서 단계 시각의 날짜가 들어갈 자리 (#1488). */
+export const TOUR_DATE_TOKEN = '{date}';
 
 /** 본문 최대 글자 수 (DoD E11 — 375 바텀시트 접힘 없이 읽힘. PR1 실측 후 재조정 가능). */
 export const TOUR_BODY_MAX_CHARS = 160;

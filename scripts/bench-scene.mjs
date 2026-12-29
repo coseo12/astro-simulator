@@ -40,9 +40,9 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import {
   clickFocusBody,
-  clickTestId,
   setTimePlayback,
   withBrowser,
+  clickTimePreset,
 } from './browser-verify-utils.mjs';
 import { REGRESSION_RATIO, judgeReport } from './bench-judge.mjs';
 
@@ -113,7 +113,9 @@ function reportMeasurementFailure(error) {
  * 시나리오 prep 셀렉터 계약 (#1209 과업 1).
  *
  * **필수 (부재 = 측정 실패)** — `clickTestId` pre-assert 로 throw:
- *   `time-preset-1d` · `time-preset-1y` · `body-menu-trigger`
+ *   `time-speed-trigger` · `body-menu-trigger`
+ *   ⚠️ #1488 — 관찰 모드의 빠르기 버튼은 메뉴 항목 `time-preset-*` 다 (닫히면 언마운트). 항목은 prep 의
+ *      `clickTimePreset` 이 메뉴를 연 뒤 단언한다 (부재 = throw).
  *   ⚠️ #1281 — 천체 바로가기는 「천체 ▾」 메뉴 항목 `focus-${id}` 가 됐고 (`body-menu.tsx`), 메뉴는
  *      닫히면 **언마운트**된다. 그래서 부팅 직후 단언 대상은 항목이 아니라 트리거다. 항목 `focus-earth` ·
  *      `focus-neptune` 의 존재는 prep 의 `clickFocusBody` 가 메뉴를 연 뒤 단언한다 (부재 = throw) — 여기서
@@ -126,7 +128,7 @@ function reportMeasurementFailure(error) {
  *
  * 이 목록 밖에 `.catch(() => {})` 를 새로 들이지 않는다.
  */
-const REQUIRED_TESTIDS = Object.freeze(['time-preset-1d', 'time-preset-1y', 'body-menu-trigger']);
+const REQUIRED_TESTIDS = Object.freeze(['time-speed-trigger', 'body-menu-trigger']);
 
 /**
  * prep 클릭 타임아웃 — **새 임계가 아니라 변경 전 값의 명시**다.
@@ -147,7 +149,7 @@ const PREP_CLICK_TIMEOUT_MS = 30_000;
 /**
  * 부팅 직후 필수 셀렉터 전건 존재를 단언한다 (fail-fast).
  *
- * 각 prep 의 `clickTestId` 가 이미 pre-assert 하지만, 그건 **2분짜리 측정 도중**에
+ * 각 prep 의 클릭 헬퍼가 이미 pre-assert 하지만, 그건 **2분짜리 측정 도중**에
  * 터진다. 여기서 먼저 걸러야 「어느 시나리오까지는 유효했나」를 따질 필요가 없다.
  */
 async function assertRequiredTestIds(page) {
@@ -207,7 +209,7 @@ const { scenarios, nBody } = await withBrowser(
     //   `time-play`/`time-pause` 토글 쌍에만 해당하는 성질이었고 (위 `REQUIRED_TESTIDS`
     //   선언부의 §시나리오 prep 셀렉터 계약), preset/focus 는 상시 렌더되는 상수
     //   셀렉터라 부재 = 회귀다.
-    const click = (testId) => clickTestId(page, testId, { timeout: PREP_CLICK_TIMEOUT_MS });
+    const speed = (preset) => clickTimePreset(page, preset, { timeout: PREP_CLICK_TIMEOUT_MS });
     const playback = (mode) => setTimePlayback(page, mode, { timeout: PREP_CLICK_TIMEOUT_MS });
     const focusBody = (bodyId) => clickFocusBody(page, bodyId, { timeout: PREP_CLICK_TIMEOUT_MS });
     const steps = [
@@ -216,10 +218,10 @@ const { scenarios, nBody } = await withBrowser(
         name: 'play-1d',
         prep: async () => {
           await playback('playing');
-          await click('time-preset-1d');
+          await speed('1d');
         },
       },
-      { name: 'play-1y', prep: () => click('time-preset-1y') },
+      { name: 'play-1y', prep: () => speed('1y') },
       // #1281 — 메뉴 열기는 prep 안이라 측정 구간 밖이다. 선택하면 메뉴가 닫히므로 측정 화면에 메뉴가 없다.
       { name: 'focus-earth', prep: () => focusBody('earth') },
       { name: 'focus-neptune', prep: () => focusBody('neptune') },
@@ -248,7 +250,7 @@ const { scenarios, nBody } = await withBrowser(
         await page.waitForTimeout(1500);
         // P7-E #210 / #1209 — 재생 상태 단언 후 pre-assert click.
         await playback('playing');
-        await click('time-preset-1y');
+        await speed('1y');
         await page.waitForTimeout(500);
         const fps = await measureFps(SCENARIO_DURATION_MS);
         sweep.push({ n, fps: Number(fps.toFixed(2)) });

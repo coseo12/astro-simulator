@@ -12,7 +12,8 @@ import {
   type RefObject,
 } from 'react';
 import { ephemeris as ephemerisApi } from '@astro-simulator/core';
-import { useTourController, type TourController } from '@/core/use-tour-controller';
+import { resolveEventJd, useTourController, type TourController } from '@/core/use-tour-controller';
+import { tourStepBody } from '@/lib/tours/plan-tour-step';
 import { useRulerDistance } from '@/hooks/use-ruler-distance';
 import { indexBodies } from '@/lib/body-distance';
 import { formatRulerDistance } from '@/lib/ruler';
@@ -39,14 +40,23 @@ import { useTourStore } from '@/store/tour-store';
 /**
  * 카드 위치 — 타임바 (64px) 위 8px. 375 는 좌우 8px 전폭, `sm` 이상은 가운데 560px.
  *
- * 쌓임은 HUD 층 **한 칸 위** (`--z-hud` + 1) 다. 같은 HUD 층의 줌 슬라이더 (`scale-control` — 화면 오른쪽 세로 중앙, DOM 상 카드 뒤)
- * 가 375 바텀시트 머리줄과 겹쳐, 같은 층이면 뒤 형제인 슬라이더가 위에 그려지고 탭을 가져갔다 (PR #1394 qa 차단 — 375×667 에서
- * 「×」 · 「접기」 9/9 가림). 슬라이더 래퍼의 투명 영역은 `pointer-events-none` 으로 비웠지만 (`scale-control.tsx`) 슬라이더 막대
- * 자체 (20×192) 가 「접기」 와 겹치므로 그것만으로는 모자라다 — 겹치는 곳에서는 교육 모드의 1차 조작인 카드가 이긴다. 슬라이더는
- * 카드 위로 드러난 부분 (트랙 탭 · 썸) 으로 조작된다. 펼친 팝업 (`--z-dropdown`) 보다는 아래다.
+ * 쌓임은 HUD 층 **한 칸 위** (`--z-hud` + 1) 다. 오른쪽 가운데의 거리 조절 (#1488 이후 `zoom-buttons`, DOM 상 카드 뒤) 이 낮은 화면에서
+ * 카드와 겹치면 같은 층에서는 뒤 형제가 위에 그려지고 탭을 가져간다 (당시 줌 슬라이더로 PR #1394 qa 차단 — 375×667 에서 「×」 ·
+ * 「접기」 9/9 가림). 겹치는 곳에서는 교육 모드의 1차 조작인 카드가 이긴다. 펼친 팝업 (`--z-dropdown`) 보다는 아래다.
  */
 const CARD_POSITION =
-  'absolute z-[calc(var(--z-hud)_+_1)] bottom-[72px] inset-x-2 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[560px] sm:max-w-[calc(100vw-1rem)]';
+  'absolute z-[calc(var(--z-hud)_+_1)] bottom-[calc(72px+var(--time-panel-h,0px))] inset-x-2 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[560px] sm:max-w-[calc(100vw-1rem)]';
+
+/**
+ * 단계 카드의 최대 높이. 시간 칸을 펼치면 카드가 그 위로 올라가므로 (`--time-panel-h`) 위쪽 버튼 줄에 닿지 않게, 640px 미만은 오른쪽
+ * 가운데의 `+` `−` 에 닿지 않게 줄인다. 넘친 본문은 스크롤된다. 접혀 있으면 (`-999px`) 종전 높이 그대로다.
+ */
+const CARD_MAX_HEIGHT =
+  'max-sm:max-h-[min(40vh,max(150px,calc(50dvh-122px-var(--time-panel-h,-999px))))] sm:max-h-[min(40vh,calc(100dvh-134px-var(--time-panel-h,-999px)))]';
+
+/** #1488 — 목록은 태양과 지구를 가리지 않게 위쪽에 둔다: 왼쪽 위 세로 목록, 640px 미만은 가로로 미는 한 줄. */
+const LIST_POSITION =
+  'absolute z-[calc(var(--z-hud)_+_1)] inset-x-2 top-[62px] sm:inset-x-auto sm:left-2 sm:top-[62px] sm:w-[290px] sm:max-h-[calc(100dvh-136px-var(--time-panel-h,0px))] md:left-3 md:top-[70px]';
 
 /** 카드 1차 조작 버튼 — 터치 타깃 32px 이상 (결정 E7). */
 const ACTION_BUTTON =
@@ -144,7 +154,7 @@ function TourCardView({ controller }: { controller: TourController }) {
 
   if (tour === null) {
     return (
-      <TourRegion regionRef={regionRef} titleId={titleId}>
+      <TourRegion regionRef={regionRef} titleId={titleId} list>
         <TourListView
           titleId={titleId}
           listRef={listRef}
@@ -254,7 +264,7 @@ function TourCardView({ controller }: { controller: TourController }) {
             {step.title}
           </h3>
           <p data-testid="tour-step-body" className="mt-1 text-body-sm text-fg-secondary">
-            {step.body}
+            {tourStepBody(step, resolveEventJd)}
           </p>
         </div>
         {step.ruler ? (
@@ -369,12 +379,15 @@ function TourRegion({
   regionRef,
   titleId,
   compact = false,
+  list = false,
   onKeyDown,
   children,
 }: {
   regionRef: RefObject<HTMLElement | null>;
   titleId: string;
   compact?: boolean;
+  /** 투어 목록 — 단계 카드와 자리가 다르다. */
+  list?: boolean;
   onKeyDown?: (e: ReactKeyboardEvent<HTMLElement>) => void;
   children: ReactNode;
 }) {
@@ -386,10 +399,10 @@ function TourRegion({
       data-testid="tour-card"
       data-compact={compact ? 'true' : undefined}
       onKeyDown={onKeyDown}
-      className={`${CARD_POSITION} ${
+      className={`${list ? LIST_POSITION : `${CARD_POSITION} ${CARD_MAX_HEIGHT}`} ${
         compact
           ? ''
-          : 'flex max-h-[40vh] flex-col rounded-md border border-border-subtle bg-bg-surface/95 shadow-lg backdrop-blur'
+          : 'flex flex-col rounded-lg border border-border-subtle bg-bg-surface/95 shadow-lg backdrop-blur'
       }`}
     >
       {children}
@@ -416,16 +429,18 @@ function TourListView({
         <h2 id={titleId} className="text-body font-semibold text-fg-primary">
           가이드 투어
         </h2>
-        <p className="mt-0.5 text-caption text-fg-secondary">
-          투어를 고르면 장면이 단계별로 바뀝니다. 중간에 언제든 직접 둘러볼 수 있습니다.
-        </p>
       </div>
       {error !== null ? (
         <p data-testid="tour-error" role="alert" className="text-caption text-star-m">
           {error}
         </p>
       ) : null}
-      <ul ref={listRef} role="list" data-testid="tour-list" className="flex flex-col gap-1.5">
+      <ul
+        ref={listRef}
+        role="list"
+        data-testid="tour-list"
+        className="flex gap-2 max-sm:-mx-3 max-sm:overflow-x-auto max-sm:px-3 max-sm:[scrollbar-width:none] sm:flex-col"
+      >
         {TOURS.map((t) => (
           <TourListItem key={t.id} tour={t} pending={pendingTourId === t.id} onStart={onStart} />
         ))}
@@ -444,14 +459,14 @@ function TourListItem({
   onStart: (tourId: string) => void;
 }) {
   return (
-    <li>
+    <li className="max-sm:w-[210px] max-sm:shrink-0">
       <button
         type="button"
         data-testid={`tour-item-${tour.id}`}
         data-tour-id={tour.id}
         aria-busy={pending}
         onClick={() => onStart(tour.id)}
-        className="flex min-h-8 w-full flex-col items-start gap-0.5 rounded-sm border border-border-subtle px-3 py-2 text-left transition-colors hover:bg-bg-elevated focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+        className="flex h-full min-h-8 w-full flex-col items-start gap-0.5 rounded-md border border-border-subtle px-3 py-2 text-left transition-colors hover:bg-bg-elevated focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
         style={{ transitionDuration: 'var(--duration-fast)' }}
       >
         <span className="flex w-full items-center justify-between gap-2 text-body-sm text-fg-primary">

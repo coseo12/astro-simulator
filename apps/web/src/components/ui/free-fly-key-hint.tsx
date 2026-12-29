@@ -52,6 +52,8 @@ export function FreeFlyKeyHint() {
   // #1390 — 교육 모드에서는 투어 카드가 같은 하단 중앙을 쓴다 (`satellite-zoom-tooltip` 과 같은 처리). 표시도 박제도 하지 않아
   // 관찰 · 연구 모드의 첫 자유시점 진입에서 그대로 보인다.
   const education = useSimStore((s) => s.mode === 'education');
+  // #1488 — 관찰 모드는 아래쪽에 정보 카드와 행성 줄이 있어 시간 조절 바로 아래에 띄운다.
+  const observe = useSimStore((s) => s.mode === 'observe');
   const [visible, setVisible] = useState(false);
   const [fadingOut, setFadingOut] = useState(false);
   // 터치 기기 판정 — 마운트 후 1회 (SSR 은 항상 false → Hydration 안전).
@@ -107,9 +109,9 @@ export function FreeFlyKeyHint() {
       aria-live="polite"
       data-testid="free-fly-key-hint"
       data-fading-out={fadingOut ? 'true' : 'false'}
-      className="fixed left-1/2 z-30 flex items-center gap-3 rounded-sm border border-border-subtle bg-bg-surface/95 px-4 py-2 text-body-sm text-fg-primary shadow-lg backdrop-blur"
+      className={`fixed left-1/2 z-30 flex items-center gap-3 rounded-sm border border-border-subtle bg-bg-surface/95 px-4 py-2 text-body-sm text-fg-primary shadow-lg backdrop-blur ${observe ? 'top-[calc(116px+var(--time-panel-h,0px))] md:top-[calc(68px+var(--time-panel-h,0px))]' : ''}`}
       style={{
-        bottom: 'calc(96px + env(safe-area-inset-bottom, 0px))',
+        ...(observe ? null : { bottom: 'calc(96px + env(safe-area-inset-bottom, 0px))' }),
         transform: 'translateX(-50%)',
         opacity: fadingOut ? 0 : 1,
         transition: `opacity ${FADE_DURATION_MS}ms ease-out`,

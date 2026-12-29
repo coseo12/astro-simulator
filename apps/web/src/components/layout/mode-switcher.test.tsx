@@ -28,7 +28,8 @@ beforeEach(() => {
 });
 
 describe('ModeSwitcher', () => {
-  it('#1390 PR0 — 폭 분기: 버튼 그룹은 모바일(max-sm)에서, 메뉴 트리거는 sm 이상에서 숨는다', () => {
+  it('#1390 PR0 — 폭 분기: 버튼 그룹은 모바일(max-sm)에서, 메뉴 트리거는 sm 이상에서 숨는다 (연구 모드)', () => {
+    useSimStore.setState({ mode: 'research' });
     render(<ModeSwitcher />);
     // jsdom 은 미디어 쿼리를 계산하지 않는다 — 분기는 클래스 계약으로 고정한다 (실 폭은 브라우저 실측).
     expect(screen.getByTestId('mode-switcher').className).toContain('max-sm:hidden');
@@ -38,6 +39,18 @@ describe('ModeSwitcher', () => {
     for (const id of ['observe', 'research', 'education', 'sandbox']) {
       expect(screen.getByTestId(`mode-${id}`).className).not.toContain('max-sm:');
     }
+  });
+
+  it('#1488 — 관찰 · 교육 모드는 모든 폭에서 메뉴 하나이고 샌드박스가 없다', () => {
+    render(<ModeSwitcher />);
+    expect(screen.getByTestId('mode-switcher').className.split(/\s+/)).toContain('hidden');
+    expect(screen.getByTestId('mode-menu-trigger').className).not.toContain('sm:hidden');
+    fireEvent.click(screen.getByTestId('mode-menu-trigger'));
+    expect(screen.getAllByRole('menuitemradio').map((el) => el.dataset.mode)).toEqual([
+      'observe',
+      'research',
+      'education',
+    ]);
   });
 
   it('4개 모드 버튼 렌더', () => {
@@ -132,6 +145,7 @@ describe('ModeSwitcher — 모바일 모드 메뉴 (#1390 PR0)', () => {
   });
 
   it('열림: role=menu · 4 항목 menuitemradio · 현재 모드만 aria-checked · aria-controls = 메뉴 id · store 열림', () => {
+    useSimStore.setState({ mode: 'research' });
     renderWithNeighbors();
     fireEvent.click(trigger());
     const menu = screen.getByRole('menu', { name: '모드 선택' });
@@ -145,8 +159,8 @@ describe('ModeSwitcher — 모바일 모드 메뉴 (#1390 PR0)', () => {
       'mode-menu-sandbox',
     ]);
     expect(items.map((el) => el.getAttribute('aria-checked'))).toEqual([
-      'true',
       'false',
+      'true',
       'false',
       'false',
     ]);
@@ -154,15 +168,16 @@ describe('ModeSwitcher — 모바일 모드 메뉴 (#1390 PR0)', () => {
   });
 
   it('샌드박스는 메뉴 안 비활성 항목 — disabled + 보이는 사유 「P2+ 예정」, 클릭해도 전환 없음 (교육은 #1390 PR1 활성)', () => {
+    useSimStore.setState({ mode: 'research' });
     renderWithNeighbors();
     fireEvent.click(trigger());
     expect(item('sandbox')).toBeDisabled();
     expect(item('sandbox')).toHaveTextContent('P2+ 예정');
     expect(item('education')).not.toBeDisabled();
     expect(item('education')).not.toHaveTextContent('P2+ 예정');
-    expect(item('research')).not.toBeDisabled();
+    expect(item('observe')).not.toBeDisabled();
     fireEvent.click(item('sandbox'));
-    expect(useSimStore.getState().mode).toBe('observe');
+    expect(useSimStore.getState().mode).toBe('research');
     expect(sentCommands).toEqual([]);
   });
 
