@@ -656,13 +656,14 @@ export class CameraController {
 
   /**
    * #1483 — 전환 없이 시점 자세 (시선 · 화면 위) 만 바로 둔다. 앱 첫 화면이 카메라가 도는 움직임으로 시작하지 않게 하는 용도다.
-   * target · radius 는 그대로다.
+   * target 은 그대로다. `radius` (#1495) 를 주면 카메라 거리도 바로 둔다.
    */
-  snapTo(view: CameraView): void {
+  snapTo(view: CameraView, radius?: number): void {
     const end = this.#resolveEndPose(view.viewDirection, view.viewUp);
     if (!end) return;
     this.#cancelTurn();
     this.#setPose(end.up, end.alpha, end.beta);
+    if (radius !== undefined) this.camera.radius = radius;
   }
 
   /**

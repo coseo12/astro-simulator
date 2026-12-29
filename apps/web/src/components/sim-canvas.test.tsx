@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSimStore } from '@/store/sim-store';
 import { coords as coordsApi } from '@astro-simulator/core';
-import { overviewView } from '@/lib/overview-view';
+import { overviewDistance, overviewView } from '@/lib/overview-view';
 import {
   absoluteViewDirection,
   resetCameraToOverview,
@@ -106,15 +106,19 @@ describe('resetCameraToOverview · absoluteViewDirection (#1390 Amendment 1)', (
   });
 
   // #1483 — 개요 시점 (지금 지구 위치 기준) 이 있으면 요청 없는 복귀는 그 시점이다.
-  const OVERVIEW = { viewDirection: { x: 0.6, y: 0, z: -0.8 }, viewUp: { x: 0, y: 0, z: -1 } };
+  const OVERVIEW = {
+    viewDirection: { x: 0.6, y: 0, z: -0.8 },
+    viewUp: { x: 0, y: 0, z: -1 },
+    distance: 75,
+  };
 
-  it('요청 없음 + 개요 시점 — 그 시선 · 화면 위로 reset', () => {
+  it('요청 없음 + 개요 시점 — 그 시선 · 화면 위 · 거리로 reset', () => {
     const reset = vi.fn();
     resetCameraToOverview({ reset }, OVERVIEW);
-    expect(reset.mock.calls).toEqual([[35, undefined, OVERVIEW.viewDirection, OVERVIEW.viewUp]]);
+    expect(reset.mock.calls).toEqual([[75, undefined, OVERVIEW.viewDirection, OVERVIEW.viewUp]]);
   });
 
-  it('투어 개요 요청 (`ecliptic-oblique`) 은 개요 시점이 있어도 종전 고정 각이다', () => {
+  it('투어 개요 요청 (`ecliptic-oblique`) 은 개요 시점이 있어도 종전 고정 각 · 고정 거리다', () => {
     useSimStore.setState({ focusViewRequest: { bodyId: null, view: 'ecliptic-oblique' } });
     const reset = vi.fn();
     resetCameraToOverview({ reset }, OVERVIEW);
@@ -127,9 +131,12 @@ describe('resetCameraToOverview · absoluteViewDirection (#1390 Amendment 1)', (
       positionOf: (id: string) => positions[id] ?? null,
     });
     const sun = { x: 5, y: 7, z: 0 };
-    const view = resolveOverviewView(at({ sun, earth: { x: 6, y: 7, z: 0 } }), false);
-    expect(view).toEqual(overviewView({ x: 1, y: 0, z: 0 }, false));
-    expect(resolveOverviewView(at({ sun }), false)).toBeUndefined();
+    const view = resolveOverviewView(at({ sun, earth: { x: 6, y: 7, z: 0 } }), 0.5, 0.8);
+    expect(view).toEqual({
+      ...overviewView({ x: 1, y: 0, z: 0 }, true),
+      distance: overviewDistance(0.5, 0.8),
+    });
+    expect(resolveOverviewView(at({ sun }), 0.5, 0.8)).toBeUndefined();
   });
 });
 

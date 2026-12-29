@@ -64,7 +64,12 @@ import { BodyLabels, type LabelDragThresholdPx } from './layout/body-labels';
 import { useSimStore, type FocusViewRequest } from '@/store/sim-store';
 import { indexBodies } from '@/lib/body-distance';
 import { isFocusInExpandedPopup } from '@/lib/expanded-popup';
-import { overviewView } from '@/lib/overview-view';
+import {
+  OVERVIEW_MIN_DISTANCE,
+  overviewDistance,
+  overviewView,
+  type OverviewFrame,
+} from '@/lib/overview-view';
 import { ECLIPTIC_NORTH_VIEW_UP, sunlitView, toParentOverOrbit } from '@/lib/sunlit-view';
 import { getBodyScale, getBodyScaleForP, DEFAULT_BODY_SCALE_P } from '@/constants/body-scale';
 import { parseBodyScaleP } from '@/core/parse-body-scale-p';
@@ -208,9 +213,6 @@ export function shouldPreserveFocus(active: HTMLElement): boolean {
     return true;
   }
 }
-
-/** 개요 reset 의 카메라 거리 (씬 단위) — 앱 첫 화면 (`setupArcRotateCamera` `radius: 35`) 과 같은 개요 거리. */
-const OVERVIEW_RESET_RADIUS = 35;
 
 /**
  * #1390 Amendment 1 — 절대 방향 시점 (`isAbsoluteFocusView`) → 시점 방향 (대상 → 카메라). 대상과 무관하므로 개요에도 쓴다.
@@ -361,7 +363,7 @@ export function resetCameraToOverview(
       viewUp?: ViewDirectionLike,
     ) => void;
   },
-  overview: CameraView | undefined,
+  overview: OverviewFrame | undefined,
   store: Pick<typeof useSimStore, 'getState'> = useSimStore,
 ): void {
   const request = store.getState().focusViewRequest;
@@ -370,26 +372,28 @@ export function resetCameraToOverview(
     store.getState().setFocusViewRequest(null);
     viewDirection = absoluteViewDirection(request.view);
   }
-  // 투어 개요 단계는 요청한 고정 각 (화면 위 +Y) 그대로다.
+  // 투어 개요 단계는 요청한 고정 각 · 고정 거리 (화면 위 +Y) 그대로다.
   if (viewDirection === undefined && overview !== undefined) {
-    controller.reset(OVERVIEW_RESET_RADIUS, undefined, overview.viewDirection, overview.viewUp);
+    controller.reset(overview.distance, undefined, overview.viewDirection, overview.viewUp);
     return;
   }
   controller.reset(
-    OVERVIEW_RESET_RADIUS,
+    OVERVIEW_MIN_DISTANCE,
     undefined,
     viewDirection ?? absoluteViewDirection('ecliptic-oblique'),
   );
 }
 
-/** #1483 — 장면의 지금 지구 위치로 개요 시점을 정한다. 위치를 모르면 `undefined`. */
+/** #1483 — 장면의 지금 지구 위치와 화면 비율 (폭 / 높이) 로 개요 시점과 카메라 거리 (#1495) 를 정한다. 위치를 모르면 `undefined`. */
 export function resolveOverviewView(
   scene: Pick<FocusViewScene, 'positionOf'>,
-  portrait: boolean,
-): CameraView | undefined {
+  aspect: number,
+  verticalFovRad: number,
+): OverviewFrame | undefined {
   const sun = scene.positionOf(SUN_BODY_ID);
   const earth = scene.positionOf(EARTH_BODY_ID);
-  return sun && earth ? overviewView(subtract(earth, sun), portrait) : undefined;
+  const view = sun && earth ? overviewView(subtract(earth, sun), aspect < 1) : undefined;
+  return view && { ...view, distance: overviewDistance(aspect, verticalFovRad) };
 }
 
 /**
@@ -706,7 +710,9 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
           // eslint-disable-next-line no-console
           console.info('[gpu-timer] enable=', enabled, 'caps=', instance.debugGpuTimer());
         }
-        const camera = sceneApi.setupArcRotateCamera(instance.scene, { radius: 35 });
+        const camera = sceneApi.setupArcRotateCamera(instance.scene, {
+          radius: OVERVIEW_MIN_DISTANCE,
+        });
         const controller = new sceneApi.CameraController(camera, instance.scene);
         // #693 — free-fly 패닝 활성 상태. free-fly 진입(detachToFreeFly) 시 true, focus/reset
         // (syncFocusToScene) 시 false. onBeforeRender 가 이 플래그를 읽어 free-fly 중에만 radius
@@ -1408,10 +1414,10 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
         };
         // #1483 — 개요 시점. 부를 때마다 지금 지구 위치 · 화면 비율로 다시 정한다.
         const currentOverviewView = () =>
-          resolveOverviewView(focusViewScene, canvas.clientHeight > canvas.clientWidth);
+          resolveOverviewView(focusViewScene, canvas.clientWidth / canvas.clientHeight, camera.fov);
         // 첫 프레임부터 개요 시점이다 — 아래 초기 sync 의 복귀 전환이 화면을 돌리지 않는다.
         const initialView = currentOverviewView();
-        if (initialView) controller.snapTo(initialView);
+        if (initialView) controller.snapTo(initialView, initialView.distance);
         const consumeFocusView = (bodyId: string, cameraDistance: number) => {
           const request = useSimStore.getState().focusViewRequest;
           if (request !== null) useSimStore.getState().setFocusViewRequest(null);
