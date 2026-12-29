@@ -80,6 +80,8 @@ export function TopBar({ left, right }: { left?: ReactNode; right?: ReactNode })
         // 해제되고, 모드 메뉴가 열린 채 「⋯」 를 누르면 모드 메뉴의 바깥 pointerdown 이 먼저 닫는다. 그래도 남긴다: 「위에 뜬
         // 팝업에 양보」 목록에서 하나만 빠지면, 닫기 effect 가 없어지는 날 Esc 1회가 두 패널을 함께 닫는 순서 결함이 조용히 돌아온다.
         st.modeMenuOpen ||
+        // #1488 — 빠르기 · 「더 보기」 (`popup-menu.tsx`). 여닫힘이 부품 안에만 있어 화면에서 읽는다.
+        document.querySelector('[role="menu"]') ||
         document.querySelector('[data-modal-open="true"]')
       ) {
         return;
@@ -187,6 +189,16 @@ export function TopBar({ left, right }: { left?: ReactNode; right?: ReactNode })
         id={rightGroupId}
         data-testid="topbar-right"
         data-overflow-open={overflowOpen ? 'true' : undefined}
+        onClick={(e) => {
+          // 이미 자유 시점이면 위 effect 의 `freeFly` 가 바뀌지 않아 목록이 열린 채 남는다.
+          if (
+            simple &&
+            freeFly &&
+            (e.target as Element).closest('[data-testid="focus-free-fly"]')
+          ) {
+            closeOverflow(true);
+          }
+        }}
         className={`pointer-events-auto ${
           simple
             ? overflowOpen

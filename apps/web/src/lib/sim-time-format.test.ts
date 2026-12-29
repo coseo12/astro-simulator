@@ -6,6 +6,7 @@ import {
   datetimeLocalToIsoUtc,
   formatSimClock,
   formatSimDateKo,
+  formatSimDateShort,
   formatSpeedKo,
   formatUtcLabel,
   UTC_LABEL_EMPTY,
@@ -128,6 +129,9 @@ describe('사용자 시간대 표기 (#1488)', () => {
     expect(formatSimDateKo(moment)).toBe('2026년 12월 29일');
     process.env.TZ = 'UTC';
     expect(formatSimDateKo(moment)).toBe('2026년 12월 28일');
+    expect(formatSimDateShort(moment)).toBe('2026-12-28');
+    process.env.TZ = 'Asia/Seoul';
+    expect(formatSimDateShort(moment)).toBe('2026-12-29');
   });
 
   it('시각이 없거나 달력을 벗어나도 예외가 없다', () => {

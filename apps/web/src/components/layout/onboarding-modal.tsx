@@ -113,6 +113,17 @@ function GuideTable({
 export function OnboardingModal({ menuItem = false }: { menuItem?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  // 닫을 때 포커스를 돌려줄 곳. 자동으로 열린 안내는 직전 포커스가 없는데, 버튼이 접힌 「⋯」 안에 숨어 있으면 포커스를 받지 못하므로
+  // 「⋯」 버튼으로 보낸다 (#1488).
+  const fallbackFocusRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const trigger = triggerRef.current;
+    fallbackFocusRef.current =
+      trigger?.checkVisibility?.() === false
+        ? document.querySelector<HTMLElement>('[data-testid="topbar-overflow-toggle"]')
+        : trigger;
+  }, [open]);
 
   // 첫 방문 자동 표시 — mount 후 1회 localStorage 판정 (서버 렌더는 항상 닫힘 → Hydration 안전,
   // sensitivity Hydration 선례). 빈 deps = 마운트 1회만. dismiss 미박제 시 자동 open.
@@ -176,12 +187,13 @@ export function OnboardingModal({ menuItem = false }: { menuItem?: boolean } = {
         testId="onboarding-modal"
         closeTestId="onboarding-close"
         panelClassName="max-w-2xl max-h-[85vh]"
-        fallbackFocusRef={triggerRef}
+        fallbackFocusRef={fallbackFocusRef}
       >
         <p className="text-caption text-fg-secondary mb-5">
           태양계 시뮬레이터에 오신 걸 환영합니다. 아래 조작으로 {EXPLORABLE_BODY_COUNT}개 천체를
-          자유롭게 둘러볼 수 있습니다. 이 안내는 오른쪽 위 &quot;⋯&quot; 메뉴의 &quot;조작
-          가이드&quot;에서 언제든 다시 볼 수 있습니다.
+          자유롭게 둘러볼 수 있습니다. 이 안내는{' '}
+          {menuItem ? '오른쪽 위 "⋯" 메뉴의 "조작 가이드"' : '위쪽 "조작 가이드" 버튼'}에서 언제든
+          다시 볼 수 있습니다.
         </p>
 
         <section className="mb-5">

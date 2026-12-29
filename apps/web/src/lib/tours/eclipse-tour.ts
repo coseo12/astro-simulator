@@ -34,7 +34,7 @@ export const ECLIPSE_TOUR = {
     {
       id: 'alignment',
       title: '일식의 순간',
-      body: '2024년 4월 8일, 달이 태양과 지구 사이에 거의 일직선으로 들어왔습니다. 거리 자가 지구와 달 사이 거리를 보여 줍니다. 화면의 달은 보기 쉽게 실제보다 크고 멀리 그렸습니다.',
+      body: '{date}, 달이 태양과 지구 사이에 거의 일직선으로 들어왔습니다. 거리 자가 지구와 달 사이 거리를 보여 줍니다. 화면의 달은 보기 쉽게 실제보다 크고 멀리 그렸습니다.',
       camera: { focus: 'earth', view: 'ecliptic-oblique' },
       time: { eventId: 'solar-eclipse:2024-04-08' },
       ruler: 'moon',
@@ -50,7 +50,7 @@ export const ECLIPSE_TOUR = {
     {
       id: 'new-moon-miss',
       title: '한 달 전에는 왜 없었을까',
-      body: '2024년 3월 10일에도 달은 태양과 지구 사이(삭)에 있었지만, 그림자는 지구를 비껴갑니다. 달의 궤도가 지구 궤도면에서 약 5° 기울어 있어 삭마다 일식이 일어나지는 않습니다.',
+      body: '{date}에도 달은 태양과 지구 사이(삭)에 있었지만, 그림자는 지구를 비껴갑니다. 달의 궤도가 지구 궤도면에서 약 5° 기울어 있어 삭마다 일식이 일어나지는 않습니다.',
       camera: { focus: 'earth', view: 'facing-parent' },
       display: SHADOW_VIEW_DISPLAY,
       time: { julianDate: NEW_MOON_2024_03_10_JD },
@@ -58,7 +58,7 @@ export const ECLIPSE_TOUR = {
     {
       id: 'lunar-eclipse',
       title: '반대의 경우 — 월식',
-      body: '2025년 3월 14일에는 지구가 태양과 달 사이에 들어갔습니다. 이번에는 지구의 그림자가 달을 덮습니다. 달의 지구 쪽 면에서 개기 월식을 봅니다.',
+      body: '{date}에는 지구가 태양과 달 사이에 들어갔습니다. 이번에는 지구의 그림자가 달을 덮습니다. 달의 지구 쪽 면에서 개기 월식을 봅니다.',
       camera: { focus: 'moon', view: 'facing-parent' },
       display: SHADOW_VIEW_DISPLAY,
       time: { eventId: 'lunar-eclipse:2025-03-14' },
@@ -66,7 +66,7 @@ export const ECLIPSE_TOUR = {
     {
       id: 'shadow-sweep',
       title: '그림자가 지나간다',
-      body: '다시 2024년 4월 8일, 일식 3시간 전부터 10분/초로 흘려 봅니다. 달 그림자가 지표를 가로질러 지나가고, 6시간 뒤에 멈춥니다.',
+      body: '다시 {date}, 일식 3시간 전부터 10분/초로 흘려 봅니다. 달 그림자가 지표를 가로질러 지나가고, 6시간 뒤에 멈춥니다.',
       camera: { focus: 'earth', view: 'facing-parent' },
       display: SHADOW_VIEW_DISPLAY,
       time: { eventId: 'solar-eclipse:2024-04-08', offsetHours: -3 },

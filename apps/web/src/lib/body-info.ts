@@ -7,7 +7,7 @@ import { AU } from '@astro-simulator/shared';
  *
  * 연구 모드 우 패널(`celestial-info-panel.tsx`)과 관찰 모드 정보 카드(`body-info-card.tsx`)가
  * 같은 라벨·조회·주기 계산·차단 문구를 쓰도록 패널에서 추출했다 (이슈 #1281 §재사용 대상).
- * 카드 전용 사람 단위 포맷터(km 한국어 단위 · AU · 반지름 · 조사)도 여기 둔다.
+ * 카드 전용 사람 단위 포맷터(km 한국어 단위 · 지구와 견준 크기 · 주기)도 여기 둔다.
  */
 
 export type LoadedCelestialBody = ephemeris.LoadedCelestialBody;

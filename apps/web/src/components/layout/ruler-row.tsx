@@ -21,7 +21,7 @@ const VARIANT_CLASS = {
  * 관찰 모드 정보 카드 (`variant="card"`) 와 연구 모드 우 패널 (`variant="panel"`) 이 같은 행을 쓴다 — 새 떠 있는 요소 0
  * (결정 R4). 기준점 A = store `rulerAnchorId`, B = 현재 선택 (`selectedId`). 선택 경로는 가로채지 않는다 (결정 R1).
  *
- * - 기준점 없음: 「기준점으로」 버튼만.
+ * - 기준점 없음: (연구 모드) 「기준점으로」 버튼만.
  * - 기준점 있음 · B 가 없거나 A 와 같음: 기준점 이름 + 안내 문구 (화면 선은 sim-canvas → scene 이 끈다).
  * - 기준점 있음 · B 다름: 「{A}까지 거리」 (물리 거리, 원값 `data-distance-m`) + 위성 배율 고지 (Kepler 엔진만) + (연구 모드) 광시간.
  *
@@ -44,8 +44,9 @@ export function RulerRow({
   const distanceM = useRulerDistance(anchorId, selectedId);
   const cls = VARIANT_CLASS[variant];
 
+  // #1488 — 기준점은 연구 모드에서만 정한다. 관찰 카드는 이미 있는 기준점까지의 거리와 해제만 보인다.
   const setAnchorButton =
-    selectedId !== null && selectedId !== anchorId ? (
+    variant === 'panel' && selectedId !== null && selectedId !== anchorId ? (
       <button
         type="button"
         data-testid="ruler-set-anchor"

@@ -32,7 +32,7 @@ const PANEL_BUTTON_OFF = 'border-border-subtle text-fg-secondary hover:bg-bg-ele
 
 /**
  * #1488 — 관찰 · 교육 모드의 한 줄 시간 조절: 재생 · 날짜 · 1초에 얼마 · 지금 · 펼치기.
- * 펼치면 1900~2100 막대 · 거꾸로 · 날짜 고르기 · 일식과 월식이 나온다.
+ * 펼치면 1900~2100 막대 · 거꾸로 · 날짜 고르기 · 천문 현상이 나온다.
  *
  * 관찰 모드는 아래쪽에 행성 줄이 있어 위에, 교육 모드는 투어 목록이 위에 있어 아래에 둔다. 펼친 칸은 화면 안쪽으로 열린다.
  */
@@ -154,6 +154,7 @@ export function TimePill({ playback, atTop }: { playback: TimePlayback; atTop: b
           aria-label={expanded ? '시간 조절 접기' : '시간 조절 더 보기'}
           title={expanded ? '시간 조절 접기' : '시간 조절 더 보기'}
           aria-expanded={expanded}
+          data-stays-open=""
           aria-controls={expanded ? panelId : undefined}
           onClick={() => setExpanded((v) => !v)}
           className={`${SIMPLE_BUTTON} px-0 text-fg-secondary`}

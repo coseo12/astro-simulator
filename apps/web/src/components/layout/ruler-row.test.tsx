@@ -96,15 +96,25 @@ describe('#1341 거리 자 — 관찰 모드 카드 흐름 (E5 단위 축)', () 
     expect(screen.getAllByTestId('ruler-visual-scale-notice')).toHaveLength(1);
   });
 
-  it('「기준점 해제」 → 행 사라짐 / 다른 천체에서 「기준점으로」 → 기준점 교체', () => {
+  it('관찰 카드는 기준점이 있어도 「기준점으로」 를 보이지 않고 해제만 둔다 (#1488)', () => {
     useSimStore.setState({ selectedBodyId: 'mars', rulerAnchorId: 'earth' });
     render(<BodyInfoCard />);
+    expect(screen.queryByTestId('ruler-set-anchor')).toBeNull();
+    fireEvent.click(screen.getByTestId('ruler-clear'));
+    expect(screen.queryByTestId('ruler')).toBeNull();
+  });
+
+  it('연구 패널 — 다른 천체에서 「기준점으로」 → 기준점 교체 · 「기준점 해제」 → 행 사라짐', () => {
+    useSimStore.setState({ mode: 'research', selectedBodyId: 'mars', rulerAnchorId: 'earth' });
+    render(<CelestialInfoPanel />);
     fireEvent.click(screen.getByTestId('ruler-set-anchor'));
     expect(useSimStore.getState().rulerAnchorId).toBe('mars');
     expect(screen.getByTestId('ruler-hint')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('ruler-clear'));
     expect(useSimStore.getState().rulerAnchorId).toBeNull();
-    expect(screen.queryByTestId('ruler')).toBeNull();
+    // 선택은 남아 있어 켜는 버튼은 다시 나온다.
+    expect(screen.queryByTestId('ruler-clear')).toBeNull();
+    expect(screen.getByTestId('ruler-set-anchor')).toBeInTheDocument();
   });
 
   it('Esc (자유시점) → 카드 사라짐 · 기준점은 남는다', () => {

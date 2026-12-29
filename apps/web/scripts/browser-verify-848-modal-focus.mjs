@@ -21,6 +21,9 @@
  * | S5  | Tab 으로 도달한 버튼 focus 가 마우스 캔버스 스침(pointerenter) 후에도 유지            | 키보드 포커스 탈취 (WCAG 2.4.3) |
  * | S6  | 마우스 클릭 focus 는 캔버스 스침 시 캔버스로 회수 (#699 WASD 무회귀)                  | WASD/화살표 무반응 회귀     |
  * | S7  | canvas 에 접근 가능한 이름 존재 (CDP AX name 비어있지 않음) + 여전히 focusable        | 이름 부재 재발              |
+ * | S8  | 관찰 모드 — 「⋯」 안에서 연 가이드 · 출처 창도 Tab 이 갇히고 Esc 뒤 연 버튼으로 복원 (#1488) | 기본 화면만 탈출 · 소실 |
+ *
+ * S1 ~ S7 은 연구 모드에서 잰다 — 감도 설정이 연구 모드에만 있다 (#1488).
  *
  * dev 빌드 의존: window.__solarScene.
  * DOM 의존: [data-testid="sim-canvas"|"about-button"|"about-modal"|"about-close"
@@ -35,6 +38,7 @@ import {
   clickFocusBody,
   collectConsoleErrors,
   resolveBaseUrl,
+  revealTool,
 } from '../../../scripts/browser-verify-utils.mjs';
 
 const BASE_URL = resolveBaseUrl();
@@ -66,10 +70,10 @@ const record = (scenario, pass, detail) => {
   console.log(`  ${pass ? 'PASS' : 'FAIL'} — ${detail}`);
 };
 
-async function boot(page) {
+async function boot(page, mode = 'research') {
   await bootstrapScene(page, {
     baseUrl: BASE_URL,
-    query: '/?gpu=a&lod=auto&mode=research',
+    query: `/?gpu=a&lod=auto&mode=${mode}`,
     settleMs: SETTLE_MS,
   });
 }
@@ -376,6 +380,37 @@ async function scenarioCanvasName(page, ctx) {
   await client.detach();
 }
 
+// ── S8 — 관찰 모드 (기본 화면) 의 두 창 ───────────────────────────────────────
+async function scenarioObserveModals(page) {
+  console.log('\n[S8] 관찰 모드 — 「⋯」 안에서 연 창의 포커스 가두기 · 복원');
+  for (const modal of MODALS.filter((m) => m.id !== 'sensitivity')) {
+    await revealTool(page, modal.trigger);
+    await openModal(page, modal);
+    let escaped = 0;
+    for (let i = 0; i < TAB_SWEEP_COUNT; i += 1) {
+      await page.keyboard.press('Tab');
+      const inside = await page.evaluate(
+        (id) =>
+          document.querySelector(`[data-testid="${id}"]`)?.contains(document.activeElement) ??
+          false,
+        modal.panel,
+      );
+      if (!inside) escaped += 1;
+    }
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(`[data-testid="${modal.panel}"]`, {
+      state: 'detached',
+      timeout: 5000,
+    });
+    const { testId } = await focusSnapshot(page);
+    record(
+      `S8:${modal.id}`,
+      escaped === 0 && testId === modal.trigger,
+      `Tab ${TAB_SWEEP_COUNT}회 탈출 ${escaped} · Esc 뒤 포커스 = "${testId}" (기대 "${modal.trigger}")`,
+    );
+  }
+}
+
 // ── main ────────────────────────────────────────────────────────────────────
 const browser = await launchBrowser({ gpu: 'swiftshader' });
 const ctx = await browser.newContext({ viewport: VIEWPORT });
@@ -391,6 +426,8 @@ try {
   await scenarioKeyboardFocusPreserved(page);
   await scenarioMouseFocusReclaimed(page);
   await scenarioCanvasName(page, ctx);
+  await boot(page, 'observe');
+  await scenarioObserveModals(page);
 } finally {
   await browser.close();
 }

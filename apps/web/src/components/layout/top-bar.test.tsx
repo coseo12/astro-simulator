@@ -225,6 +225,28 @@ describe('TopBar — 오버플로 메뉴 (#1313)', () => {
     canvas.remove();
   });
 
+  it('#1488 — 빠르기 · 「더 보기」 메뉴가 떠 있으면 Esc 를 양보한다', () => {
+    renderBar();
+    fireEvent.click(toggle());
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    document.body.appendChild(menu);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true');
+    menu.remove();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('#1488 — 이미 자유 시점일 때 「자유 시점」 을 다시 눌러도 닫힌다', () => {
+    useSimStore.setState({ mode: 'observe', freeFlyMode: true });
+    render(<TopBar right={<button type="button" data-testid="focus-free-fly" />} />);
+    fireEvent.click(toggle());
+    fireEvent.click(screen.getByTestId('focus-free-fly'));
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+    useSimStore.setState({ freeFlyMode: false });
+  });
+
   it('#1488 — 관찰 모드는 모든 폭에서 「⋯」 하나로 접고, 목록 밖의 화면 버튼을 누르면 닫는다', () => {
     useSimStore.setState({ mode: 'observe' });
     render(

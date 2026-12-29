@@ -35,7 +35,9 @@ import {
   type TimeEventsSnapshot,
 } from '@/lib/time-events';
 import { julianDateToYearValue, yearValueToTrackPercent } from '@/lib/time-scrubber';
+import { formatSimDateShort } from '@/lib/sim-time-format';
 import { useSimStore } from '@/store/sim-store';
+import { isSimpleLayout } from './simple-ui';
 
 /**
  * #1347 — 타임바 시간 이벤트 마커 (ADR `docs/decisions/20261016-1347-event-markers.md`).
@@ -133,8 +135,12 @@ export function listboxNextIndex(key: string, current: number, length: number): 
   return null;
 }
 
-/** `YYYY-MM-DD` (UTC) — 사건 id 의 날짜부와 같다 (core `eventDateIso`). 시:분은 표시하지 않는다 (결정 D5). */
-function eventDate(event: AstroEvent): string {
+/**
+ * `YYYY-MM-DD` — 시:분은 표시하지 않는다 (결정 D5). 시간 줄과 같은 달력을 쓴다: 연구 모드는 UTC (사건 id 의 날짜부, core
+ * `eventDateIso`), 관찰 · 교육 모드는 사용자 시간대 (#1488).
+ */
+function eventDate(event: AstroEvent, localDates: boolean): string {
+  if (localDates) return formatSimDateShort(event.julianDate);
   return event.id.slice(event.id.indexOf(':') + 1);
 }
 
@@ -390,6 +396,7 @@ function TimeEventsPanelBody({
   snapshot: TimeEventsSnapshot;
 }) {
   const sendCommand = useSimCommand();
+  const localDates = useSimStore((s) => isSimpleLayout(s.mode));
   const filters = useSimStore((s) => s.eventFilters);
   const setEventFilter = useSimStore((s) => s.setEventFilter);
   const setRulerAnchor = useSimStore((s) => s.setRulerAnchor);
@@ -542,6 +549,7 @@ function TimeEventsPanelBody({
               event={e}
               optionId={`${listId}-${e.id}`}
               isActive={active?.id === e.id}
+              localDates={localDates}
               onSelect={select}
             />
           ))}
@@ -558,11 +566,13 @@ const EventOption = memo(function EventOption({
   event,
   optionId,
   isActive,
+  localDates,
   onSelect,
 }: {
   event: AstroEvent;
   optionId: string;
   isActive: boolean;
+  localDates: boolean;
   onSelect: (event: AstroEvent) => void;
 }) {
   return (
@@ -581,7 +591,7 @@ const EventOption = memo(function EventOption({
         aria-hidden="true"
         className={`h-2 w-2 shrink-0 rounded-full ${KIND_COLOR_CLASS[event.kind]}`}
       />
-      <span className="num">{eventDate(event)}</span>
+      <span className="num">{eventDate(event, localDates)}</span>
       <span className="flex-1 truncate">{eventLabelKo(event)}</span>
       <span className="num shrink-0 text-fg-secondary" title="모델 사건 시각과 실제 날짜의 최대 차">
         <span className="sr-only">오차 </span>

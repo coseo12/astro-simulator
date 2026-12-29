@@ -191,6 +191,23 @@ describe('ZoomButtons', () => {
     await vi.waitFor(() => expect(lastRadius()).toBeCloseTo(35 * 1.5 * 1.5, 6));
   });
 
+  it('길게 누르다 떼면 더 가지 않는다 — 터치는 up → leave → click 순서로 온다', async () => {
+    render(<ZoomButtons />);
+    const button = screen.getByTestId('zoom-out');
+    fireEvent.pointerDown(button);
+    await vi.waitFor(() => expect(sent.length).toBeGreaterThan(0), { timeout: 2000 });
+    fireEvent.pointerUp(button);
+    fireEvent.pointerLeave(button);
+    await new Promise((r) => setTimeout(r, 300));
+    const before = sent.length;
+    fireEvent.click(button);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sent.length).toBe(before);
+    // 다음 누름은 다시 한 걸음이다.
+    fireEvent.click(button);
+    await vi.waitFor(() => expect(sent.length).toBeGreaterThan(before));
+  });
+
   it('선택한 천체의 거리 한계를 넘지 않는다', async () => {
     scene.maxAU = 3;
     render(<ZoomButtons />);

@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { DISPLAY_TOGGLES, type DisplayCapabilities } from '@/core/display-toggles';
 import { useSimStore } from '@/store/sim-store';
 import {
   planDisplayRestore,
   planTourStep,
   readDisplayIntents,
+  tourStepBody,
   type DisplayIntents,
   type TourAction,
   type TourPlanInput,
@@ -289,5 +290,25 @@ describe('planDisplayRestore · readDisplayIntents (E5)', () => {
     expect(planDisplayRestore(DEFAULT_INTENTS, userOff)).toEqual([
       { type: 'display', id: 'sunspots', visible: true },
     ]);
+  });
+});
+
+describe('tourStepBody (#1488) — 본문 날짜 = 시간 줄 날짜', () => {
+  const originalTz = process.env.TZ;
+  afterEach(() => {
+    process.env.TZ = originalTz;
+  });
+  const step: TourStep = {
+    ...BASE_STEP,
+    body: '{date}, 일식입니다.',
+    time: { eventId: 'solar-eclipse:2024-04-08' },
+  };
+
+  it.each([
+    ['Asia/Seoul', '2024년 4월 9일, 일식입니다.'],
+    ['America/Los_Angeles', '2024년 4월 8일, 일식입니다.'],
+  ])('%s', (tz, expected) => {
+    process.env.TZ = tz;
+    expect(tourStepBody(step, input().resolveEventJd)).toBe(expected);
   });
 });

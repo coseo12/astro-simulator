@@ -57,7 +57,7 @@ export const CONSTELLATION_TOUR = {
     {
       id: 'winter-sky',
       title: '겨울밤 — 오리온자리',
-      body: '2024년 12월 21일(동지), 지구 너머로 태양 반대쪽 — 한밤의 하늘을 봅니다. 북반구의 겨울밤에는 오리온자리와 마차부자리 같은 겨울철 별자리가 높이 뜹니다.',
+      body: '{date}(동지), 지구 너머로 태양 반대쪽 — 한밤의 하늘을 봅니다. 북반구의 겨울밤에는 오리온자리와 마차부자리 같은 겨울철 별자리가 높이 뜹니다.',
       camera: { focus: 'earth', view: 'facing-parent' },
       time: { julianDate: DECEMBER_SOLSTICE_2024_JD },
       display: SKY_DISPLAY,
@@ -65,7 +65,7 @@ export const CONSTELLATION_TOUR = {
     {
       id: 'summer-sky',
       title: '여름밤 — 궁수자리',
-      body: '반년 전인 2024년 6월 20일(하지)에는 지구가 궤도의 반대편에 있어, 한밤의 하늘도 반대쪽을 향합니다. 북반구의 여름밤에는 우리 은하 중심 쪽의 궁수자리와 방패자리가 보입니다.',
+      body: '반년 전인 {date}(하지)에는 지구가 궤도의 반대편에 있어, 한밤의 하늘도 반대쪽을 향합니다. 북반구의 여름밤에는 우리 은하 중심 쪽의 궁수자리와 방패자리가 보입니다.',
       camera: { focus: 'earth', view: 'facing-parent' },
       time: { julianDate: JUNE_SOLSTICE_2024_JD },
       display: SKY_DISPLAY,

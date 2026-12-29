@@ -79,6 +79,15 @@ export function formatSimDateKo(julianDate: number | null): string {
   return `${year}년 ${date.getMonth() + 1}월 ${date.getDate()}일`;
 }
 
+/** JD → 사용자 시간대의 짧은 날짜 `2024-04-09` — 목록용 (#1488). 1~9999년 밖은 `formatSimDateKo` 와 같다. */
+export function formatSimDateShort(julianDate: number): string {
+  const date = timeApi.julianDateToDate(julianDate);
+  const year = date.getFullYear();
+  if (!(year >= 1 && year <= LAST_CALENDAR_YEAR)) return formatSimDateKo(julianDate);
+  const pad = (n: number, width: number) => String(n).padStart(width, '0');
+  return `${pad(year, 4)}-${pad(date.getMonth() + 1, 2)}-${pad(date.getDate(), 2)}`;
+}
+
 /** JD → 사용자 시간대의 시각 `11:24` (#1488). */
 export function formatSimClock(julianDate: number | null): string {
   if (julianDate === null || !Number.isFinite(julianDate)) return UTC_LABEL_EMPTY;

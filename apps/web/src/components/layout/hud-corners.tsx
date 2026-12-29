@@ -4,6 +4,18 @@ import { useSimStore } from '@/store/sim-store';
 import { isSimpleLayout } from './simple-ui';
 
 /**
+ * 알림 자리 — 위 가운데. 관찰 모드 휴대폰은 둘째 줄의 시간 조절 아래로, 교육 모드는 왼쪽 위 투어 목록 (휴대폰은 위쪽 가로 목록) 을
+ * 피해 오른쪽 위 (휴대폰은 목록 아래) 로 옮긴다 (#1488).
+ */
+const NOTICE_CENTER = 'left-1/2 -translate-x-1/2 max-w-[min(28rem,calc(100vw-1rem))]';
+const NOTICE_POSITION = {
+  default: `top-14 ${NOTICE_CENTER}`,
+  observe: `top-[112px] md:top-16 ${NOTICE_CENTER}`,
+  education:
+    'top-[212px] left-2 max-w-[calc(100vw-1rem)] sm:top-16 sm:left-auto sm:right-2 sm:max-w-[min(28rem,calc(100vw-320px))]',
+} as const;
+
+/**
  * 코너 HUD — 반투명 + 블러. 좌상 시각, 우상 렌더러/FPS, 상단 중앙 알림.
  *
  * #1281 — 좌하 `focus · <id>` 칩과 우하 고정 `정확도 · T1 관측` 범례를 제거했다.
@@ -81,7 +93,7 @@ export function HudCorners() {
           data-testid="engine-notice"
           data-notice-key={engineNotice.key}
           role="status"
-          className={`absolute ${mode === 'observe' ? 'top-[112px] md:top-16' : simple ? 'top-16' : 'top-14'} left-1/2 -translate-x-1/2 z-[calc(var(--z-hud)_+_2)] w-max max-w-[min(28rem,calc(100vw-1rem))] text-caption num text-fg-primary bg-bg-surface/90 backdrop-blur px-3 py-1.5 rounded-sm border border-border-subtle flex items-center gap-2`}
+          className={`absolute ${NOTICE_POSITION[mode === 'observe' || mode === 'education' ? mode : 'default']} z-[calc(var(--z-hud)_+_2)] w-max text-caption num text-fg-primary bg-bg-surface/90 backdrop-blur px-3 py-1.5 rounded-sm border border-border-subtle flex items-center gap-2`}
         >
           <span>{engineNotice.message}</span>
           <button

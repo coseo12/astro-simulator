@@ -12,7 +12,8 @@ import {
   type RefObject,
 } from 'react';
 import { ephemeris as ephemerisApi } from '@astro-simulator/core';
-import { useTourController, type TourController } from '@/core/use-tour-controller';
+import { resolveEventJd, useTourController, type TourController } from '@/core/use-tour-controller';
+import { tourStepBody } from '@/lib/tours/plan-tour-step';
 import { useRulerDistance } from '@/hooks/use-ruler-distance';
 import { indexBodies } from '@/lib/body-distance';
 import { formatRulerDistance } from '@/lib/ruler';
@@ -39,11 +40,9 @@ import { useTourStore } from '@/store/tour-store';
 /**
  * 카드 위치 — 타임바 (64px) 위 8px. 375 는 좌우 8px 전폭, `sm` 이상은 가운데 560px.
  *
- * 쌓임은 HUD 층 **한 칸 위** (`--z-hud` + 1) 다. 같은 HUD 층의 줌 슬라이더 (`scale-control` — 화면 오른쪽 세로 중앙, DOM 상 카드 뒤)
- * 가 375 바텀시트 머리줄과 겹쳐, 같은 층이면 뒤 형제인 슬라이더가 위에 그려지고 탭을 가져갔다 (PR #1394 qa 차단 — 375×667 에서
- * 「×」 · 「접기」 9/9 가림). 슬라이더 래퍼의 투명 영역은 `pointer-events-none` 으로 비웠지만 (`scale-control.tsx`) 슬라이더 막대
- * 자체 (20×192) 가 「접기」 와 겹치므로 그것만으로는 모자라다 — 겹치는 곳에서는 교육 모드의 1차 조작인 카드가 이긴다. 슬라이더는
- * 카드 위로 드러난 부분 (트랙 탭 · 썸) 으로 조작된다. 펼친 팝업 (`--z-dropdown`) 보다는 아래다.
+ * 쌓임은 HUD 층 **한 칸 위** (`--z-hud` + 1) 다. 오른쪽 가운데의 거리 조절 (#1488 이후 `zoom-buttons`, DOM 상 카드 뒤) 이 낮은 화면에서
+ * 카드와 겹치면 같은 층에서는 뒤 형제가 위에 그려지고 탭을 가져간다 (당시 줌 슬라이더로 PR #1394 qa 차단 — 375×667 에서 「×」 ·
+ * 「접기」 9/9 가림). 겹치는 곳에서는 교육 모드의 1차 조작인 카드가 이긴다. 펼친 팝업 (`--z-dropdown`) 보다는 아래다.
  */
 const CARD_POSITION =
   'absolute z-[calc(var(--z-hud)_+_1)] bottom-[72px] inset-x-2 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[560px] sm:max-w-[calc(100vw-1rem)]';
@@ -258,7 +257,7 @@ function TourCardView({ controller }: { controller: TourController }) {
             {step.title}
           </h3>
           <p data-testid="tour-step-body" className="mt-1 text-body-sm text-fg-secondary">
-            {step.body}
+            {tourStepBody(step, resolveEventJd)}
           </p>
         </div>
         {step.ruler ? (

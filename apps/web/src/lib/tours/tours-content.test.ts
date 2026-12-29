@@ -7,7 +7,7 @@ import { decodeTimeEvents } from '@/lib/time-events-data';
 import { SCRUBBER_MAX_JD, SCRUBBER_MIN_JD } from '@/lib/time-scrubber';
 import { TOURS } from './index';
 import { SEASONS_TOUR } from './seasons-tour';
-import { TOUR_BODY_MAX_CHARS, TOUR_OVERVIEW } from './types';
+import { TOUR_BODY_MAX_CHARS, TOUR_DATE_TOKEN, TOUR_OVERVIEW } from './types';
 
 /**
  * #1390 DoD E11 — 콘텐츠 유효성 (전 투어 전 단계). 투어를 더하면 이 테스트가 그대로 새 투어를 순회한다.
@@ -66,7 +66,11 @@ describe.each(TOURS.map((t) => [t.id, t] as const))('투어 %s', (_id, tour) => 
     // 본문 길이 (375 바텀시트 접힘 없이) · 문안 비어 있지 않음.
     expect(step.title.trim().length).toBeGreaterThan(0);
     expect(step.body.trim().length).toBeGreaterThan(0);
-    expect([...step.body].length).toBeLessThanOrEqual(TOUR_BODY_MAX_CHARS);
+    // 가장 긴 날짜로 바꿔 잰다. 고정 날짜는 시간 줄 (사용자 시간대) 과 하루 어긋난다 (#1488).
+    const longest = step.body.replaceAll(TOUR_DATE_TOKEN, '2024년 12월 21일');
+    expect([...longest].length).toBeLessThanOrEqual(TOUR_BODY_MAX_CHARS);
+    expect(step.body).not.toMatch(/\d월 \d+일/);
+    if (step.body.includes(TOUR_DATE_TOKEN)) expect(step.time).toBeDefined();
   });
 });
 

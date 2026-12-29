@@ -31,6 +31,7 @@ export function ZoomButtons() {
   const targetRef = useRef<number | null>(null);
   const holdRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   const heldRef = useRef(false);
+  const pressedRef = useRef(false);
 
   const stop = useCallback(() => {
     cancelAnimationFrame(frameRef.current);
@@ -68,11 +69,15 @@ export function ZoomButtons() {
   };
 
   const button = (label: string, testId: string, factor: number, icon: React.ReactNode) => {
-    const release = () => clearInterval(holdRef.current);
-    // 누른 채 벗어나면 클릭이 오지 않는다 — 표시를 남기면 다음 키보드 클릭이 먹히지 않는다.
+    const release = () => {
+      clearInterval(holdRef.current);
+      pressedRef.current = false;
+    };
+    // 누른 채 벗어나면 클릭이 오지 않으므로 표시를 지운다. 터치는 떼는 순간에도 leave 가 오고 그 뒤에 클릭이 온다 — 이때 지우면
+    // 그 클릭이 한 걸음을 더 간다.
     const abandon = () => {
+      if (pressedRef.current) heldRef.current = false;
       release();
-      heldRef.current = false;
     };
     return (
       <button
@@ -87,6 +92,7 @@ export function ZoomButtons() {
         }}
         onPointerDown={() => {
           heldRef.current = false;
+          pressedRef.current = true;
           clearInterval(holdRef.current);
           const pressedAt = performance.now();
           holdRef.current = setInterval(() => {
@@ -94,6 +100,10 @@ export function ZoomButtons() {
             heldRef.current = true;
             step(factor);
           }, STEP_MS);
+        }}
+        // 길게 누른 뒤 브라우저가 클릭을 내지 않았으면 표시가 남아 있다 — 키보드로 누르기 전에 지운다.
+        onKeyDown={() => {
+          heldRef.current = false;
         }}
         onPointerUp={release}
         onPointerLeave={abandon}
