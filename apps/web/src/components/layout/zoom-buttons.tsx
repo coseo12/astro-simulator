@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { AU } from '@astro-simulator/shared';
 import { useSimCameraTier, useSimCommand } from '@/core/sim-context';
 import { useSimStore } from '@/store/sim-store';
+import { useTourStore } from '@/store/tour-store';
 import { auToSceneUnit, sceneUnitToAU } from './scale-control-utils';
 import { SIMPLE_BUTTON } from './simple-ui';
 
@@ -16,12 +17,30 @@ const STEP_MS = 180;
 const HOLD_DELAY_MS = 350;
 
 /**
+ * #1495 — 휴대폰 세로 화면의 관찰 모드에서는 행성 줄 바로 위에 둔다. 가운데에 두면 첫 화면의 지구 궤도 오른쪽 끝을 가린다. 교육 모드는
+ * 아래쪽에 투어 카드가 놓이고, 폭 360px 미만은 천체 카드와 겹쳐 제외한다.
+ */
+const ABOVE_DOCK =
+  'portrait:min-[360px]:max-sm:top-auto portrait:min-[360px]:max-sm:bottom-[86px] portrait:min-[360px]:max-sm:translate-y-0';
+
+/**
+ * 가운데에 두면 카드와 겹치는 작은 휴대폰 — 위쪽 줄 바로 아래로 올린다. 투어 단계는 높이 700px 이하 (투어 카드), 관찰 모드는 폭
+ * 360px 미만 (천체 카드) 이다. 투어를 고르는 동안은 그 자리에 목록이 있어 가운데 그대로다.
+ */
+const BELOW_TOP_TOUR =
+  '[@media(max-width:639px)_and_(max-height:700px)]:top-[112px] [@media(max-width:639px)_and_(max-height:700px)]:translate-y-0';
+const BELOW_TOP_OBSERVE =
+  'max-[360px]:top-[calc(112px+var(--time-panel-h,0px))] max-[360px]:translate-y-0';
+
+/**
  * #1488 — 관찰 · 교육 모드의 `+` `−`. 한 번 누르면 한 걸음, 누르고 있으면 계속 다가가거나 물러난다.
  *
  * 거리는 AU 로 셈하고 명령을 보낼 때만 그 순간의 tier 로 환산한다 — scene unit 은 tier 마다 뜻이 달라 도중에 tier 가 바뀌면 어긋난다
  * (`scale-control.tsx` #1466 과 같은 이유). 한계는 선택한 천체의 범위 (`getCameraDistanceRange`) 다.
  */
 export function ZoomButtons() {
+  const observe = useSimStore((s) => s.mode === 'observe');
+  const inTour = useTourStore((s) => s.activeTourId !== null);
   const sendCommand = useSimCommand();
   const { camera, getActiveTier, getCameraDistanceRange } = useSimCameraTier();
   const selected = useSimStore((s) => s.selectedBodyId);
@@ -121,7 +140,7 @@ export function ZoomButtons() {
       role="group"
       aria-label="확대와 축소"
       data-testid="zoom-buttons"
-      className="absolute right-2 top-1/2 z-[var(--z-hud)] flex -translate-y-1/2 flex-col rounded-lg border border-border-subtle bg-bg-surface/80 p-[3px] backdrop-blur md:right-3"
+      className={`absolute right-2 top-1/2 z-[var(--z-hud)] flex -translate-y-1/2 flex-col rounded-lg border border-border-subtle bg-bg-surface/80 p-[3px] backdrop-blur md:right-3 ${observe ? `${ABOVE_DOCK} ${BELOW_TOP_OBSERVE}` : inTour ? BELOW_TOP_TOUR : ''}`}
     >
       {button('가까이', 'zoom-in', 1 / STEP_FACTOR, <Plus size={18} aria-hidden="true" />)}
       {button('멀리', 'zoom-out', STEP_FACTOR, <Minus size={18} aria-hidden="true" />)}

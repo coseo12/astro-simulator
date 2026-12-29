@@ -203,7 +203,7 @@ function TimeDate() {
   return (
     <span
       data-testid="time-date"
-      className="min-w-[8.75rem] whitespace-nowrap px-1.5 max-[359px]:min-w-0 max-[359px]:px-0.5 text-center text-body-sm tabular-nums text-fg-primary"
+      className="min-w-[8.75rem] whitespace-nowrap px-1.5 max-[360px]:min-w-0 max-[360px]:px-0.5 text-center text-body-sm tabular-nums text-fg-primary"
     >
       {text}
     </span>

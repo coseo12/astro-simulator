@@ -421,6 +421,9 @@ describe('개요 시점 (#1483)', () => {
     expect(angleDeg(up, wantUp)).toBeLessThan(1e-3);
     expect(camera.radius).toBe(10);
     expect(camera.target.length()).toBe(0);
+    controller.snapTo(view, 75);
+    expect(camera.radius).toBe(75);
+    expect(angleDeg(screenFrame(camera).dir, wantDir)).toBeLessThan(1e-3);
   });
 
   it('`snapTo` 뒤 같은 시점으로 `reset` — 도중 어느 프레임에도 화면이 돌지 않는다', () => {

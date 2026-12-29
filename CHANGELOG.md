@@ -5,6 +5,19 @@ Semantic Versioning을 따른다.
 
 ## [Unreleased]
 
+### Fixed
+
+- **[#1495] 휴대폰 세로 화면에서 재생하면 지구가 첫 화면 밖으로 나가던 것** ([#1495](https://github.com/coseo12/astro-simulator/issues/1495)). 첫 화면과 「전체 보기」 의 카메라 거리를 화면 비율로 정해, 세로 화면에서는 지구 궤도의 좌우가 다 들어온다. 종전에는 375×812 에서 약 12초 뒤 나갔고 1년 중 234일이 화면 밖이었다. 가로 화면과 교육 투어의 시점은 그대로다. ADR [`20261224-1459`](docs/decisions/20261224-1459-sunlit-focus-view.md) Amendment 3.
+- **[#1495] 휴대폰의 확대 · 축소 버튼이 가리거나 가려지던 것** ([#1495](https://github.com/coseo12/astro-simulator/issues/1495)). 관찰 모드에서는 행성 줄 바로 위에 두어 지구 궤도를 가리지 않는다. 높이가 낮은 휴대폰 (375×667 · 360×640 · 320×640) 의 투어 단계에서는 위쪽으로 올려 투어 카드에 가려지지 않는다.
+
+### Changed
+
+- **[#1495] LOD · billboard 검사의 카메라 거리** ([#1495](https://github.com/coseo12/astro-simulator/issues/1495)). `verify:379-lod` · `verify:391-billboard` 는 임계를 정한 종전 첫 화면 거리 (35) 로 고정하고 잰다. 임계값은 그대로다.
+
+### Behavior Changes
+
+- **세로 화면의 첫 화면과 「전체 보기」 가 더 멀리서 본다** (#1495). 375×812 에서 2.79 → 약 6.2 AU 다. 태양이 작아지고 지구는 점과 이름표로 보인다.
+
 ## [0.116.0] - 2026-12-29
 
 ### Changed
