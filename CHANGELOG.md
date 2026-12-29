@@ -5,6 +5,8 @@ Semantic Versioning을 따른다.
 
 ## [Unreleased]
 
+## [0.116.0] - 2026-12-29
+
 ### Changed
 
 - **[#1488] 관찰 · 교육 모드 화면 정리** ([#1488](https://github.com/coseo12/astro-simulator/issues/1488)). 항상 보이는 조작을 줄이고 데스크톱과 휴대폰이 같은 구성을 쓴다 (1440px 관찰 모드 35 → 20개).
