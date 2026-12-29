@@ -139,7 +139,7 @@ export function BodyInfoCard() {
       data-testid="body-card"
       data-hud-chip
       aria-label={`${data.nameKo} 정보`}
-      className={`${CARD_POSITION} hud-chip w-[270px] max-w-[calc(100vw-1rem)] rounded-lg px-4 py-3 flex flex-col gap-1.5`}
+      className={`${CARD_POSITION} hud-chip w-[270px] max-w-[calc(100vw-1rem)] [@media(max-height:480px)]:max-h-[calc(100dvh-124px)] overflow-y-auto rounded-lg px-4 py-3 flex flex-col gap-1.5`}
     >
       <header className="flex items-start gap-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5">

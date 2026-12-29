@@ -247,6 +247,17 @@ describe('TopBar — 오버플로 메뉴 (#1313)', () => {
     useSimStore.setState({ freeFlyMode: false });
   });
 
+  it('#1488 — 목록의 버튼으로 자유 시점에 들어가면 닫고 포커스를 「⋯」 로 돌린다', () => {
+    useSimStore.setState({ mode: 'observe', freeFlyMode: false });
+    render(<TopBar right={<button type="button" data-testid="focus-free-fly" />} />);
+    fireEvent.click(toggle());
+    screen.getByTestId('focus-free-fly').focus();
+    act(() => useSimStore.setState({ freeFlyMode: true }));
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(toggle());
+    act(() => useSimStore.setState({ freeFlyMode: false }));
+  });
+
   it('#1488 — 관찰 모드는 모든 폭에서 「⋯」 하나로 접고, 목록 밖의 화면 버튼을 누르면 닫는다', () => {
     useSimStore.setState({ mode: 'observe' });
     render(

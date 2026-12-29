@@ -109,7 +109,7 @@ export function FreeFlyKeyHint() {
       aria-live="polite"
       data-testid="free-fly-key-hint"
       data-fading-out={fadingOut ? 'true' : 'false'}
-      className={`fixed left-1/2 z-30 flex items-center gap-3 rounded-sm border border-border-subtle bg-bg-surface/95 px-4 py-2 text-body-sm text-fg-primary shadow-lg backdrop-blur ${observe ? 'top-[116px] md:top-[68px]' : ''}`}
+      className={`fixed left-1/2 z-30 flex items-center gap-3 rounded-sm border border-border-subtle bg-bg-surface/95 px-4 py-2 text-body-sm text-fg-primary shadow-lg backdrop-blur ${observe ? 'top-[calc(116px+var(--time-panel-h,0px))] md:top-[calc(68px+var(--time-panel-h,0px))]' : ''}`}
       style={{
         ...(observe ? null : { bottom: 'calc(96px + env(safe-area-inset-bottom, 0px))' }),
         transform: 'translateX(-50%)',

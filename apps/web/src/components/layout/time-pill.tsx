@@ -30,6 +30,22 @@ const PANEL_BUTTON =
 const PANEL_BUTTON_ON = 'border-primary/40 bg-primary/20 text-fg-primary';
 const PANEL_BUTTON_OFF = 'border-border-subtle text-fg-secondary hover:bg-bg-elevated';
 
+/** 시간 줄과 펼친 칸의 간격 (px) — 아래 `gap-1.5`. */
+const PANEL_GAP_PX = 6;
+
+/** 펼친 칸이 차지하는 높이를 `--time-panel-h` 로 알린다 — 안내 문구와 투어 목록이 그만큼 비켜 선다. 접으면 지운다. */
+function publishPanelHeight(el: HTMLDivElement) {
+  const root = document.documentElement;
+  const observer = new ResizeObserver(() =>
+    root.style.setProperty('--time-panel-h', `${el.offsetHeight + PANEL_GAP_PX}px`),
+  );
+  observer.observe(el);
+  return () => {
+    observer.disconnect();
+    root.style.removeProperty('--time-panel-h');
+  };
+}
+
 /**
  * #1488 — 관찰 · 교육 모드의 한 줄 시간 조절: 재생 · 날짜 · 1초에 얼마 · 지금 · 펼치기.
  * 펼치면 1900~2100 막대 · 거꾸로 · 날짜 고르기 · 천문 현상이 나온다.
@@ -47,6 +63,7 @@ export function TimePill({ playback, atTop }: { playback: TimePlayback; atTop: b
 
   const panel = expanded ? (
     <div
+      ref={publishPanelHeight}
       id={panelId}
       data-testid="time-panel"
       className="pointer-events-auto flex w-[470px] max-w-full flex-col gap-2 rounded-lg border border-border-subtle bg-bg-surface/95 px-3.5 py-2.5 shadow-lg backdrop-blur"
@@ -67,6 +84,7 @@ export function TimePill({ playback, atTop }: { playback: TimePlayback; atTop: b
           type="button"
           data-testid="time-pick-date"
           aria-expanded={picking}
+          data-stays-open=""
           onClick={() => setPicking((v) => !v)}
           className={`${PANEL_BUTTON} ${picking ? PANEL_BUTTON_ON : PANEL_BUTTON_OFF}`}
         >

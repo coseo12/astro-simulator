@@ -61,9 +61,10 @@ export function TopBar({ left, right }: { left?: ReactNode; right?: ReactNode })
 
   // #1488 — 배치가 바뀌거나 (모드 전환) 목록의 「자유 시점」 으로 장면에 들어가면 펼친 채로 두지 않는다.
   useEffect(() => {
+    const hadFocus = document.getElementById(rightGroupId)?.contains(document.activeElement);
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setOverflowOpen(false);
-  }, [simple, freeFly]);
+    closeOverflow(simple && hadFocus === true);
+  }, [simple, freeFly, closeOverflow, rightGroupId]);
 
   // 열린 동안만 전역 리스너 — Esc (capture) · 캔버스 pointerdown · sm 이상으로 넓어짐.
   useEffect(() => {
@@ -80,8 +81,9 @@ export function TopBar({ left, right }: { left?: ReactNode; right?: ReactNode })
         // 해제되고, 모드 메뉴가 열린 채 「⋯」 를 누르면 모드 메뉴의 바깥 pointerdown 이 먼저 닫는다. 그래도 남긴다: 「위에 뜬
         // 팝업에 양보」 목록에서 하나만 빠지면, 닫기 effect 가 없어지는 날 Esc 1회가 두 패널을 함께 닫는 순서 결함이 조용히 돌아온다.
         st.modeMenuOpen ||
-        // #1488 — 빠르기 · 「더 보기」 (`popup-menu.tsx`). 여닫힘이 부품 안에만 있어 화면에서 읽는다.
+        // #1488 — 빠르기 · 「더 보기」 (`popup-menu.tsx`) · 천문 현상 (`time-events.tsx`). 여닫힘이 부품 안에만 있어 화면에서 읽는다.
         document.querySelector('[role="menu"]') ||
+        document.querySelector('[data-testid="time-events-panel"]') ||
         document.querySelector('[data-modal-open="true"]')
       ) {
         return;

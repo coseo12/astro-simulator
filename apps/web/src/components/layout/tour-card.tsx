@@ -49,7 +49,7 @@ const CARD_POSITION =
 
 /** #1488 — 목록은 태양과 지구를 가리지 않게 위쪽에 둔다: 왼쪽 위 세로 목록, 640px 미만은 가로로 미는 한 줄. */
 const LIST_POSITION =
-  'absolute z-[calc(var(--z-hud)_+_1)] inset-x-2 top-[62px] sm:inset-x-auto sm:left-2 sm:top-[62px] sm:w-[290px] sm:max-h-[calc(100dvh-136px)] md:left-3 md:top-[70px]';
+  'absolute z-[calc(var(--z-hud)_+_1)] inset-x-2 top-[62px] sm:inset-x-auto sm:left-2 sm:top-[62px] sm:w-[290px] sm:max-h-[calc(100dvh-136px-var(--time-panel-h,0px))] md:left-3 md:top-[70px]';
 
 /** 카드 1차 조작 버튼 — 터치 타깃 32px 이상 (결정 E7). */
 const ACTION_BUTTON =
