@@ -2,9 +2,8 @@
 
 import { time as timeApi } from '@astro-simulator/core';
 import { useSimStore } from '@/store/sim-store';
-import { useSimCommand } from '@/core/sim-context';
+import { useTimePlayback, type TimePlayback } from '@/core/use-time-playback';
 import { Pause, Play, Rewind, FastForward } from 'lucide-react';
-import { useEffect, useRef } from 'react';
 import { formatUtcLabel } from '@/lib/sim-time-format';
 
 interface ScalePreset {
@@ -27,29 +26,13 @@ const SCALE_PRESETS: ScalePreset[] = [
  * TimeBar 1행 제어: 재생/일시정지/역행 + 속도 프리셋 + 「지금」 + 현재 UTC.
  * 시점 스크러버는 2행 `time-scrubber.tsx` (#1288 — 로그 스케일안은 기각, 1900~2100 선형).
  */
-export function TimeControls() {
+export function TimeControls({ playback }: { playback?: TimePlayback } = {}) {
   const julianDate = useSimStore((s) => s.julianDate);
-  const scale = useSimStore((s) => s.timeScale);
-  const sendCommand = useSimCommand();
-
-  const setScale = (v: number) => sendCommand({ type: 'setTimeScale', scale: v });
-  // #841 — pause/play 는 scale 기반: 0이면 정지, play 는 이전 배율 복원 (역행 부호 포함).
-  // pause 시점에는 store scale 이 이미 0 이라 렌더 시점 파생값으로는 이전 배율을 알 수 없다
-  // (기존 구현은 항상 DAY_PER_SEC 폴백 — 주석-구현 drift). 마지막 비 0 배속을 ref 에
-  // 스냅샷해 두고 play 시 복원한다. 최초 mount 부터 정지 상태면 DAY_PER_SEC 폴백.
-  const lastNonZeroScaleRef = useRef<number>(timeApi.TimeScalePreset.DAY_PER_SEC);
-  useEffect(() => {
-    if (scale !== 0) lastNonZeroScaleRef.current = scale;
-  }, [scale]);
-  const play = () => setScale(lastNonZeroScaleRef.current);
-  const pause = () => setScale(0);
-  // #1288 D1 — 시점만 현재 시각으로 옮긴다. 배속(재생·정지·역행 포함)은 건드리지 않는다 — setTimeScale 미발행.
-  const jumpToNow = () =>
-    sendCommand({ type: 'jumpToJulianDate', julianDate: timeApi.dateToJulianDate(new Date()) });
+  const own = useTimePlayback();
+  const { scale, isPaused, setScale, play, pause, jumpToNow } = playback ?? own;
 
   // #1288 D4 — 연도 > 9999 · JS Date 범위 밖에서도 예외 없이 정의된 형식 (`sim-time-format.ts`).
   const utcString = formatUtcLabel(julianDate);
-  const isPaused = scale === 0;
   const isReverse = scale < 0;
 
   return (

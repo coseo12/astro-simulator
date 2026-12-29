@@ -35,7 +35,9 @@ import {
   type TimeEventsSnapshot,
 } from '@/lib/time-events';
 import { julianDateToYearValue, yearValueToTrackPercent } from '@/lib/time-scrubber';
+import { formatSimDateShort } from '@/lib/sim-time-format';
 import { useSimStore } from '@/store/sim-store';
+import { isSimpleLayout } from './simple-ui';
 
 /**
  * #1347 — 타임바 시간 이벤트 마커 (ADR `docs/decisions/20261016-1347-event-markers.md`).
@@ -100,20 +102,24 @@ const VIEWPORT_MARGIN_PX = 8;
 const PANEL_WIDTH_PX = 296;
 
 interface PanelPosition {
-  bottom: number;
+  /** 위로 열면 `bottom`, 아래로 열면 `top` 하나만 있다. */
+  bottom?: number;
+  top?: number;
   right: number;
   maxHeight: number;
 }
 
-/** 트리거 위로 우측 정렬 + 뷰포트 안쪽 clamp — 타임바가 화면 맨 아래라 패널은 위로 연다. */
+/** 우측 정렬 + 뷰포트 안쪽 clamp. 트리거 위아래 중 넓은 쪽으로 연다 — 관찰 모드의 시간 조절은 화면 위에 있다 (#1488). */
 function resolvePanelPosition(trigger: HTMLElement): PanelPosition {
   const rect = trigger.getBoundingClientRect();
   const maxRight = window.innerWidth - PANEL_WIDTH_PX - VIEWPORT_MARGIN_PX;
-  return {
-    bottom: window.innerHeight - rect.top + PANEL_GAP_PX,
-    right: Math.max(VIEWPORT_MARGIN_PX, Math.min(window.innerWidth - rect.right, maxRight)),
-    maxHeight: Math.max(0, rect.top - PANEL_GAP_PX - VIEWPORT_MARGIN_PX),
-  };
+  const right = Math.max(VIEWPORT_MARGIN_PX, Math.min(window.innerWidth - rect.right, maxRight));
+  const above = rect.top;
+  const below = window.innerHeight - rect.bottom;
+  const maxHeight = Math.max(0, Math.max(above, below) - PANEL_GAP_PX - VIEWPORT_MARGIN_PX);
+  return above >= below
+    ? { bottom: window.innerHeight - rect.top + PANEL_GAP_PX, right, maxHeight }
+    : { top: rect.bottom + PANEL_GAP_PX, right, maxHeight };
 }
 
 /**
@@ -129,8 +135,12 @@ export function listboxNextIndex(key: string, current: number, length: number): 
   return null;
 }
 
-/** `YYYY-MM-DD` (UTC) — 사건 id 의 날짜부와 같다 (core `eventDateIso`). 시:분은 표시하지 않는다 (결정 D5). */
-function eventDate(event: AstroEvent): string {
+/**
+ * `YYYY-MM-DD` — 시:분은 표시하지 않는다 (결정 D5). 시간 줄과 같은 달력을 쓴다: 연구 모드는 UTC (사건 id 의 날짜부, core
+ * `eventDateIso`), 관찰 · 교육 모드는 사용자 시간대 (#1488).
+ */
+function eventDate(event: AstroEvent, localDates: boolean): string {
+  if (localDates) return formatSimDateShort(event.julianDate);
   return event.id.slice(event.id.indexOf(':') + 1);
 }
 
@@ -202,7 +212,7 @@ export function TimeEventTicks() {
 }
 
 /** 스크러버 행 오른쪽 끝 사건 패널 버튼 + 패널. 꺼져 있으면 `null` (타임바 DOM 이 현행과 같다 — M8). */
-export function TimeEventsButton() {
+export function TimeEventsButton({ labeled = false }: { labeled?: boolean } = {}) {
   const { shown, kepler } = useTimeEventsGate();
   const snapshot = useTimeEvents(shown && kepler);
   const [open, setOpen] = useState(false);
@@ -311,7 +321,8 @@ export function TimeEventsButton() {
         ref={triggerRef}
         type="button"
         data-testid="time-events-toggle"
-        aria-label="시간 사건"
+        // 글자가 보이면 그 글자가 이름이다 (WCAG 2.5.3).
+        aria-label={labeled ? undefined : '시간 사건'}
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         aria-disabled={disabled}
@@ -324,7 +335,11 @@ export function TimeEventsButton() {
         onClick={handleTriggerClick}
         onKeyDown={handleTriggerKeyDown}
         onBlur={handleBlur}
-        className={`p-1 rounded-sm border min-w-6 min-h-6 shrink-0 inline-flex items-center justify-center transition-colors ${
+        className={`shrink-0 inline-flex items-center justify-center transition-colors ${
+          labeled
+            ? 'min-h-8 gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-caption'
+            : 'p-1 rounded-sm border min-w-6 min-h-6'
+        } ${
           disabled
             ? 'bg-bg-surface/80 border-border-subtle text-fg-secondary cursor-not-allowed opacity-60'
             : open
@@ -333,9 +348,14 @@ export function TimeEventsButton() {
         }`}
         style={{ transitionDuration: 'var(--duration-fast)' }}
       >
-        <CalendarClock size={14} aria-hidden="true" />
+        <CalendarClock
+          size={14}
+          aria-hidden="true"
+          className={labeled ? 'max-sm:hidden' : undefined}
+        />
+        {labeled ? '천문 현상' : null}
         {disabled ? (
-          <span id={reasonId} className="sr-only">
+          <span id={reasonId} aria-hidden="true" className="sr-only">
             {EVENTS_NBODY_DISABLED_REASON}
           </span>
         ) : null}
@@ -353,6 +373,7 @@ export function TimeEventsButton() {
               className="fixed z-[var(--z-dropdown)] flex flex-col bg-bg-surface border border-border-subtle rounded-sm p-3 shadow-lg overflow-y-auto"
               style={{
                 bottom: position.bottom,
+                top: position.top,
                 right: position.right,
                 width: PANEL_WIDTH_PX,
                 maxHeight: position.maxHeight,
@@ -375,6 +396,7 @@ function TimeEventsPanelBody({
   snapshot: TimeEventsSnapshot;
 }) {
   const sendCommand = useSimCommand();
+  const localDates = useSimStore((s) => isSimpleLayout(s.mode));
   const filters = useSimStore((s) => s.eventFilters);
   const setEventFilter = useSimStore((s) => s.setEventFilter);
   const setRulerAnchor = useSimStore((s) => s.setRulerAnchor);
@@ -527,6 +549,7 @@ function TimeEventsPanelBody({
               event={e}
               optionId={`${listId}-${e.id}`}
               isActive={active?.id === e.id}
+              localDates={localDates}
               onSelect={select}
             />
           ))}
@@ -543,11 +566,13 @@ const EventOption = memo(function EventOption({
   event,
   optionId,
   isActive,
+  localDates,
   onSelect,
 }: {
   event: AstroEvent;
   optionId: string;
   isActive: boolean;
+  localDates: boolean;
   onSelect: (event: AstroEvent) => void;
 }) {
   return (
@@ -566,7 +591,7 @@ const EventOption = memo(function EventOption({
         aria-hidden="true"
         className={`h-2 w-2 shrink-0 rounded-full ${KIND_COLOR_CLASS[event.kind]}`}
       />
-      <span className="num">{eventDate(event)}</span>
+      <span className="num">{eventDate(event, localDates)}</span>
       <span className="flex-1 truncate">{eventLabelKo(event)}</span>
       <span className="num shrink-0 text-fg-secondary" title="모델 사건 시각과 실제 날짜의 최대 차">
         <span className="sr-only">오차 </span>

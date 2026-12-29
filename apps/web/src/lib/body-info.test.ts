@@ -5,13 +5,12 @@ import {
   findBodyAndParent,
   formatDays,
   formatKmKo,
-  formatRadiusKm,
+  formatPeriodKo,
+  formatSizeVsEarth,
   formatSunDistance,
   groupThousands,
-  josaRo,
   kindLabel,
   orbitalPeriodSeconds,
-  parentDistanceLabel,
   rPhaseBlockedMessage,
 } from './body-info';
 
@@ -117,20 +116,21 @@ describe('#1281 body-info — 사람 단위 포맷터', () => {
     expect(formatSunDistance(1.01 * AU)).toBe('1.01 AU · 1.51억 km');
   });
 
-  it('formatRadiusKm — 100 km 미만 소수 1자리, 이상 정수 콤마', () => {
-    expect(formatRadiusKm(5_500)).toBe('5.5 km');
-    expect(formatRadiusKm(11_080)).toBe('11.1 km');
-    expect(formatRadiusKm(6_378_137)).toBe('6,378 km');
-    expect(formatRadiusKm(695_700_000)).toBe('695,700 km');
+  it('formatSizeVsEarth — 큰 것은 배수, 아주 작은 것은 분수, 지구는 지름 (#1488)', () => {
+    const earth = 6_378_137;
+    expect(formatSizeVsEarth(earth, earth)).toBe('지름 12,756 km');
+    expect(formatSizeVsEarth(695_700_000, earth)).toBe('지구 지름의 109배');
+    expect(formatSizeVsEarth(60_268_000, earth)).toBe('지구 지름의 9.4배');
+    expect(formatSizeVsEarth(1_737_400, earth)).toBe('지구 지름의 0.27배');
+    expect(formatSizeVsEarth(252_100, earth)).toBe('지구 지름의 1/25');
   });
 
-  it('josaRo / parentDistanceLabel — 받침 유무 · ㄹ 받침 · 비한글', () => {
-    expect(josaRo('지구')).toBe('로');
-    expect(josaRo('목성')).toBe('으로');
-    expect(josaRo('서울')).toBe('로'); // ㄹ 받침
-    expect(josaRo('Earth')).toBe('(으)로');
-    expect(parentDistanceLabel('지구')).toBe('지구로부터 거리');
-    expect(parentDistanceLabel('목성')).toBe('목성으로부터 거리');
-    expect(parentDistanceLabel('해왕성')).toBe('해왕성으로부터 거리');
+  it('formatPeriodKo — 짧으면 일, 길면 년 (#1488)', () => {
+    const day = 86_400;
+    expect(formatPeriodKo(0.319 * day)).toBe('0.3일');
+    expect(formatPeriodKo(27.32 * day)).toBe('27.3일');
+    expect(formatPeriodKo(365.25 * day)).toBe('365일');
+    expect(formatPeriodKo(29.45 * 365.25 * day)).toBe('29.4년');
+    expect(formatPeriodKo(247.9 * 365.25 * day)).toBe('248년');
   });
 });

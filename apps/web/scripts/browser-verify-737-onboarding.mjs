@@ -45,7 +45,7 @@
  * 환경변수: BASE_URL (기본 http://localhost:3000)
  */
 
-import { withBrowser } from '../../../scripts/browser-verify-utils.mjs';
+import { revealTool, switchUiMode, withBrowser } from '../../../scripts/browser-verify-utils.mjs';
 
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:3000';
 const flags = { json: process.argv.slice(2).includes('--json') };
@@ -161,6 +161,7 @@ async function scenarioEscConflict(browser) {
     await page.evaluate(() => window.__simStore.getState().setSelectedBody('earth'));
     await page.waitForTimeout(1500);
     // "조작 가이드" 버튼으로 모달 재호출.
+    await revealTool(page, 'onboarding-button');
     await page.click('[data-testid="onboarding-button"]');
     await page.waitForTimeout(300);
     const beforeFreeFly = await page.evaluate(() => window.__simStore.getState().freeFlyMode);
@@ -245,6 +246,7 @@ async function scenarioReopenAndBackdrop(browser) {
       .isVisible()
       .catch(() => false));
     // 버튼 재호출.
+    await revealTool(page, 'onboarding-button');
     await page.click('[data-testid="onboarding-button"]');
     await page.waitForTimeout(300);
     const reopened = await page
@@ -338,6 +340,9 @@ async function scenarioOtherModalsEscGuard(browser) {
       await page.waitForTimeout(1200);
       // free-fly 잔류 제거 — reset.
       await page.evaluate(() => window.__simStore.getState().setSelectedBody('earth'));
+      // #1488 — 감도 설정은 연구 모드에만 있다.
+      if (m.label === 'sensitivity') await switchUiMode(page, 'research');
+      await revealTool(page, m.btn);
       await page.click(`[data-testid="${m.btn}"]`);
       await page.waitForTimeout(300);
       const before = await page.evaluate(() => window.__simStore.getState().freeFlyMode);

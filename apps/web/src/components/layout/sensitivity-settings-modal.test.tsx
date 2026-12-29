@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, renderHook, screen, fireEvent } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   FREE_FLY_SENSITIVITY_DEFAULT,
@@ -8,6 +8,7 @@ import {
   type FreeFlySensitivityAxis,
 } from '@/store/free-fly-sensitivity';
 import { useSimStore } from '@/store/sim-store';
+import { usePersistedSensitivity } from '@/hooks/use-persisted-sensitivity';
 import { SensitivitySettingsModal } from './sensitivity-settings-modal';
 
 /**
@@ -81,9 +82,9 @@ describe('SensitivitySettingsModal (#704 / #848 공용 Modal 이관 / #889 전�
     }
   });
 
-  it('mount 후 localStorage 영속값을 store 로 로드 (Hydration 안전 경로)', () => {
+  it('감도 창이 없어도 mount 후 저장값을 store 로 읽는다 (#1488 — 관찰 모드에는 창이 없다)', () => {
     seedPersisted({ wasd: 0.02, zoomoutFactor: 8, panning: 0.02, zoom: 0.02 });
-    render(<SensitivitySettingsModal />);
+    renderHook(() => usePersistedSensitivity());
 
     expect(useSimStore.getState().freeFlySensitivity).toEqual({
       wasd: 0.02,
@@ -96,7 +97,7 @@ describe('SensitivitySettingsModal (#704 / #848 공용 Modal 이관 / #889 전�
   it('손상 영속값 — 축별로만 정정하고 정상 축은 보존 (범위 clamp / 타입 폴백)', () => {
     // wasd: 타입 불일치 → default / zoom: 범위 초과 → max clamp / panning: 정상 → 보존.
     seedPersisted({ wasd: 'oops', zoomoutFactor: 8, panning: 0.02, zoom: 999 });
-    render(<SensitivitySettingsModal />);
+    renderHook(() => usePersistedSensitivity());
 
     const state = useSimStore.getState().freeFlySensitivity;
     expect(state.wasd).toBe(FREE_FLY_SENSITIVITY_DEFAULT.wasd);
@@ -138,6 +139,7 @@ describe('SensitivitySettingsModal (#704 / #848 공용 Modal 이관 / #889 전�
 
   it('기본값 복원 버튼 → store 4축 default 복귀 + localStorage 즉시 동기화', () => {
     seedPersisted({ wasd: 0.02, zoomoutFactor: 8, panning: 0.02, zoom: 0.02 });
+    renderHook(() => usePersistedSensitivity());
     render(<SensitivitySettingsModal />);
     fireEvent.click(screen.getByTestId('sensitivity-settings-button'));
     expect(useSimStore.getState().freeFlySensitivity.wasd).toBe(0.02);

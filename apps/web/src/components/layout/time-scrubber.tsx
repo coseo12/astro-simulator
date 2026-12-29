@@ -53,7 +53,7 @@ function outOfRangeValueText(belowMin: boolean): string {
  *   **포인터를 누르고 있는 동안**은 썸이 포인터 값만 따른다 — 재생이 진행돼도 덮어쓰지 않는다.
  * - D8 범위 밖이면 「궤도 근사 — 오차 증가」 배지. 경계는 D6 과 같은 상수 (`isOutsideScrubberRange`).
  */
-export function TimeScrubber() {
+export function TimeScrubber({ simple = false }: { simple?: boolean } = {}) {
   const sendCommand = useSimCommand();
   const storeValue = useSimStore((s) => {
     if (s.julianDate === null) return null;
@@ -176,7 +176,8 @@ export function TimeScrubber() {
             ))}
           </span>
           {/* #1347 — 시간 사건 눈금 (비대화형). 꺼짐 · N-body 면 그리지 않는다. */}
-          <TimeEventTicks />
+          {/* #1488 — 단순 배치에서는 눈금을 빼고 사건 버튼을 아래 줄에 둔다 (`time-pill.tsx`). */}
+          {simple ? null : <TimeEventTicks />}
         </Slider.Track>
         <Slider.Thumb
           data-testid="time-scrubber-thumb"
@@ -189,7 +190,7 @@ export function TimeScrubber() {
         {SCRUBBER_MAX_YEAR}
       </span>
       {/* #1347 — 사건 패널 버튼 (스크러버 행 오른쪽 끝 — 사용자 결정 Q-U2 (a)). 꺼짐이면 그리지 않는다. */}
-      <TimeEventsButton />
+      {simple ? null : <TimeEventsButton />}
     </div>
   );
 }

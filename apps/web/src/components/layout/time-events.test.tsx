@@ -462,6 +462,27 @@ describe('선택 (M5)', () => {
     expect(useSimStore.getState().rulerAnchorId).toBe('earth');
   });
 
+  it('날짜는 시간 줄과 같은 달력이다 — 관찰은 사용자 시간대, 연구는 UTC (#1488)', async () => {
+    const originalTz = process.env.TZ;
+    process.env.TZ = 'Asia/Seoul';
+    try {
+      renderEvents();
+      await flushEvents();
+      act(() => useSimStore.getState().setEventFilter('solar-eclipse', true));
+      fireEvent.click(trigger());
+      const row = () =>
+        screen
+          .getAllByTestId('time-event-option')
+          .find((o) => o.dataset.eventId === 'solar-eclipse:2024-04-08')!;
+      act(() => useSimStore.setState({ mode: 'observe' }));
+      expect(row()).toHaveTextContent('2024-04-09');
+      act(() => useSimStore.setState({ mode: 'research' }));
+      expect(row()).toHaveTextContent('2024-04-08');
+    } finally {
+      process.env.TZ = originalTz;
+    }
+  });
+
   it('핼리 1986 — 혜성 근일점은 거리 자를 바꾸지 않는다 (S3 (a))', async () => {
     useSimStore.setState({ rulerAnchorId: 'jupiter' });
     renderEvents();

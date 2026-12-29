@@ -58,6 +58,15 @@ describe('isFocusInExpandedPopup (#1380)', () => {
     expect(isFocusInExpandedPopup(document.getElementById('chip')!)).toBe(true);
   });
 
+  it('`data-stays-open` 칸은 팝업이 아니다 — 캔버스가 포커스를 되찾는다 (#1488)', () => {
+    root.innerHTML = `
+      <button id="chip" aria-expanded="true" aria-controls="popup" data-stays-open>펼치기</button>
+      <div id="popup"><button id="inside">거꾸로</button></div>
+    `;
+    expect(isFocusInExpandedPopup(document.getElementById('chip')!)).toBe(false);
+    expect(isFocusInExpandedPopup(document.getElementById('inside')!)).toBe(false);
+  });
+
   it('펼쳐진 트리거가 없으면 `id` 가 같은 컨테이너 안이어도 보존하지 않는다 (트리거 상태가 판정 축)', () => {
     root.innerHTML = `
       <button aria-expanded="false" aria-controls="popup">열기</button>

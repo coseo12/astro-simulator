@@ -53,7 +53,7 @@
  * 환경변수: BASE_URL (기본 http://localhost:3000)
  */
 
-import { withBrowser } from '../../../scripts/browser-verify-utils.mjs';
+import { revealTool, withBrowser } from '../../../scripts/browser-verify-utils.mjs';
 
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:3000';
 const flags = { json: process.argv.slice(2).includes('--json') };
@@ -214,9 +214,12 @@ async function scenarioEntryConsistency(browser) {
 //
 // [측정 시점 — 실측 근거] focus tracking 해제 후 io 는 공전(목성 주위 1.77일 = 화면 각속도 ~150°/s)
 // 으로 카메라 target(진입 시점 고정)에서 빠르게 drift 한다 — free-fly 의도된 거동(추적 정지). 실측:
-// 진입 +100ms 각도 20°(< half-fov 23° → onScreen) → +300ms 46°(off-screen). 따라서 **진입 프레임
-// (~100ms)** 에 측정 — P2 fix 목표는 "진입 시점 io 가 큼+보임"(구 1.3px 서브픽셀+영구 화면밖 회귀
-// 차단)이고, 그 후 빠른 공전 drift 는 회귀가 아니라 free-fly 본질(이동/회전으로 재추적이 사용자 몫).
+// 진입 +100ms 각도 20°(< half-fov 23° → onScreen) → +300ms 46°(off-screen). P2 fix 목표는 "진입 시점
+// io 가 큼+보임"(구 1.3px 서브픽셀+영구 화면밖 회귀 차단)이고, 그 후 빠른 공전 drift 는 회귀가 아니라
+// free-fly 본질(이동/회전으로 재추적이 사용자 몫).
+//
+// #1488 — 시간을 멈추고 진입해 drift 를 뺀다. 「진입 후 100ms」 는 러너가 느리면 그만큼 늦게 재어, 가장 불리한 공전 위치에서
+// io 가 화면을 벗어나는 0.19~0.2일 (1초 = 1일) 에 닿는다. 같은 경계가 develop 에도 있고 CI 값이 그 앞까지 와 있었다.
 async function scenarioZoomoutRemoved(browser) {
   console.log('\n[S2] 줌아웃 제거 (io) — io focus(85px)→free-fly 진입직후 px ≥ 40 + onScreen');
   const ctx = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
@@ -225,8 +228,10 @@ async function scenarioZoomoutRemoved(browser) {
     await boot(page);
     await focus(page, 'io');
     const f = await measure(page, 'io');
-    // 진입 프레임 측정 (~100ms — 빠른 공전 drift 전, 실측 +100ms 각도 20° < half-fov 23°).
-    await page.evaluate(() => window.__simStore.getState().enterFreeFly());
+    await page.evaluate(() => {
+      window.__simCore.command({ type: 'pause' });
+      window.__simStore.getState().enterFreeFly();
+    });
     await page.waitForTimeout(100);
     const ff = await page.evaluate(() => {
       const solar = window.__solarScene;
@@ -658,6 +663,7 @@ async function scenarioEntryAutoFocus(browser) {
     await boot(page);
     // default 진입(focus 없이도 탐색 버튼은 항상 활성 — #699 ADR §5-5). 실제 버튼 click 으로 진입해
     // 포커스가 버튼/BODY 에 남는 실 사용 경로를 재현한다 (page.evaluate/store action 아님).
+    await revealTool(page, 'focus-free-fly');
     await page.locator('[data-testid="focus-free-fly"]').click();
     await page.waitForTimeout(1500);
     // 진입 직후 activeElement 가 canvas 인지 — refocusCanvas() 자동 포커스 부여 검증.

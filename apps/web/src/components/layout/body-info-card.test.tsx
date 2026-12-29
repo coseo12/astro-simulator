@@ -8,8 +8,6 @@ import { BodyInfoCard } from './body-info-card';
 // R-Phase 차단 분기 — `celestial-info-panel.test.tsx` 의 vi.mock partial 패턴 복제 (R10b #664).
 // phase 11 진입으로 미진입 실데이터 body 가 0 이라, 지정 body 만 isRPhaseFocusable=false 로 돌린다.
 const rPhaseMock = vi.hoisted(() => ({ disabledIds: [] as string[] }));
-// D8 — tier 를 데이터에서 읽는지 반증하기 위한 getSolarSystem override. null 이면 실데이터.
-const ephemerisMock = vi.hoisted(() => ({ tierOverride: null as number | null }));
 vi.mock('@astro-simulator/core', async (importOriginal) => {
   const actual = await importOriginal<typeof AstroCore>();
   return {
@@ -18,15 +16,6 @@ vi.mock('@astro-simulator/core', async (importOriginal) => {
       typeof bodyId === 'string' && rPhaseMock.disabledIds.includes(bodyId)
         ? false
         : actual.isRPhaseFocusable(bodyId),
-    ephemeris: {
-      ...actual.ephemeris,
-      getSolarSystem: () => {
-        const real = actual.ephemeris.getSolarSystem();
-        return ephemerisMock.tierOverride === null
-          ? real
-          : { ...real, tier: ephemerisMock.tierOverride };
-      },
-    },
   };
 });
 
@@ -43,13 +32,13 @@ const J2000 = 2_451_545;
 
 beforeEach(() => {
   rPhaseMock.disabledIds = [];
-  ephemerisMock.tierOverride = null;
   sentCommands = [];
   useSimStore.setState({
     mode: 'observe',
     julianDate: J2000,
     selectedBodyId: null,
     freeFlyMode: false,
+    rulerAnchorId: null,
   });
 });
 
@@ -61,40 +50,39 @@ function select(id: string | null) {
 
 /** 상단 바 바로가기 12개 (#1281 이후 「천체 ▾」 메뉴 — body-menu.tsx BODY_MENU_ITEMS) — 표시값은 데이터에서 손으로 옮긴 기대값. */
 const SHORTCUT_BODIES = [
-  { id: 'sun', nameKo: '태양', kind: '항성', radius: '695,700 km' },
-  { id: 'mercury', nameKo: '수성', kind: '행성', radius: '2,440 km' },
-  { id: 'venus', nameKo: '금성', kind: '행성', radius: '6,052 km' },
-  { id: 'earth', nameKo: '지구', kind: '행성', radius: '6,378 km' },
-  { id: 'moon', nameKo: '달', kind: '위성', radius: '1,737 km' },
-  { id: 'mars', nameKo: '화성', kind: '행성', radius: '3,396 km' },
-  { id: 'jupiter', nameKo: '목성', kind: '행성', radius: '71,492 km' },
-  { id: 'saturn', nameKo: '토성', kind: '행성', radius: '60,268 km' },
-  { id: 'uranus', nameKo: '천왕성', kind: '행성', radius: '25,559 km' },
-  { id: 'neptune', nameKo: '해왕성', kind: '행성', radius: '24,764 km' },
-  { id: 'pluto', nameKo: '명왕성', kind: '왜소행성', radius: '1,188 km' },
-  { id: 'halley', nameKo: '핼리 혜성', kind: '혜성', radius: '5.5 km' },
+  { id: 'sun', nameKo: '태양', kind: '항성', size: '지구 지름의 109배' },
+  { id: 'mercury', nameKo: '수성', kind: '행성', size: '지구 지름의 0.38배' },
+  { id: 'venus', nameKo: '금성', kind: '행성', size: '지구 지름의 0.95배' },
+  { id: 'earth', nameKo: '지구', kind: '행성', size: '지름 12,756 km' },
+  { id: 'moon', nameKo: '달', kind: '위성', size: '지구 지름의 0.27배' },
+  { id: 'mars', nameKo: '화성', kind: '행성', size: '지구 지름의 0.53배' },
+  { id: 'jupiter', nameKo: '목성', kind: '행성', size: '지구 지름의 11배' },
+  { id: 'saturn', nameKo: '토성', kind: '행성', size: '지구 지름의 9.4배' },
+  { id: 'uranus', nameKo: '천왕성', kind: '행성', size: '지구 지름의 4.0배' },
+  { id: 'neptune', nameKo: '해왕성', kind: '행성', size: '지구 지름의 3.9배' },
+  { id: 'pluto', nameKo: '명왕성', kind: '왜소행성', size: '지구 지름의 0.19배' },
+  { id: 'halley', nameKo: '핼리 혜성', kind: '혜성', size: '지구 지름의 1/1,160' },
 ] as const;
 
 describe('#1281 BodyInfoCard — 12 천체 렌더 (D1 · D4)', () => {
   it.each(SHORTCUT_BODIES)(
-    '$id — 이름 · 영문 · 종류 · 반지름 · 거리 · 링크, raw id 미노출',
+    '$id — 이름 · 종류 · 지구와 견준 크기 · 거리 · 링크, raw id 미노출',
     (b) => {
       useSimStore.setState({ selectedBodyId: b.id });
       render(<BodyInfoCard />);
       const card = screen.getByTestId('body-card');
       expect(screen.getByTestId('body-card-name')).toHaveTextContent(b.nameKo);
-      expect(screen.getByTestId('body-card-name-en').textContent).not.toBe('');
       expect(screen.getByTestId('body-card-kind')).toHaveTextContent(b.kind);
-      expect(screen.getByTestId('body-card-radius')).toHaveTextContent(b.radius);
-      expect(screen.getByTestId('body-card-research-link')).toHaveTextContent('자세히 → 연구 모드');
+      expect(screen.getByTestId('body-card-size').textContent).toBe(b.size);
+      expect(screen.getByTestId('body-card-research-link')).toHaveTextContent('자세히');
       if (b.id === 'sun') {
-        expect(screen.getByTestId('body-card-sun-distance')).toHaveTextContent('태양계 중심');
+        expect(screen.queryByTestId('body-card-sun-distance')).not.toBeInTheDocument();
         expect(screen.queryByTestId('body-card-period')).not.toBeInTheDocument();
       } else {
         expect(screen.getByTestId('body-card-sun-distance').textContent).toMatch(
-          /^\d+\.\d{2} AU · [\d.,]+(억|만)? km$/,
+          /^[\d.,]+(억|만)? km$/,
         );
-        expect(screen.getByTestId('body-card-period').textContent).toMatch(/^[\d.]+ (일|년)$/);
+        expect(screen.getByTestId('body-card-period').textContent).toMatch(/^[\d.,]+(일|년)$/);
       }
       // D4 — raw id 문자열 (`focus · <id>` 또는 소문자 id 자체) 노출 0.
       expect(card.textContent).not.toContain(b.id);
@@ -102,21 +90,22 @@ describe('#1281 BodyInfoCard — 12 천체 렌더 (D1 · D4)', () => {
     },
   );
 
-  it('달 — 「지구로부터 거리」 행 + 공전주기 27.32 일', () => {
+  it('달 — 「지구에서」 거리 + 「지구 한 바퀴」 27.3일', () => {
     useSimStore.setState({ selectedBodyId: 'moon' });
     render(<BodyInfoCard />);
-    expect(screen.getByText('지구로부터 거리')).toBeInTheDocument();
+    expect(screen.getByText('지구에서')).toBeInTheDocument();
+    expect(screen.getByText('지구 한 바퀴')).toBeInTheDocument();
     expect(screen.getByTestId('body-card-parent-distance').textContent).toMatch(
       /^(3[5-9]|40)\.\d만 km$/, // 근지점 ~36만 · 원지점 ~40.6만 km (J2000 = 40.2만 — #1404 이론. B9 40.3만 · #1354 주기 항 전 40.0만)
     );
-    expect(screen.getByTestId('body-card-period')).toHaveTextContent('27.32 일');
+    expect(screen.getByTestId('body-card-period')).toHaveTextContent('27.3일');
   });
 
-  it('행성 · 태양은 모체 거리 행 없음, 지구 공전주기 1.000 년', () => {
+  it('행성 · 태양은 모체 거리 행 없음, 지구의 태양 한 바퀴 365일', () => {
     useSimStore.setState({ selectedBodyId: 'earth' });
     const { unmount } = render(<BodyInfoCard />);
     expect(screen.queryByTestId('body-card-parent-distance')).not.toBeInTheDocument();
-    expect(screen.getByTestId('body-card-period')).toHaveTextContent('1.000 년');
+    expect(screen.getByTestId('body-card-period')).toHaveTextContent('365일');
     unmount();
     useSimStore.setState({ selectedBodyId: 'sun' });
     render(<BodyInfoCard />);
@@ -137,7 +126,7 @@ describe('#1281 BodyInfoCard — 12 천체 렌더 (D1 · D4)', () => {
       '달 은(는) R-Phase 미진입 — 후속 R-Phase 에서 활성화 예정입니다.',
     );
     expect(screen.queryByTestId('body-card-sun-distance')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('body-card-radius')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('body-card-size')).not.toBeInTheDocument();
   });
 
   it('선택 없음 · 미등록 id · 연구 모드에서는 렌더하지 않음', () => {
@@ -199,28 +188,19 @@ describe('#1281 BodyInfoCard — 접기 / 재펼침 (D3)', () => {
   });
 });
 
-describe('#1281 BodyInfoCard — 출처 Tier 한 줄 (D8) · 연구 모드 링크', () => {
-  it('실데이터 tier 1 → 「JPL 관측 · T1」', () => {
-    useSimStore.setState({ selectedBodyId: 'earth' });
+describe('BodyInfoCard — 거리 자 (#1488) · 연구 모드 링크', () => {
+  it('거리 자는 켜져 있을 때만 보이고 카드에서 끌 수 있다', () => {
+    useSimStore.setState({ selectedBodyId: 'mars', rulerAnchorId: null });
     render(<BodyInfoCard />);
-    expect(screen.getByTestId('body-card-tier')).toHaveTextContent('JPL 관측 · T1');
+    expect(screen.queryByTestId('ruler')).not.toBeInTheDocument();
+    act(() => useSimStore.setState({ rulerAnchorId: 'earth' }));
+    expect(screen.getByTestId('ruler-distance')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('ruler-clear'));
+    expect(useSimStore.getState().rulerAnchorId).toBeNull();
+    expect(screen.queryByTestId('ruler')).not.toBeInTheDocument();
   });
 
-  it('데이터 tier 2 → 「통계 모델 · T2」 (하드코딩 반증)', () => {
-    ephemerisMock.tierOverride = 2;
-    useSimStore.setState({ selectedBodyId: 'earth' });
-    render(<BodyInfoCard />);
-    expect(screen.getByTestId('body-card-tier')).toHaveTextContent('통계 모델 · T2');
-  });
-
-  it('정의 밖 tier 9 → 출처 없이 「T9」 (fail-visible)', () => {
-    ephemerisMock.tierOverride = 9;
-    useSimStore.setState({ selectedBodyId: 'earth' });
-    render(<BodyInfoCard />);
-    expect(screen.getByTestId('body-card-tier').textContent).toBe('T9');
-  });
-
-  it('「자세히 → 연구 모드」 → store mode=research + setMode 명령, 선택 유지', () => {
+  it('「자세히」 → store mode=research + setMode 명령, 선택 유지', () => {
     useSimStore.setState({ selectedBodyId: 'earth' });
     render(<BodyInfoCard />);
     fireEvent.click(screen.getByTestId('body-card-research-link'));

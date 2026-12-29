@@ -1,13 +1,12 @@
 'use client';
 
 import * as Slider from '@radix-ui/react-slider';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Modal } from '@/components/ui/modal';
 import { useSimStore } from '@/store/sim-store';
 import {
   FREE_FLY_SENSITIVITY_DEFAULT,
   FREE_FLY_SENSITIVITY_RANGES,
-  loadPersistedSensitivity,
   type FreeFlySensitivityAxis,
 } from '@/store/free-fly-sensitivity';
 
@@ -26,9 +25,8 @@ import {
  *  - onValueCommit → setFreeFlySensitivity(axis, value, true)   (localStorage 디스크 쓰기 = 드래그 종료)
  *
  * ## Hydration 안전 (ADR §결정 3, agy 이견 수용)
- *  store 초기값은 const default (서버·클라 동일) → Hydration Mismatch 0. 본 컴포넌트 mount 후
- *  useEffect 1회 `loadPersistedSensitivity()` → setFreeFlySensitivity 로 덮어쓴다(store 생성 시 직접
- *  로드 금지). 슬라이더 4개 모두 persist=true 로 1회 commit 해 영속값을 메모리·디스크 정합화한다.
+ *  store 초기값은 const default (서버·클라 동일) → Hydration Mismatch 0. 저장값은 `AppShell` 의
+ *  `usePersistedSensitivity` 가 읽는다 (#1488 — 이 창은 연구 모드에만 있다).
  *
  * ## #848 — 공용 `Modal` 로 셸 이관
  *  portal + `z-[100]` (본 모달이 #704 D-T2 에서 발견한 계약) 은 그대로 유지되며, focus trap /
@@ -53,16 +51,6 @@ export function SensitivitySettingsModal() {
   const sensitivity = useSimStore((s) => s.freeFlySensitivity);
   const setSensitivity = useSimStore((s) => s.setFreeFlySensitivity);
   const resetSensitivity = useSimStore((s) => s.resetFreeFlySensitivity);
-
-  // #704 — Hydration 안전: mount 후 1회 localStorage 로드 → store 덮어쓰기 (서버 렌더 default 고정).
-  // 슬라이더는 store 값을 단방향 표시하므로, 로드 시 setFreeFlySensitivity 가 슬라이더도 갱신한다.
-  // 영속값을 디스크에도 재기록(persist=true) — 부분 손상 정정 결과를 정합화(다음 로드부터 깨끗).
-  useEffect(() => {
-    const loaded = loadPersistedSensitivity();
-    for (const axis of AXES) {
-      setSensitivity(axis, loaded[axis], true);
-    }
-  }, [setSensitivity]);
 
   return (
     <>

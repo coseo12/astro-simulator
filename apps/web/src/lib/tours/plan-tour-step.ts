@@ -22,7 +22,8 @@ import {
   type DisplayToggleId,
 } from '@/core/display-toggles';
 import type { FocusViewRequest, SimStoreState } from '@/store/sim-store';
-import { TOUR_OVERVIEW, type TourStep } from './types';
+import { formatSimDateKo } from '@/lib/sim-time-format';
+import { TOUR_DATE_TOKEN, TOUR_OVERVIEW, type TourStep } from './types';
 
 /** 표시 토글 의도 (표 행 전부). 투어 시작 스냅샷 · 현재 store 의도를 같은 형식으로 다룬다. */
 export type DisplayIntents = Readonly<Record<DisplayToggleId, boolean>>;
@@ -94,6 +95,16 @@ function resolveStepJd(
   const base = resolveEventJd(time.eventId);
   if (base === null) return null;
   return base + (time.offsetHours ?? 0) / HOURS_PER_DAY;
+}
+
+/** 본문의 `{date}` 를 단계 시각의 날짜 (사용자 시간대 — 시간 줄과 같은 표기) 로 바꾼다 (#1488). */
+export function tourStepBody(
+  step: TourStep,
+  resolveEventJd: TourPlanInput['resolveEventJd'],
+): string {
+  if (!step.body.includes(TOUR_DATE_TOKEN)) return step.body;
+  const julianDate = resolveStepJd(step, resolveEventJd) ?? null;
+  return step.body.replaceAll(TOUR_DATE_TOKEN, formatSimDateKo(julianDate));
 }
 
 export function planTourStep(step: TourStep, input: TourPlanInput): TourPlan {

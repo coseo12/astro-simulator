@@ -31,7 +31,7 @@ export const SOLAR_SYSTEM_TOUR = {
   id: 'solar-system',
   title: '태양계 한 바퀴',
   shortTitle: '태양계',
-  summary: '태양에서 토성까지 둘러보고, 행성마다 공전 빠르기가 다른 까닭을 봅니다',
+  summary: '행성마다 공전 빠르기가 다른 까닭',
   steps: [
     {
       id: 'overview',

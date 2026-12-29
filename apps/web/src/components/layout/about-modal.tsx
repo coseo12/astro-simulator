@@ -1,7 +1,9 @@
 'use client';
 
 import { useState } from 'react';
+import { Info } from 'lucide-react';
 import { Modal } from '@/components/ui/modal';
+import { SIMPLE_MENU_ITEM } from './simple-ui';
 
 interface Source {
   name: string;
@@ -75,7 +77,7 @@ const SOURCES: readonly Source[] = [
  * canvas 합성 레이어에 가릴 수 있었고(#704 D-T2 가 sensitivity 에서 겪은 버그 클래스), focus trap
  * 도 없어 Tab 이 배경 UI 로 탈출했다. portal + `z-[100]` + trap + focus 복원은 이제 `Modal` 계약.
  */
-export function AboutModal() {
+export function AboutModal({ menuItem = false }: { menuItem?: boolean } = {}) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -85,11 +87,22 @@ export function AboutModal() {
         onClick={() => setOpen(true)}
         data-testid="about-button"
         title="데이터 출처 / 크레딧 / 과장 요약"
-        aria-label="데이터 출처 정보"
-        className="num text-caption shrink-0 whitespace-nowrap bg-bg-surface/80 backdrop-blur border border-border-subtle rounded-sm px-2 py-1 text-fg-secondary hover:bg-bg-elevated transition-colors"
+        aria-label={menuItem ? undefined : '데이터 출처 정보'}
+        className={
+          menuItem
+            ? SIMPLE_MENU_ITEM
+            : 'num text-caption shrink-0 whitespace-nowrap bg-bg-surface/80 backdrop-blur border border-border-subtle rounded-sm px-2 py-1 text-fg-secondary hover:bg-bg-elevated transition-colors'
+        }
         style={{ transitionDuration: 'var(--duration-fast)' }}
       >
-        ?
+        {menuItem ? (
+          <>
+            <Info size={16} aria-hidden="true" />
+            데이터 출처
+          </>
+        ) : (
+          '?'
+        )}
       </button>
 
       <Modal

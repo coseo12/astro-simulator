@@ -15,6 +15,7 @@ import { DISPLAY_TOGGLES, type DisplayToggleDef } from '@/core/display-toggles';
 import { useDisplayToggle } from '@/core/use-display-toggle';
 import { nextFocusableAfter } from '@/lib/focus-trap';
 import { useSimStore } from '@/store/sim-store';
+import { SIMPLE_MENU_ITEM } from './simple-ui';
 
 /**
  * #1265 — 상단 바 우측 「표시」 버튼 + 비모달 드롭다운 패널 (ADR `20260927-1265` 결정 6).
@@ -72,7 +73,7 @@ function resolvePanelPosition(trigger: HTMLElement): PanelPosition {
   };
 }
 
-export function DisplayPanel() {
+export function DisplayPanel({ menuItem = false }: { menuItem?: boolean } = {}) {
   const open = useSimStore((s) => s.displayPanelOpen);
   const setOpen = useSimStore((s) => s.setDisplayPanelOpen);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -201,12 +202,22 @@ export function DisplayPanel() {
         onClick={handleTriggerClick}
         onKeyDown={handleTriggerKeyDown}
         onBlur={handleBlur}
-        className="num text-caption shrink-0 whitespace-nowrap max-sm:inline-flex max-sm:items-center bg-bg-surface/80 backdrop-blur border border-border-subtle rounded-sm px-2 py-1 text-fg-secondary hover:bg-bg-elevated transition-colors"
+        className={
+          menuItem
+            ? SIMPLE_MENU_ITEM
+            : 'num text-caption shrink-0 whitespace-nowrap max-sm:inline-flex max-sm:items-center bg-bg-surface/80 backdrop-blur border border-border-subtle rounded-sm px-2 py-1 text-fg-secondary hover:bg-bg-elevated transition-colors'
+        }
         style={{ transitionDuration: 'var(--duration-fast)' }}
       >
         {/* #1281 — 모바일(`max-sm`)은 아이콘만, 라벨은 `sr-only` 로 접근 가능한 이름 보존 (계약 D9(d)). */}
-        <Layers size={14} aria-hidden="true" className="sm:hidden" />
-        <span className="max-sm:sr-only">표시</span>
+        <Layers
+          size={menuItem ? 16 : 14}
+          aria-hidden="true"
+          className={menuItem ? undefined : 'sm:hidden'}
+        />
+        <span className={menuItem ? undefined : 'max-sm:sr-only'}>
+          {menuItem ? '표시 설정' : '표시'}
+        </span>
       </button>
       {open && position
         ? createPortal(

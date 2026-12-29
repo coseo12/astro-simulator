@@ -65,7 +65,7 @@ function tourUsesEvents(tour: TourDef): boolean {
   return tour.steps.some((s) => s.time !== undefined && 'eventId' in s.time);
 }
 
-function resolveEventJd(eventId: string): number | null {
+export function resolveEventJd(eventId: string): number | null {
   return getTimeEventsSnapshot().events.find((e) => e.id === eventId)?.julianDate ?? null;
 }
 

@@ -41,12 +41,12 @@ export const SEASONS_TOUR = {
   id: 'seasons',
   title: '계절은 왜 바뀌나',
   shortTitle: '계절',
-  summary: '태양과의 거리가 아니라 기울어진 자전축이 계절을 만드는 까닭',
+  summary: '기울어진 자전축이 계절을 만든다',
   steps: [
     {
       id: 'aphelion',
       title: '7월, 가장 먼 때',
-      body: '2024년 7월 5일, 지구는 태양에서 가장 먼 원일점에 있습니다. 거리 자가 실제 거리 약 1.017 AU를 보여 줍니다. 그런데 북반구는 이때 여름입니다. 지구는 보기 쉽게 실제보다 크게 그렸습니다.',
+      body: '{date}, 지구는 태양에서 가장 먼 원일점에 있습니다. 거리 자가 실제 거리 약 1.017 AU를 보여 줍니다. 그런데 북반구는 이때 여름입니다. 지구는 보기 쉽게 실제보다 크게 그렸습니다.',
       camera: { focus: 'earth', view: DISTANCE_VIEW },
       time: { julianDate: APHELION_2024_JD },
       ruler: 'sun',
@@ -54,7 +54,7 @@ export const SEASONS_TOUR = {
     {
       id: 'perihelion',
       title: '1월, 가장 가까운 때',
-      body: '반년 뒤 2025년 1월 4일, 가장 가까운 근일점에서는 약 0.983 AU입니다. 태양에 가장 가까운 이때 북반구는 겨울이니, 거리는 계절의 원인이 아닙니다. 거리 차 3%쯤은 햇빛 세기로 7%쯤 차이일 뿐입니다.',
+      body: '반년 뒤 {date}, 가장 가까운 근일점에서는 약 0.983 AU입니다. 태양에 가장 가까운 이때 북반구는 겨울이니, 거리는 계절의 원인이 아닙니다. 거리 차 3%쯤은 햇빛 세기로 7%쯤 차이일 뿐입니다.',
       camera: { focus: 'earth', view: DISTANCE_VIEW },
       time: { julianDate: PERIHELION_2025_JD },
       ruler: 'sun',

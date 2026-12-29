@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { Ellipsis } from 'lucide-react';
 import { useSimStore } from '@/store/sim-store';
 import { useMouseInactivity } from '@/hooks/use-mouse-inactivity';
+import { isSimpleLayout } from './simple-ui';
 
 /** 관찰 모드 자동 숨김까지의 마우스 비활성 시간 (ms). */
 const AUTO_HIDE_INACTIVITY_MS = 3000;
@@ -21,6 +22,7 @@ const OVERFLOW_MENU_DISABLED_QUERY = '(min-width: 640px)';
  * #1281 — 천체 메뉴가 열려 있는 동안도 같은 이유로 숨기지 않는다 (계약 D7). 터치(`pointerdown`)도 활동으로 센다
  *   (`use-mouse-inactivity.ts`).
  * #1313 — 모바일(`max-sm`) 에서는 우측 그룹을 「⋯」 버튼 뒤 패널로 접는다. 열린 동안도 숨기지 않는다.
+ * #1488 — 관찰 · 교육 모드 (`simple`) 는 모든 폭에서 「⋯」 하나로 접고, 펼치면 이름이 적힌 세로 목록이다. 목록 밖을 누르면 닫는다.
  * #1390 PR0 — 모바일 모드 메뉴 (`mode-switcher.tsx`) 가 열린 동안도 숨기지 않는다 (천체 메뉴 D7 과 같은 이유).
  */
 export function TopBar({ left, right }: { left?: ReactNode; right?: ReactNode }) {
@@ -28,6 +30,9 @@ export function TopBar({ left, right }: { left?: ReactNode; right?: ReactNode })
   const displayPanelOpen = useSimStore((s) => s.displayPanelOpen);
   const bodyMenuOpen = useSimStore((s) => s.bodyMenuOpen);
   const modeMenuOpen = useSimStore((s) => s.modeMenuOpen);
+  const freeFly = useSimStore((s) => s.freeFlyMode);
+  const simple = isSimpleLayout(mode);
+  const headerRef = useRef<HTMLElement | null>(null);
   const inactive = useMouseInactivity(AUTO_HIDE_INACTIVITY_MS);
   const [overflowOpen, setOverflowOpen] = useState(false);
   const overflowToggleRef = useRef<HTMLButtonElement | null>(null);
@@ -54,6 +59,13 @@ export function TopBar({ left, right }: { left?: ReactNode; right?: ReactNode })
     if (modeMenuOpen) setOverflowOpen(false);
   }, [modeMenuOpen]);
 
+  // #1488 — 배치가 바뀌거나 (모드 전환) 목록의 「자유 시점」 으로 장면에 들어가면 펼친 채로 두지 않는다.
+  useEffect(() => {
+    const hadFocus = document.getElementById(rightGroupId)?.contains(document.activeElement);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    closeOverflow(simple && hadFocus === true);
+  }, [simple, freeFly, closeOverflow, rightGroupId]);
+
   // 열린 동안만 전역 리스너 — Esc (capture) · 캔버스 pointerdown · sm 이상으로 넓어짐.
   useEffect(() => {
     if (!overflowOpen) return;
@@ -69,6 +81,9 @@ export function TopBar({ left, right }: { left?: ReactNode; right?: ReactNode })
         // 해제되고, 모드 메뉴가 열린 채 「⋯」 를 누르면 모드 메뉴의 바깥 pointerdown 이 먼저 닫는다. 그래도 남긴다: 「위에 뜬
         // 팝업에 양보」 목록에서 하나만 빠지면, 닫기 effect 가 없어지는 날 Esc 1회가 두 패널을 함께 닫는 순서 결함이 조용히 돌아온다.
         st.modeMenuOpen ||
+        // #1488 — 빠르기 · 「더 보기」 (`popup-menu.tsx`) · 천문 현상 (`time-events.tsx`). 여닫힘이 부품 안에만 있어 화면에서 읽는다.
+        document.querySelector('[role="menu"]') ||
+        document.querySelector('[data-testid="time-events-panel"]') ||
         document.querySelector('[data-modal-open="true"]')
       ) {
         return;
@@ -81,8 +96,19 @@ export function TopBar({ left, right }: { left?: ReactNode; right?: ReactNode })
     // 닫지 않는다: 패널을 닫으면 그 트리거가 사라져 하위 팝오버의 기준점 · 포커스 복원 대상이 없어진다.
     const onPointerDown = (e: PointerEvent) => {
       if (e.target instanceof HTMLCanvasElement) closeOverflow(false);
+      // 단순 배치에서는 장면 위의 다른 버튼을 눌러도 닫는다. 모달 · 표시 패널은 이 화면 밖 (portal) 이라 걸리지 않는다.
+      const target = e.target instanceof Node ? e.target : null;
+      if (
+        simple &&
+        headerRef.current?.parentElement?.contains(target) &&
+        !document.getElementById(rightGroupId)?.contains(target) &&
+        !overflowToggleRef.current?.contains(target)
+      ) {
+        closeOverflow(false);
+      }
     };
-    const wideQuery = window.matchMedia?.(OVERFLOW_MENU_DISABLED_QUERY);
+    // 단순 배치는 폭과 무관하게 「⋯」 가 있으므로 넓어져도 닫지 않는다.
+    const wideQuery = simple ? undefined : window.matchMedia?.(OVERFLOW_MENU_DISABLED_QUERY);
     const onWide = () => {
       if (wideQuery?.matches) closeOverflow(false);
     };
@@ -94,15 +120,16 @@ export function TopBar({ left, right }: { left?: ReactNode; right?: ReactNode })
       window.removeEventListener('pointerdown', onPointerDown, { capture: true });
       wideQuery?.removeEventListener('change', onWide);
     };
-  }, [overflowOpen, closeOverflow]);
+  }, [overflowOpen, closeOverflow, simple, rightGroupId]);
 
   return (
     <header
+      ref={headerRef}
       // #1313 — 오버플로 패널이 열린 동안은 드롭다운 층으로 올린다. 같은 `z-hud` 층의 뒤 형제 (HUD 코너의 엔진 알림 ·
       // JD 표기) 가 헤더 아래로 펼친 패널 위에 그려졌다 (375 실측). 표시 패널 (portal, 같은 층 · 뒤 DOM) 은 여전히 위다.
-      className={`absolute top-0 inset-x-0 h-12 flex items-center justify-between gap-2 px-3 ${
-        overflowOpen ? 'z-[var(--z-dropdown)]' : 'z-[var(--z-hud)]'
-      } pointer-events-none`}
+      className={`absolute top-0 inset-x-0 flex justify-between gap-2 ${
+        simple ? 'items-start p-2 md:p-3' : 'h-12 items-center px-3'
+      } ${overflowOpen ? 'z-[var(--z-dropdown)]' : 'z-[var(--z-hud)]'} pointer-events-none`}
       data-testid="topbar"
       data-r1-region="top-nav"
       style={{
@@ -129,7 +156,11 @@ export function TopBar({ left, right }: { left?: ReactNode; right?: ReactNode })
           이 헤더 아래 패널로 줄바꿈해 펼쳐진다 (복제 렌더 없음 — 모달 · 표시 패널 트리거가 하나뿐이어야 한다). sm 이상은
           「⋯」 가 `display: none` 이고 우측 그룹 클래스도 그대로다. */}
       <div className="flex items-center gap-2 pointer-events-auto shrink-0">
-        <span className="font-display text-body-sm text-fg-primary tracking-tight shrink-0 max-[1536px]:hidden">
+        <span
+          className={`font-display text-body-sm text-fg-primary tracking-tight shrink-0 ${
+            simple ? 'hidden' : 'max-[1536px]:hidden'
+          }`}
+        >
           astro-simulator
         </span>
         {left}
@@ -138,24 +169,50 @@ export function TopBar({ left, right }: { left?: ReactNode; right?: ReactNode })
         ref={overflowToggleRef}
         type="button"
         data-testid="topbar-overflow-toggle"
-        aria-label="도구 더 보기 (날짜 · 엔진 · 설정 · 표시 · 북마크 · 도움말)"
+        aria-label={
+          simple
+            ? '더 보기 (표시 설정 · 링크 복사 · 자유 시점 · 도움말)'
+            : '도구 더 보기 (날짜 · 엔진 · 설정 · 표시 · 북마크 · 도움말)'
+        }
         aria-expanded={overflowOpen}
         aria-controls={rightGroupId}
         title="도구 더 보기"
         onClick={() => setOverflowOpen((open) => !open)}
-        className="sm:hidden pointer-events-auto shrink-0 inline-flex items-center justify-center min-w-7 min-h-7 bg-bg-surface/80 backdrop-blur border border-border-subtle rounded-sm px-1.5 text-fg-secondary hover:bg-bg-elevated transition-colors"
+        className={`pointer-events-auto shrink-0 inline-flex items-center justify-center bg-bg-surface/80 backdrop-blur border border-border-subtle hover:bg-bg-elevated transition-colors ${
+          simple
+            ? 'size-11 rounded-lg text-fg-primary'
+            : 'sm:hidden min-w-7 min-h-7 rounded-sm px-1.5 text-fg-secondary'
+        }`}
         style={{ transitionDuration: 'var(--duration-fast)' }}
       >
-        <Ellipsis size={14} aria-hidden="true" />
+        <Ellipsis size={simple ? 18 : 14} aria-hidden="true" />
       </button>
       <div
         id={rightGroupId}
         data-testid="topbar-right"
         data-overflow-open={overflowOpen ? 'true' : undefined}
-        className={`flex items-center gap-2 pointer-events-auto min-w-0 overflow-x-auto [scrollbar-width:none] ${
-          overflowOpen
-            ? 'max-sm:absolute max-sm:top-12 max-sm:inset-x-3 max-sm:flex-wrap max-sm:overflow-visible max-sm:bg-bg-surface max-sm:border max-sm:border-border-subtle max-sm:rounded-sm max-sm:p-2 max-sm:shadow-lg'
-            : 'max-sm:hidden'
+        onClick={(e) => {
+          // 이미 자유 시점이면 위 effect 의 `freeFly` 가 바뀌지 않아 목록이 열린 채 남는다.
+          if (
+            simple &&
+            freeFly &&
+            (e.target as Element).closest('[data-testid="focus-free-fly"]')
+          ) {
+            closeOverflow(true);
+          }
+        }}
+        className={`pointer-events-auto ${
+          simple
+            ? overflowOpen
+              ? 'absolute right-2 top-[60px] w-52 rounded-lg border border-border-subtle bg-bg-surface p-1 shadow-lg md:right-3 md:top-[62px]'
+              : 'hidden'
+            : 'flex items-center gap-2 min-w-0 overflow-x-auto [scrollbar-width:none]'
+        } ${
+          simple
+            ? ''
+            : overflowOpen
+              ? 'max-sm:absolute max-sm:top-12 max-sm:inset-x-3 max-sm:flex-wrap max-sm:overflow-visible max-sm:bg-bg-surface max-sm:border max-sm:border-border-subtle max-sm:rounded-sm max-sm:p-2 max-sm:shadow-lg'
+              : 'max-sm:hidden'
         }`}
       >
         {right}

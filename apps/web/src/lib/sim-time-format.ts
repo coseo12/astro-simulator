@@ -64,3 +64,62 @@ export function datetimeLocalToIsoUtc(value: string): string | null {
   }
   return date.toISOString();
 }
+
+/** 달력 날짜로 적을 수 있는 연도의 끝 — 이보다 뒤는 연도만 보인다. */
+const LAST_CALENDAR_YEAR = 9999;
+
+/** JD → 사용자 시간대의 날짜 `2026년 12월 29일` (#1488). 어느 JD 에도 예외를 던지지 않는다. */
+export function formatSimDateKo(julianDate: number | null): string {
+  if (julianDate === null || !Number.isFinite(julianDate)) return UTC_LABEL_EMPTY;
+  const date = timeApi.julianDateToDate(julianDate);
+  const year = date.getFullYear();
+  if (Number.isNaN(year)) return `JD ${julianDate.toFixed(1)}`;
+  if (year < 1) return `기원전 ${1 - year}년`;
+  if (year > LAST_CALENDAR_YEAR) return `${year}년`;
+  return `${year}년 ${date.getMonth() + 1}월 ${date.getDate()}일`;
+}
+
+/** JD → 사용자 시간대의 짧은 날짜 `2024-04-09` — 목록용 (#1488). 1~9999년 밖은 `formatSimDateKo` 와 같다. */
+export function formatSimDateShort(julianDate: number): string {
+  const date = timeApi.julianDateToDate(julianDate);
+  const year = date.getFullYear();
+  if (!(year >= 1 && year <= LAST_CALENDAR_YEAR)) return formatSimDateKo(julianDate);
+  const pad = (n: number, width: number) => String(n).padStart(width, '0');
+  return `${pad(year, 4)}-${pad(date.getMonth() + 1, 2)}-${pad(date.getDate(), 2)}`;
+}
+
+/** JD → 사용자 시간대의 시각 `11:24` (#1488). */
+export function formatSimClock(julianDate: number | null): string {
+  if (julianDate === null || !Number.isFinite(julianDate)) return UTC_LABEL_EMPTY;
+  const date = timeApi.julianDateToDate(julianDate);
+  if (Number.isNaN(date.getTime())) return UTC_LABEL_EMPTY;
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+/** `datetime-local` 값을 **사용자 시간대**로 해석한다 (#1488). 검증은 UTC 판과 같다. 해석할 수 없으면 `null`. */
+export function datetimeLocalToIsoLocal(value: string): string | null {
+  const iso = datetimeLocalToIsoUtc(value);
+  if (iso === null) return null;
+  const wall = new Date(iso);
+  const date = new Date(0);
+  date.setFullYear(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate());
+  date.setHours(wall.getUTCHours(), wall.getUTCMinutes(), wall.getUTCSeconds(), 0);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+const SPEED_UNITS: ReadonlyArray<{ seconds: number; label: string }> = [
+  { seconds: 31_557_600, label: '년' },
+  { seconds: 2_592_000, label: '달' },
+  { seconds: 86_400, label: '일' },
+  { seconds: 3_600, label: '시간' },
+  { seconds: 60, label: '분' },
+  { seconds: 1, label: '초' },
+];
+
+/** 배속 (초당 초) → 「1초에」 뒤에 오는 말. `86400` → `1일`, `21600` → `6시간` (#1488). */
+export function formatSpeedKo(secondsPerSecond: number): string {
+  const s = Math.abs(secondsPerSecond);
+  // 1초보다 느리면 단위가 없으므로 마지막 (초) 으로 적는다.
+  const unit = SPEED_UNITS.find((u) => s >= u.seconds) ?? SPEED_UNITS[SPEED_UNITS.length - 1]!;
+  return `${Number((s / unit.seconds).toFixed(1))}${unit.label}`;
+}
