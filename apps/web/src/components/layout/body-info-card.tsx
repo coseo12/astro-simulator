@@ -27,6 +27,13 @@ const CARD_POSITION =
   'absolute bottom-[86px] left-2 z-[var(--z-hud)] md:bottom-[92px] md:left-3 xl:bottom-3 [@media(max-height:480px)]:bottom-[62px]';
 
 /**
+ * 낮은 화면 (480px 이하) 의 최대 높이 — 위쪽 줄과 펼친 시간 칸 (`--time-panel-h`) 에 닿지 않게 한다. 768px 미만은 시간 조절이 둘째 줄이라
+ * 그만큼 더 뺀다. 넘치면 스크롤된다.
+ */
+const CARD_LOW_SCREEN =
+  'overflow-y-auto [@media(max-height:480px)_and_(min-width:768px)]:max-h-[calc(100dvh-124px-var(--time-panel-h,0px))] [@media(max-height:480px)_and_(max-width:767px)]:max-h-[calc(100dvh-172px-var(--time-panel-h,0px))]';
+
+/**
  * #1281 — 관찰 모드 선택 천체 정보 카드 (좌하 고정).
  *
  * - 관찰 모드에서 선택 천체가 있을 때만 렌더. 연구 모드는 우 패널이 같은 역할을 한다.
@@ -139,7 +146,7 @@ export function BodyInfoCard() {
       data-testid="body-card"
       data-hud-chip
       aria-label={`${data.nameKo} 정보`}
-      className={`${CARD_POSITION} hud-chip w-[270px] max-w-[calc(100vw-1rem)] [@media(max-height:480px)]:max-h-[calc(100dvh-124px)] overflow-y-auto rounded-lg px-4 py-3 flex flex-col gap-1.5`}
+      className={`${CARD_POSITION} hud-chip w-[270px] max-w-[calc(100vw-1rem)] ${CARD_LOW_SCREEN} rounded-lg px-4 py-3 flex flex-col gap-1.5`}
     >
       <header className="flex items-start gap-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5">

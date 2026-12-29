@@ -45,7 +45,14 @@ import { useTourStore } from '@/store/tour-store';
  * 「접기」 9/9 가림). 겹치는 곳에서는 교육 모드의 1차 조작인 카드가 이긴다. 펼친 팝업 (`--z-dropdown`) 보다는 아래다.
  */
 const CARD_POSITION =
-  'absolute z-[calc(var(--z-hud)_+_1)] bottom-[72px] inset-x-2 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[560px] sm:max-w-[calc(100vw-1rem)]';
+  'absolute z-[calc(var(--z-hud)_+_1)] bottom-[calc(72px+var(--time-panel-h,0px))] inset-x-2 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[560px] sm:max-w-[calc(100vw-1rem)]';
+
+/**
+ * 단계 카드의 최대 높이. 시간 칸을 펼치면 카드가 그 위로 올라가므로 (`--time-panel-h`) 위쪽 버튼 줄에 닿지 않게, 640px 미만은 오른쪽
+ * 가운데의 `+` `−` 에 닿지 않게 줄인다. 넘친 본문은 스크롤된다. 접혀 있으면 (`-999px`) 종전 높이 그대로다.
+ */
+const CARD_MAX_HEIGHT =
+  'max-sm:max-h-[min(40vh,max(150px,calc(50dvh-122px-var(--time-panel-h,-999px))))] sm:max-h-[min(40vh,calc(100dvh-134px-var(--time-panel-h,-999px)))]';
 
 /** #1488 — 목록은 태양과 지구를 가리지 않게 위쪽에 둔다: 왼쪽 위 세로 목록, 640px 미만은 가로로 미는 한 줄. */
 const LIST_POSITION =
@@ -392,7 +399,7 @@ function TourRegion({
       data-testid="tour-card"
       data-compact={compact ? 'true' : undefined}
       onKeyDown={onKeyDown}
-      className={`${list ? LIST_POSITION : `${CARD_POSITION} max-h-[40vh]`} ${
+      className={`${list ? LIST_POSITION : `${CARD_POSITION} ${CARD_MAX_HEIGHT}`} ${
         compact
           ? ''
           : 'flex flex-col rounded-lg border border-border-subtle bg-bg-surface/95 shadow-lg backdrop-blur'
