@@ -949,6 +949,33 @@ export async function waitForLodSettle(page, options = {}) {
  * @param {import('playwright').Page} page
  */
 export async function pinFirstScreenView(page) {
+  await waitForCameraTransition(page);
+  await page.evaluate(() => {
+    const camera = window.__simCore.scene.activeCamera;
+    camera.upVector = camera.position.constructor.Up();
+    camera.alpha = -Math.PI / 2;
+    camera.beta = Math.PI / 2.5;
+  });
+}
+
+/** #1495 이전의 첫 화면 카메라 거리 (scene unit). */
+const FIXED_OVERVIEW_DISTANCE = 35;
+
+/**
+ * #1495 — 카메라 거리를 종전 첫 화면 거리로 고정한다. 세로 화면은 지금 더 멀리서 시작해 천체가 작게 그려지므로, 그 거리의 픽셀
+ * 크기로 임계를 정한 가드가 개요 화면에서 부른다.
+ *
+ * @param {import('playwright').Page} page
+ */
+export async function pinOverviewDistance(page) {
+  await waitForCameraTransition(page);
+  await page.evaluate((distance) => {
+    window.__simCore.scene.activeCamera.radius = distance;
+  }, FIXED_OVERVIEW_DISTANCE);
+}
+
+/** 카메라 전환 (`cam-*`) 이 끝나기를 기다린다. 전환 도중에 바꾼 자세는 다음 프레임이 덮는다. */
+async function waitForCameraTransition(page) {
   await page.waitForFunction(
     () =>
       !window.__simCore.scene.animatables.some((a) =>
@@ -957,12 +984,6 @@ export async function pinFirstScreenView(page) {
     undefined,
     { timeout: 20_000 },
   );
-  await page.evaluate(() => {
-    const camera = window.__simCore.scene.activeCamera;
-    camera.upVector = camera.position.constructor.Up();
-    camera.alpha = -Math.PI / 2;
-    camera.beta = Math.PI / 2.5;
-  });
 }
 
 /** #1219 — DOM 숨김 스타일 적용 후 다음 페인트 여유 (ms). `verify:675-glow-marker` 가 쓰던 값. */

@@ -116,7 +116,7 @@
  * 「재고 있는지 알 수 없는」 상태라, 닫으려던 것과 같은 모양이다.
  */
 
-import { withBrowser } from '../../../scripts/browser-verify-utils.mjs';
+import { pinOverviewDistance, withBrowser } from '../../../scripts/browser-verify-utils.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -145,6 +145,9 @@ const SCENARIO_VIEWPORTS = [
 ];
 
 const ALPHA_MASK_MIN_PX = 4; // ADR SSoT — LOD_BILLBOARD_ALPHA_MASK_MIN_PX_DIAMETER
+
+/** 거리를 고정한 뒤 LOD 재판정과 billboard 재질 전환을 기다리는 시간 (ms). */
+const DISTANCE_SETTLE_MS = 500;
 
 async function setupPage(browser, viewport, queryString) {
   const context = await browser.newContext({
@@ -247,6 +250,9 @@ async function runScenarioD(browser) {
 
   for (const viewport of SCENARIO_VIEWPORTS) {
     const { context, page } = await setupPage(browser, viewport, '/?gpu=a&lod=auto');
+    // #1495 — 세로 화면의 첫 화면이 멀어져 수성이 4px 아래로 준다. 매트릭스를 정한 거리로 고정한다.
+    await pinOverviewDistance(page);
+    await page.waitForTimeout(DISTANCE_SETTLE_MS);
     const measurement = await measureAlphaMaskState(page);
     // #1207 E7 — 분모는 **측정 시도**로 고정한다. 종전에는 아래 error 분기가 이 줄 앞에서
     // `continue` 해서 실패 cell 이 분자·분모에서 동시에 빠졌고, 전건 실패 시 `0 === 0` 으로

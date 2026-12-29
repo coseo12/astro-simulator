@@ -21,7 +21,7 @@ const HOLD_DELAY_MS = 350;
  * 아래쪽에 투어 카드가 놓이고, 폭 360px 미만은 천체 카드와 겹쳐 제외한다.
  */
 const ABOVE_DOCK =
-  'min-[360px]:max-sm:top-auto min-[360px]:max-sm:bottom-[86px] min-[360px]:max-sm:translate-y-0';
+  'portrait:min-[360px]:max-sm:top-auto portrait:min-[360px]:max-sm:bottom-[86px] portrait:min-[360px]:max-sm:translate-y-0';
 
 /**
  * 가운데에 두면 카드와 겹치는 작은 휴대폰 — 위쪽 줄 바로 아래로 올린다. 투어 단계는 높이 700px 이하 (투어 카드), 관찰 모드는 폭
@@ -30,7 +30,7 @@ const ABOVE_DOCK =
 const BELOW_TOP_TOUR =
   '[@media(max-width:639px)_and_(max-height:700px)]:top-[112px] [@media(max-width:639px)_and_(max-height:700px)]:translate-y-0';
 const BELOW_TOP_OBSERVE =
-  'max-[359px]:top-[calc(112px+var(--time-panel-h,0px))] max-[359px]:translate-y-0';
+  'max-[360px]:top-[calc(112px+var(--time-panel-h,0px))] max-[360px]:translate-y-0';
 
 /**
  * #1488 — 관찰 · 교육 모드의 `+` `−`. 한 번 누르면 한 걸음, 누르고 있으면 계속 다가가거나 물러난다.
