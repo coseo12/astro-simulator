@@ -5,6 +5,14 @@ Semantic Versioning을 따른다.
 
 ## [Unreleased]
 
+### Changed
+
+- **[#1504] 개발용 의존성 보안 업데이트** ([#1504](https://github.com/coseo12/astro-simulator/issues/1504)). `minimatch` 11.0.12 → 11.0.25, `pnpm audit` 1건 (moderate) → **0건** (2026-12-30 조회). 배포되는 앱에는 들어가지 않는 패키지다.
+
+### Behavior Changes
+
+- None — 개발 도구만 바꾼다.
+
 ## [0.117.0] - 2026-12-30
 
 ### Added
