@@ -5,6 +5,8 @@ Semantic Versioning을 따른다.
 
 ## [Unreleased]
 
+## [0.116.1] - 2026-12-30
+
 ### Fixed
 
 - **[#1495] 휴대폰 세로 화면에서 재생하면 지구가 첫 화면 밖으로 나가던 것** ([#1495](https://github.com/coseo12/astro-simulator/issues/1495)). 첫 화면과 「전체 보기」 의 카메라 거리를 화면 비율로 정해, 세로 화면에서는 지구 궤도의 좌우가 다 들어온다. 종전에는 375×812 에서 약 12초 뒤 나갔고 1년 중 234일이 화면 밖이었다. 가로 화면과 교육 투어의 시점은 그대로다. ADR [`20261224-1459`](docs/decisions/20261224-1459-sunlit-focus-view.md) Amendment 3.
