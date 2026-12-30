@@ -1,9 +1,12 @@
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { describe, expect, it } from 'vitest';
+import { auToSceneUnit } from '@/components/layout/scale-control-utils';
 import {
   OVERVIEW_EARTH_DIP_LANDSCAPE_RAD,
   OVERVIEW_EARTH_DIP_PORTRAIT_RAD,
   OVERVIEW_ELEVATION_RAD,
+  OVERVIEW_MIN_DISTANCE,
+  overviewDistance,
   overviewView,
 } from './overview-view';
 
@@ -54,5 +57,45 @@ describe('overviewView (#1483)', () => {
   it('지구 방향을 정할 수 없으면 undefined', () => {
     expect(overviewView({ x: 0, y: 0, z: 1 }, false)).toBeUndefined();
     expect(overviewView({ x: Number.NaN, y: 0, z: 0 }, false)).toBeUndefined();
+  });
+});
+
+describe('overviewDistance (#1495)', () => {
+  const FOV = 0.8;
+  const AU_UNIT = auToSceneUnit(1, 'solar');
+
+  /** 지구가 공전하는 동안의 화면 가로 좌표 최댓값 (반폭 = 1). */
+  function widestEarth(aspect: number): number {
+    const { viewDirection: d, viewUp: u } = overviewView({ x: 1, y: 0, z: 0 }, aspect < 1)!;
+    const eye = new Vector3(d.x, d.y, d.z).scale(overviewDistance(aspect, FOV));
+    const matrix = Matrix.LookAtLH(eye, Vector3.Zero(), new Vector3(u.x, u.y, u.z));
+    const xs = Array.from({ length: 366 }, (_, day) => {
+      const a = (day / 366) * 2 * Math.PI;
+      const earth = new Vector3(Math.cos(a), Math.sin(a), 0).scale(1.017 * AU_UNIT);
+      const p = Vector3.TransformCoordinates(earth, matrix);
+      return Math.abs(p.x / p.z) / (Math.tan(FOV / 2) * aspect);
+    });
+    return Math.max(...xs);
+  }
+
+  it.each([
+    ['375×812', 375 / 812],
+    ['430×932', 430 / 932],
+    ['768×1024', 768 / 1024],
+  ])('%s — 지구 궤도의 좌우가 화면 폭의 85% 를 채운다', (_, aspect) => {
+    expect(overviewDistance(aspect, FOV)).toBeGreaterThan(OVERVIEW_MIN_DISTANCE);
+    expect(widestEarth(aspect)).toBeCloseTo(0.85, 3);
+  });
+
+  it.each([1024 / 768, 1280 / 720, 1440 / 900, 812 / 375])(
+    '가로 화면 (%f) 은 종전 거리',
+    (aspect) => {
+      expect(overviewDistance(aspect, FOV)).toBe(OVERVIEW_MIN_DISTANCE);
+    },
+  );
+
+  it('크기를 모르면 종전 거리', () => {
+    expect(overviewDistance(Number.NaN, FOV)).toBe(OVERVIEW_MIN_DISTANCE);
+    expect(overviewDistance(0, FOV)).toBe(OVERVIEW_MIN_DISTANCE);
   });
 });

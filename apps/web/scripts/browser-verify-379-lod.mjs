@@ -218,7 +218,11 @@
  * 「재고 있는지 알 수 없는」 상태라, 닫으려던 것과 같은 모양이다 (#1207 E7 과 같은 이유).
  */
 
-import { pinFirstScreenView, withBrowser } from '../../../scripts/browser-verify-utils.mjs';
+import {
+  pinFirstScreenView,
+  pinOverviewDistance,
+  withBrowser,
+} from '../../../scripts/browser-verify-utils.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -358,14 +362,16 @@ async function setupPage(browser, viewport, queryString = '') {
 }
 
 /**
- * 개요 화면을 고정 각으로 맞추고 LOD 재판정을 기다린다 (#1483).
+ * 개요 화면을 고정 각 · 고정 거리로 맞추고 LOD 재판정을 기다린다 (#1483 · #1495).
  *
  * 시나리오 A · C 의 임계는 #1483 이전의 첫 화면 각에서 정했다. 지금 첫 화면은 방위를 지구 위치로 정해, 그 각에서 목성 · 토성이
  * 카메라에서 멀어지면 LOD 판정이 정상이어도 low 비율이 천장을 넘는다 (CI 실측 1280×720 97.2%). 임계를 옮기지 않고 시점을 고정한다.
+ * 거리도 같다 — 세로 화면의 첫 화면이 멀어져 (#1495) 태양이 high 임계보다 작게 그려진다.
  */
 async function setupOverviewPage(browser, viewport) {
   const setup = await setupPage(browser, viewport, '/?gpu=a&lod=auto');
   await pinFirstScreenView(setup.page);
+  await pinOverviewDistance(setup.page);
   await setup.page.waitForTimeout(VIEW_SETTLE_MS);
   return setup;
 }
