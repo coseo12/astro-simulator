@@ -176,3 +176,7 @@ export type { ResolvePickOptions } from './body-picking.js';
 //
 //    ADR `20260504-r-phase-allowlist-guard.md` §Amendment 결정 D1 정신 보존
 //    (sub-path export 폐기) + 라운드 2 실측 회귀 메커니즘 보강 박제.
+// #1501 — 샌드박스 「만약에 실험」.
+export { PASSING_STAR_ID } from '../physics/what-if-experiment.js';
+export type { WhatIfOrbit, WhatIfSetup } from '../physics/what-if-experiment.js';
+export type { OrbitSummary } from '../physics/orbit-summary.js';

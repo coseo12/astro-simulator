@@ -11,6 +11,9 @@ const NOTICE_CENTER = 'left-1/2 -translate-x-1/2 max-w-[min(28rem,calc(100vw-1re
 const NOTICE_POSITION = {
   default: `top-14 ${NOTICE_CENTER}`,
   observe: `top-[112px] md:top-16 ${NOTICE_CENTER}`,
+  // 왼쪽 위 (휴대폰은 위쪽 가로 줄) 에 실험 목록이 있다.
+  sandbox:
+    'top-[176px] left-2 max-w-[calc(100vw-9rem)] sm:top-16 sm:left-auto sm:right-2 sm:max-w-[min(28rem,calc(100vw-320px))]',
   education:
     'top-[212px] left-2 max-w-[calc(100vw-1rem)] sm:top-16 sm:left-auto sm:right-2 sm:max-w-[min(28rem,calc(100vw-320px))]',
 } as const;
@@ -93,7 +96,7 @@ export function HudCorners() {
           data-testid="engine-notice"
           data-notice-key={engineNotice.key}
           role="status"
-          className={`absolute ${NOTICE_POSITION[mode === 'observe' || mode === 'education' ? mode : 'default']} z-[calc(var(--z-hud)_+_2)] w-max text-caption num text-fg-primary bg-bg-surface/90 backdrop-blur px-3 py-1.5 rounded-sm border border-border-subtle flex items-center gap-2`}
+          className={`absolute ${NOTICE_POSITION[mode === 'research' ? 'default' : mode]} z-[calc(var(--z-hud)_+_2)] w-max text-caption num text-fg-primary bg-bg-surface/90 backdrop-blur px-3 py-1.5 rounded-sm border border-border-subtle flex items-center gap-2`}
         >
           <span>{engineNotice.message}</span>
           <button

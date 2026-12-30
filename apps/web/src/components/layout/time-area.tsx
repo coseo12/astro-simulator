@@ -3,6 +3,7 @@
 import { useTimePlayback } from '@/core/use-time-playback';
 import { useSimStore } from '@/store/sim-store';
 import { isSimpleLayout } from './simple-ui';
+import { SandboxTimePill } from './sandbox-time-pill';
 import { TimeBar } from './time-bar';
 import { TimeControls } from './time-controls';
 import { TimePill } from './time-pill';
@@ -12,6 +13,7 @@ import { TimeScrubber } from './time-scrubber';
 export function TimeArea() {
   const playback = useTimePlayback();
   const mode = useSimStore((s) => s.mode);
+  if (mode === 'sandbox') return <SandboxTimePill />;
   if (isSimpleLayout(mode)) {
     return <TimePill key={mode} playback={playback} atTop={mode === 'observe'} />;
   }

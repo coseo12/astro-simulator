@@ -1,7 +1,13 @@
 'use client';
 
 import type { SimulationCore } from '@astro-simulator/core';
-import type { BodyScreenInfo, ConstellationScreenInfo, Tier } from '@astro-simulator/core/scene';
+import type {
+  BodyScreenInfo,
+  ConstellationScreenInfo,
+  Tier,
+  WhatIfOrbit,
+  WhatIfSetup,
+} from '@astro-simulator/core/scene';
 import type { CoreCommand } from '@astro-simulator/shared';
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import type { CameraDistanceRange } from '@/components/layout/scale-control-utils';
@@ -19,6 +25,8 @@ import type { CameraDistanceRange } from '@/components/layout/scale-control-util
 export interface CameraSyncSurface {
   /** scene unit. mutate 금지 (읽기 전용). */
   readonly radius: number;
+  /** 세로 시야각 [rad]. */
+  readonly fov: number;
   readonly onViewMatrixChangedObservable: {
     add(callback: () => void): unknown;
     remove(observer: unknown): void;
@@ -52,6 +60,21 @@ export type BodyScreenInfoFn = () => readonly BodyScreenInfo[];
  */
 export type ConstellationScreenInfoFn = () => readonly ConstellationScreenInfo[];
 
+/** #1501 — 샌드박스 「만약에 실험」 조작 (core `setWhatIfExperiment` 외 2종). */
+export interface WhatIfApi {
+  /** 실험을 건다. `null` 이면 풀고 `clockJd` 의 실제 태양계로 되돌린다. */
+  setExperiment: (
+    request: { setup: WhatIfSetup; highlightId: string } | null,
+    clockJd: number,
+  ) => void;
+  /** 원래 궤도와 지금 궤도. 떠돌이별은 원래 궤도가 없다. */
+  orbitOf: (bodyId: string) => WhatIfOrbit | null;
+  /** 실험을 건 뒤 지난 날수. 실험이 없으면 `null`. */
+  elapsedDays: () => number | null;
+  /** 카메라가 전체 보기로 돌아가는 중인가. */
+  isViewResetting: () => boolean;
+}
+
 /**
  * SimulationCore에 대한 명령 전송 인터페이스.
  * 컴포넌트는 이 context를 통해서만 core에 접근 — core 인스턴스 직접 노출은 피한다.
@@ -78,6 +101,8 @@ interface SimCommandApi {
   getBodyScreenInfo: BodyScreenInfoFn | null;
   /** #1373 PR2 — 별자리 라벨용 scene handle. scene 생성 완료 전 null. */
   getConstellationScreenInfo: ConstellationScreenInfoFn | null;
+  /** #1501 — 샌드박스 실험. scene 생성 완료 전 null. */
+  whatIf: WhatIfApi | null;
 }
 
 const SimCommandContext = createContext<SimCommandApi | null>(null);
@@ -90,6 +115,7 @@ export function SimCommandProvider({
   getBodyState,
   getBodyScreenInfo,
   getConstellationScreenInfo,
+  whatIf,
   children,
 }: {
   core: SimulationCore | null;
@@ -105,6 +131,8 @@ export function SimCommandProvider({
   getBodyScreenInfo?: BodyScreenInfoFn | null;
   /** #1373 PR2 — sim-canvas 가 `solar.getConstellationScreenInfo` 를 그대로 전달. 라벨 오버레이가 rAF 마다 조회. */
   getConstellationScreenInfo?: ConstellationScreenInfoFn | null;
+  /** #1501 — sim-canvas 가 장면의 실험 조작을 묶어 전달한다. */
+  whatIf?: WhatIfApi | null;
   children: ReactNode;
 }) {
   // #419 — core null 시 children 렌더 보류 (mount 순서 정합화).
@@ -126,6 +154,7 @@ export function SimCommandProvider({
       getBodyState: getBodyState ?? null,
       getBodyScreenInfo: getBodyScreenInfo ?? null,
       getConstellationScreenInfo: getConstellationScreenInfo ?? null,
+      whatIf: whatIf ?? null,
     };
   }, [
     core,
@@ -135,6 +164,7 @@ export function SimCommandProvider({
     getBodyState,
     getBodyScreenInfo,
     getConstellationScreenInfo,
+    whatIf,
   ]);
 
   if (api === null) return null;
@@ -207,4 +237,9 @@ export function useSimBodyScreenInfo(): BodyScreenInfoFn | null {
 export function useSimConstellationScreenInfo(): ConstellationScreenInfoFn | null {
   const ctx = useContext(SimCommandContext);
   return ctx?.getConstellationScreenInfo ?? null;
+}
+
+/** #1501 — 샌드박스 실험 조작. scene 준비 전 · Provider 외부에서는 null. */
+export function useSimWhatIf(): WhatIfApi | null {
+  return useContext(SimCommandContext)?.whatIf ?? null;
 }

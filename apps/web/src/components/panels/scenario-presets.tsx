@@ -25,6 +25,8 @@ interface Preset {
  *  2. Newton 엔진으로 전환 (Kepler 2-body는 섭동 관찰 불가)
  *  3. 질량 배수 교체
  *
+ * #1501 — 설명은 J2000 부터 100년을 원래 질량과 나란히 적분해 잰 결과다 (수치: ADR `20261230-1501`). 배수를 바꾸면 다시 잰다.
+ *
  * #404 R-Phase Allowlist 가드 (defense-in-depth UI 측면 3번째 축, #402/#403 와 직교) —
  * ADR `20260508-404-scenario-presets-r-phase-guard.md` §결정 3.
  * preset 의 모든 mass multiplier target body 가 `R_PHASE_BODY_ALLOWLIST` 에 박제되어야 enabled.
@@ -34,19 +36,23 @@ const PRESETS: Preset[] = [
   {
     id: 'jupiter-x10',
     label: '목성 10배 질량',
-    description: '내행성 및 소행성대 궤도 섭동을 관찰. 소행성대와 함께 볼 것 (URL ?belt=300).',
+    description:
+      '토성 궤도가 둥글어졌다 길쭉해졌다 하고, 10년이면 토성의 위치가 1 AU 넘게 어긋납니다. 안쪽 행성의 궤도는 거의 그대로입니다.',
     massMultipliers: { jupiter: 10 },
   },
   {
     id: 'no-jupiter',
     label: '목성 제거 (질량 1%)',
-    description: '수성·화성 궤도가 Kepler 해석해와 어떻게 일치하는지 관찰.',
-    massMultipliers: { jupiter: 0.01 },
+    description:
+      '행성들의 궤도는 거의 그대로입니다. 토성의 위치만 조금씩 달라져 100년이면 1 AU 넘게 어긋납니다.',
+    // #1501 — 위성도 함께 줄인다. 목성만 줄이면 위성끼리 당기는 힘이 상대적으로 100배가 되어 이오 · 유로파의 궤도가 무너진다.
+    massMultipliers: { jupiter: 0.01, io: 0.01, europa: 0.01, ganymede: 0.01, callisto: 0.01 },
   },
   {
     id: 'sun-half',
     label: '태양 0.5배 질량',
-    description: '모든 행성의 공전주기가 √2배 길어진다(Kepler 3법칙). 1일/초 재생에서 체감.',
+    description:
+      '당기는 힘이 반으로 줄어 금성부터 토성까지는 태양을 떠납니다. 수성은 더 크고 길쭉한 궤도로 남습니다.',
     massMultipliers: { sun: 0.5 },
   },
   {
@@ -58,7 +64,8 @@ const PRESETS: Preset[] = [
     // R7 #641 — saturn 진입으로 zero-touch 자동 enabled (Concrete Prediction 재현 2번째).
     id: 'saturn-x10',
     label: '토성 10배 질량',
-    description: '외행성 섭동과 목성-토성 대공명(2:5)을 관찰. 토성 진입(R7) 시 활성.',
+    description:
+      '목성의 위치가 10년이면 0.2 AU 가까이, 100년이면 1 AU쯤 어긋납니다. 안쪽 행성은 그대로입니다.',
     massMultipliers: { saturn: 10 },
   },
   {
@@ -66,7 +73,8 @@ const PRESETS: Preset[] = [
     // R8 #647 — uranus 진입으로 zero-touch 자동 enabled (Concrete Prediction 재현 3번째).
     id: 'uranus-x10',
     label: '천왕성 10배 질량',
-    description: '외행성 외곽 섭동을 관찰. 천왕성 진입(R8) 시 활성.',
+    description:
+      '100년이 지나도 행성들의 위치는 1% 넘게 달라지지 않습니다. 화면으로는 차이가 보이지 않습니다.',
     massMultipliers: { uranus: 10 },
   },
   {
@@ -76,7 +84,7 @@ const PRESETS: Preset[] = [
     // R9 #653 — neptune 진입으로 zero-touch 자동 enabled (Concrete Prediction 재현 4번째).
     id: 'neptune-x10',
     label: '해왕성 10배 질량',
-    description: '최외곽 행성 섭동을 관찰. 해왕성 진입(R9) 시 활성.',
+    description: '천왕성의 위치가 100년 동안 0.3 AU쯤 어긋납니다. 화면으로는 거의 보이지 않습니다.',
     massMultipliers: { neptune: 10 },
   },
   {
@@ -87,7 +95,7 @@ const PRESETS: Preset[] = [
     // R10a #659 — pluto 진입으로 zero-touch 자동 enabled (Concrete Prediction 재현 5번째).
     id: 'pluto-x10',
     label: '명왕성 10배 질량',
-    description: '카이퍼벨트 왜소행성 섭동을 관찰 (R10a 진입 완료 — 활성).',
+    description: '명왕성은 아주 가벼워서 10배가 되어도 다른 천체의 길이 달라지지 않습니다.',
     massMultipliers: { pluto: 10 },
   },
   {
@@ -98,7 +106,7 @@ const PRESETS: Preset[] = [
     // R10b 진입 시 자동 enabled.
     id: 'halley-x10',
     label: '핼리 혜성 10배 질량',
-    description: '고이심률 혜성 궤도 섭동을 관찰 (R10b 진입 완료 — 활성).',
+    description: '혜성은 아주 가벼워서 10배가 되어도 다른 천체의 길이 달라지지 않습니다.',
     massMultipliers: { halley: 10 },
   },
 ];
