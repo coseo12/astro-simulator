@@ -196,17 +196,18 @@ export function UrlSync() {
   }, [selectedBodyId, setUrlFocus]);
 
   useEffect(() => {
-    if (!initialized.current) return;
+    // #1501 — 샌드박스의 시각 · 배속은 실험의 것이라 주소에 남기지 않는다. 나가면 들어올 때 값으로 돌아온다.
+    if (!initialized.current || mode === 'sandbox') return;
     setUrlSpeed(timeScale === 86_400 ? null : timeScale);
-  }, [timeScale, setUrlSpeed]);
+  }, [mode, timeScale, setUrlSpeed]);
 
   // #1381 — 일시정지 중에만 store → URL `t` (모듈 머리 주석). 사건 선택은 `setTimeScale(0)` 으로 끝나므로 여기서 실린다.
   useEffect(() => {
-    if (!initialized.current) return;
+    if (!initialized.current || mode === 'sandbox') return;
     const target = pausedUrlTime(pausedJulianDate, timeScale);
     if (target === undefined || target === urlT) return;
     setUrlT(target);
-  }, [pausedJulianDate, timeScale, urlT, setUrlT]);
+  }, [mode, pausedJulianDate, timeScale, urlT, setUrlT]);
 
   useEffect(() => {
     if (!initialized.current) return;

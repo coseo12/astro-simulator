@@ -9,6 +9,7 @@ import {
   type RefObject,
 } from 'react';
 import { ephemeris as ephemerisApi, isRPhaseFocusable } from '@astro-simulator/core';
+import { PASSING_STAR_ID } from '@astro-simulator/core/scene';
 import {
   useSimBodyScreenInfo,
   useSimCommand,
@@ -16,6 +17,8 @@ import {
   type ConstellationScreenInfoFn,
 } from '@/core/sim-context';
 import { CONSTELLATION_LABEL_KIND, layoutLabels, type LabelCandidate } from '@/lib/label-layout';
+import { getExperiment } from '@/lib/sandbox/experiments';
+import { useSandboxStore } from '@/store/sandbox-store';
 import { useSimStore } from '@/store/sim-store';
 
 /**
@@ -69,6 +72,23 @@ interface LabelBody {
   parentId: string | null;
 }
 
+/** 겹칠 때 먼저 보일 천체 — 선택한 천체, 샌드박스에서는 실험의 주인공 (#1501). */
+const priorityLabelId = () => {
+  const { mode, selectedBodyId } = useSimStore.getState();
+  return mode === 'sandbox'
+    ? getExperiment(useSandboxStore.getState().experimentId).subject.id
+    : selectedBodyId;
+};
+
+/** #1501 — 샌드박스의 떠돌이별 이름표. */
+const PASSING_STAR_LABEL: LabelBody = {
+  id: PASSING_STAR_ID,
+  nameKo: '떠돌이별',
+  kind: 'star',
+  parentId: null,
+};
+const isSunOrPlanet = (b: LabelBody) => b.kind === 'star' || b.kind === 'planet';
+
 /** #1373 PR2 — 별자리 라벨 (core 가 파일에서 읽은 이름). */
 interface ConstellationLabel {
   id: string;
@@ -119,13 +139,20 @@ export function BodyLabels({
   const visible = useSimStore((s) => s.labelsVisible);
   const focusedId = useSimStore((s) => s.selectedBodyId);
 
-  const bodies = useMemo<LabelBody[]>(
+  const sandbox = useSimStore((s) => s.mode === 'sandbox');
+
+  const allBodies = useMemo<LabelBody[]>(
     () =>
       ephemerisApi
         .getSolarSystem()
         .bodies.filter((b) => isRPhaseFocusable(b.id))
         .map((b) => ({ id: b.id, nameKo: b.nameKo, kind: b.kind, parentId: b.parentId ?? null })),
     [],
+  );
+  // #1501 — 샌드박스는 태양 · 행성 · 떠돌이별만 다룬다.
+  const bodies = useMemo(
+    () => (sandbox ? [...allBodies.filter(isSunOrPlanet), PASSING_STAR_LABEL] : allBodies),
+    [allBodies, sandbox],
   );
 
   if (!visible || getScreenInfo === null) return null;
@@ -286,7 +313,7 @@ function BodyLabelsLayer({
       }
       // 선택은 store 에서 매 프레임 읽는다 — prop 은 강조 스타일 (리렌더) 용이고 루프는 재시작하지 않는다.
       const placed = layoutLabels(candidates, {
-        focusedId: useSimStore.getState().selectedBodyId,
+        focusedId: priorityLabelId(),
         viewportWidth,
       });
       const shownBoxes = new Map(placed.map((b) => [b.id, b]));
@@ -344,6 +371,8 @@ function BodyLabelsLayer({
               suppressClickRef.current = false;
               return;
             }
+            // #1501 — 샌드박스는 전체 보기에서만 실험한다.
+            if (useSimStore.getState().mode === 'sandbox') return;
             sendCommand({ type: 'focusOn', bodyId: b.id });
           }}
           // 휠은 캔버스로 — 같은 좌표 · 델타로 재발행한다 (Babylon 은 캔버스의 `wheel` 을 듣는다).

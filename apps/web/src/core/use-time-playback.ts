@@ -1,6 +1,7 @@
 import { time as timeApi } from '@astro-simulator/core';
 import { useState } from 'react';
 import { useSimCommand } from '@/core/sim-context';
+import { useSandboxStore } from '@/store/sandbox-store';
 import { useSimStore } from '@/store/sim-store';
 
 /**
@@ -13,7 +14,9 @@ export function useTimePlayback() {
   const scale = useSimStore((s) => s.timeScale);
   const sendCommand = useSimCommand();
   const [lastScale, setLastScale] = useState<number>(timeApi.TimeScalePreset.DAY_PER_SEC);
-  if (scale !== 0 && scale !== lastScale) setLastScale(scale);
+  // #1501 — 실험의 빠르기는 기억하지 않는다.
+  const inSandbox = useSandboxStore((s) => s.startJd !== null);
+  if (scale !== 0 && scale !== lastScale && !inSandbox) setLastScale(scale);
 
   const setScale = (v: number) => sendCommand({ type: 'setTimeScale', scale: v });
   const isPaused = scale === 0;

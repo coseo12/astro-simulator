@@ -5,6 +5,24 @@ Semantic Versioning을 따른다.
 
 ## [Unreleased]
 
+### Added
+
+- **[#1501] 샌드박스 모드 「만약에 실험」** ([#1501](https://github.com/coseo12/astro-simulator/issues/1501)). 태양이 가벼워지면 · 지구가 느려지면 · 다른 별이 스쳐 가면 · 목성이 별이 되면, 네 가지를 슬라이더 하나로 바꿔 본다. 원래 궤도는 점선, 바뀐 길은 실선이고 결과를 문장으로 알려 준다. 나가면 들어올 때의 시각과 빠르기로 돌아간다. ADR [`20261230-1501`](docs/decisions/20261230-1501-sandbox-what-if.md).
+
+### Fixed
+
+- **[#1501] 연구 모드 N-body 에서 위성이 모행성을 떠나던 것** ([#1501](https://github.com/coseo12/astro-simulator/issues/1501)). 1초에 1달 이상으로 재생하거나 모행성의 질량을 바꿔도 위성이 곁에 남는다. WebGPU 엔진은 그대로다.
+- **[#1501] 「만약에 시나리오」 의 설명이 실제와 다르던 것** ([#1501](https://github.com/coseo12/astro-simulator/issues/1501)). 여덟 가지 모두 100년을 계산해 본 결과로 고쳐 썼다. 「목성 제거」 는 목성의 네 위성도 함께 줄인다.
+
+### Changed
+
+- **[#1501] 검사 대상 조정** ([#1501](https://github.com/coseo12/astro-simulator/issues/1501)). `verify:1265-display-panel` 의 모드 목록에서 샌드박스를 뺐다 — 표시 설정이 없는 모드다. 임계값은 그대로다.
+
+### Behavior Changes
+
+- **모드 메뉴의 샌드박스가 열린다** (#1501). 관찰 · 교육 모드의 메뉴에도 나온다. `?mode=sandbox` 는 연구 모드의 양쪽 패널 대신 실험 화면을 연다.
+- **연구 모드에서 질량 배수를 바꾸면 위성 속도도 함께 바뀐다** (#1501). 위성이 같은 궤도를 유지한다.
+
 ## [0.116.1] - 2026-12-30
 
 ### Fixed

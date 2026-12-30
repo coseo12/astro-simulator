@@ -395,7 +395,7 @@ async function verifyTreePanelGuards(browser) {
   const { context, page } = await setupPage(browser);
 
   try {
-    // CelestialTree / CelestialInfoPanel 은 `mode === 'research' || 'sandbox'` 에서만 렌더 (side-panels.tsx 14).
+    // CelestialTree / CelestialInfoPanel 은 `mode === 'research'` 에서만 렌더 (side-panels.tsx 14).
     // 기본 모드 'observe' 에서는 panel 미노출 → 'research' 모드로 전환 후 검증.
     await page.evaluate(() => {
       window.__simStore?.setState?.({ mode: 'research' });
@@ -550,7 +550,7 @@ async function verifyTreePanelGuards(browser) {
  *                       (saturn 진입으로 6-D enabled → disabled-path negative 케이스 교체 보존용 uranus target preset)
  *
  * mode-gated 컴포넌트 mount precondition (#403 학습): ScenarioPresets 는
- * `mode === 'research' || 'sandbox'` 에서만 렌더 (side-panels.tsx 14) →
+ * `mode === 'research'` 에서만 렌더 (side-panels.tsx 14) →
  * 검증 시 mode='research' 전환 + framer-motion 애니메이션 (250ms) 완료 대기.
  */
 async function verifyScenarioPresetsGuards(browser) {
@@ -558,7 +558,7 @@ async function verifyScenarioPresetsGuards(browser) {
   const { context, page } = await setupPage(browser);
 
   try {
-    // ScenarioPresets 는 `mode === 'research' || 'sandbox'` 에서만 렌더 → 'research' 모드로 전환.
+    // ScenarioPresets 는 `mode === 'research'` 에서만 렌더 → 'research' 모드로 전환.
     await page.evaluate(() => {
       window.__simStore?.setState?.({ mode: 'research' });
     });

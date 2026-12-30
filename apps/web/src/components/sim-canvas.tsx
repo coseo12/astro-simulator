@@ -20,6 +20,7 @@ import type {
   BodyStateFn,
   CameraSyncSurface,
   ConstellationScreenInfoFn,
+  WhatIfApi,
 } from '@/core/sim-context';
 // P12-A #298 — Tier 엔진 유틸 (renderScaleForTier) 는 sceneApi 네임스페이스에 이미 re-export 되어 있다.
 // `sceneApi.renderScaleForTier` 로 접근한다 (별도 import 불필요, 아래 onBeforeRender 에서 사용).
@@ -59,7 +60,11 @@ import {
   type WebglRendererReadout,
 } from '@/core/tier-renderer-signal';
 import { SimCommandProvider } from '@/core/sim-context';
-import { resolveDistanceRange, type CameraDistanceRange } from './layout/scale-control-utils';
+import {
+  auToSceneUnit,
+  resolveDistanceRange,
+  type CameraDistanceRange,
+} from './layout/scale-control-utils';
 import { BodyLabels, type LabelDragThresholdPx } from './layout/body-labels';
 import { useSimStore, type FocusViewRequest } from '@/store/sim-store';
 import { indexBodies } from '@/lib/body-distance';
@@ -70,6 +75,7 @@ import {
   overviewView,
   type OverviewFrame,
 } from '@/lib/overview-view';
+import { currentSandboxDistanceAu } from '@/lib/sandbox/framing';
 import { ECLIPTIC_NORTH_VIEW_UP, sunlitView, toParentOverOrbit } from '@/lib/sunlit-view';
 import { getBodyScale, getBodyScaleForP, DEFAULT_BODY_SCALE_P } from '@/constants/body-scale';
 import { parseBodyScaleP } from '@/core/parse-body-scale-p';
@@ -423,6 +429,8 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
     getBodyScreenInfo: BodyScreenInfoFn;
     // #1373 PR2 — 별자리 라벨 기준점 투영 pull API (같은 오버레이가 한 배치 패스에서 쓴다 — 결정 N1).
     getConstellationScreenInfo: ConstellationScreenInfoFn;
+    // #1501 — 샌드박스 실험.
+    whatIf: WhatIfApi;
   } | null>(null);
 
   useEffect(() => {
@@ -1069,6 +1077,15 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
             getBodyState: solar.getBodyState,
             getBodyScreenInfo: solar.getBodyScreenInfo,
             getConstellationScreenInfo: solar.getConstellationScreenInfo,
+            whatIf: {
+              setExperiment: (request, clockJd) => {
+                // 화면 전체가 내려갈 때는 장면이 먼저 정리된 뒤 샌드박스의 퇴장 처리가 온다.
+                if (!instance.disposed) solar.setWhatIfExperiment(request, clockJd);
+              },
+              orbitOf: solar.getWhatIfOrbit,
+              elapsedDays: solar.getWhatIfElapsedDays,
+              isViewResetting: () => controller.isResetting,
+            },
           });
         }
 
@@ -1196,6 +1213,8 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
               // 멀티터치 / 다른 pointer up / canvas 외부 이벤트 → no-op (콘솔 오류 0).
               if (!wasSinglePointer || pointerId !== downPointerId) return;
               if (!isCanvasEvent(evt)) return;
+              // #1501 — 샌드박스는 전체 보기에서만 실험한다. 천체를 고르지 않는다.
+              if (useSimStore.getState().mode === 'sandbox') return;
 
               const upX = pointerScene.pointerX;
               const upY = pointerScene.pointerY;
@@ -1413,8 +1432,14 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
           },
         };
         // #1483 — 개요 시점. 부를 때마다 지금 지구 위치 · 화면 비율로 다시 정한다.
-        const currentOverviewView = () =>
-          resolveOverviewView(focusViewScene, canvas.clientWidth / canvas.clientHeight, camera.fov);
+        const currentOverviewView = () => {
+          const aspect = canvas.clientWidth / canvas.clientHeight;
+          const view = resolveOverviewView(focusViewScene, aspect, camera.fov);
+          if (!view || useSimStore.getState().mode !== 'sandbox') return view;
+          // #1501 — 샌드박스는 실험 중인 천체까지 담는 거리로 돌아간다 (이어서 `use-sandbox-controller.ts` 가 따라간다).
+          const distanceAu = currentSandboxDistanceAu(solar.getWhatIfOrbit, aspect, camera.fov);
+          return { ...view, distance: auToSceneUnit(distanceAu, 'solar') };
+        };
         // 첫 프레임부터 개요 시점이다 — 아래 초기 sync 의 복귀 전환이 화면을 돌리지 않는다.
         const initialView = currentOverviewView();
         if (initialView) controller.snapTo(initialView, initialView.distance);
@@ -1928,6 +1953,7 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
         getBodyState={cameraTierApi?.getBodyState ?? null}
         getBodyScreenInfo={cameraTierApi?.getBodyScreenInfo ?? null}
         getConstellationScreenInfo={cameraTierApi?.getConstellationScreenInfo ?? null}
+        whatIf={cameraTierApi?.whatIf ?? null}
       >
         {/* #1293 — 3D 이름 라벨 오버레이. 캔버스 바로 위 · HUD (children, z-hud) 아래에 둔다 (DOM 순서). */}
         {/* #1313 — 라벨 위 드래그는 캔버스 클릭 선택과 같은 임계로 탭과 갈라 캔버스 회전으로 넘긴다. */}

@@ -20,26 +20,25 @@ import { useSimpleLayout } from './simple-ui';
 interface ModeDef {
   id: SimMode;
   label: string;
-  enabled: boolean;
-  tooltip?: string;
 }
 
 const MODES: ModeDef[] = [
-  { id: 'observe', label: '관찰', enabled: true },
-  { id: 'research', label: '연구', enabled: true },
+  { id: 'observe', label: '관찰' },
+  { id: 'research', label: '연구' },
   // #1390 PR1 — 가이드 투어 (ADR `20261021-1390`). 투어 카드 (`tour-card.tsx`) 가 교육 모드에서만 보인다.
-  { id: 'education', label: '교육', enabled: true },
-  { id: 'sandbox', label: '샌드박스', enabled: false, tooltip: 'P2+ 예정' },
+  { id: 'education', label: '교육' },
+  // #1501 — 「만약에 실험」 (ADR `20261230-1501`).
+  { id: 'sandbox', label: '샌드박스' },
 ];
 
 /** 모바일 모드 메뉴 — 트리거 아래 간격 (px). */
 const MENU_GAP_PX = 4;
 /** 메뉴가 뷰포트 가장자리에 붙지 않게 두는 최소 여백 (px). */
 const VIEWPORT_MARGIN_PX = 8;
-/** 메뉴 폭 (px) — 가장 긴 줄 「샌드박스 · P2+ 예정」 이 한 줄에 들어가는 고정값. 우측 clamp 계산에 쓴다. */
+/** 메뉴 폭 (px). 우측 clamp 계산에 쓴다. */
 const MENU_WIDTH_PX = 168;
 
-/** 메뉴가 열릴 때 포커스를 둘 항목 — APG Menu Button: Enter/Space/↓ = 현재 모드, ↑ = 마지막 활성 항목. */
+/** 메뉴가 열릴 때 포커스를 둘 항목 — APG Menu Button: Enter/Space/↓ = 현재 모드, ↑ = 마지막 항목. */
 type OpenFocus = 'selected' | 'last';
 
 interface MenuPosition {
@@ -59,7 +58,6 @@ function resolveMenuPosition(trigger: HTMLElement): MenuPosition {
 
 /**
  * ModeSwitcher — 4모드 중 하나 선택.
- * observe/research/education (#1390 PR1) 활성화. sandbox는 비활성 (tooltip).
  * 선택 시 html[data-mode] 속성 갱신 → design-tokens CSS Variables 자동 전환.
  *
  * #1390 PR0 — 폭에 따라 두 표현 중 하나만 보인다 (CSS 분기 — 서버 · 클라 첫 렌더가 같아 hydration 분기가 없다).
@@ -69,7 +67,7 @@ function resolveMenuPosition(trigger: HTMLElement): MenuPosition {
  *     풀려 좌측 그룹이 375 가용폭 351px 를 15px 넘긴다 (ADR `20261021-1390` 1-E). 메뉴로 접으면 상단 바 폭이 **모드 개수와
  *     무관**해진다 — 교육 활성 (PR1) 이 바 폭을 바꾸지 않는다.
  *
- * #1488 — 관찰 · 교육 모드는 모든 폭에서 펼침 메뉴 하나다. 아직 없는 샌드박스는 연구 모드에서만 보인다.
+ * #1488 — 단순 배치 (관찰 · 교육 · 샌드박스) 는 모든 폭에서 펼침 메뉴 하나다.
  */
 export function ModeSwitcher() {
   const simple = useSimpleLayout();
@@ -83,11 +81,6 @@ export function ModeSwitcher() {
       document.documentElement.setAttribute('data-mode', mode);
     }
   }, [mode]);
-
-  const handleClick = (next: SimMode, enabled: boolean) => {
-    if (!enabled) return;
-    switchMode(next);
-  };
 
   return (
     <>
@@ -105,15 +98,9 @@ export function ModeSwitcher() {
               type="button"
               data-testid={`mode-${m.id}`}
               data-active={active}
-              disabled={!m.enabled}
-              title={m.tooltip}
-              onClick={() => handleClick(m.id, m.enabled)}
+              onClick={() => switchMode(m.id)}
               className={`num text-caption px-2 py-1 rounded-xs transition-colors min-w-6 min-h-6 shrink-0 ${
-                active
-                  ? 'bg-primary/25 text-fg-primary'
-                  : m.enabled
-                    ? 'text-fg-secondary hover:bg-bg-elevated'
-                    : 'text-fg-disabled cursor-not-allowed'
+                active ? 'bg-primary/25 text-fg-primary' : 'text-fg-secondary hover:bg-bg-elevated'
               }`}
               style={{ transitionDuration: 'var(--duration-fast)' }}
             >
@@ -135,8 +122,7 @@ export function ModeSwitcher() {
  *   - Esc 는 window capture + `preventDefault()` (자유시점 Esc 오발화 차단) · 메뉴 밖 pointerdown · resize · 포커스 이탈로 닫힘.
  *   - 항목 `menuitemradio` + 로빙 포커스 (↓↑ 순환 · Home/End · Tab 은 닫고 트리거 다음 요소).
  *
- * 비활성 모드 (샌드박스 — 교육은 #1390 PR1 에서 활성) 는 메뉴 안에 `disabled` 항목으로 남기고 사유 「P2+ 예정」 을 **보이는 글자**로 둔다 — 터치에는
- * `title` 툴팁이 없다. `sm` 이상에서는 `sm:hidden` 이라 트리거가 보이지 않는다 (resize 로 경계를 넘으면 열린 메뉴는 닫힌다).
+ * `sm` 이상에서는 `sm:hidden` 이라 트리거가 보이지 않는다 (resize 로 경계를 넘으면 열린 메뉴는 닫힌다).
  */
 function ModeMenuCompact({
   mode,
@@ -170,12 +156,9 @@ function ModeMenuCompact({
     setOpen(true);
   };
 
-  /** 지금 누를 수 있는 항목 (비활성 모드는 포커스도 받지 않으므로 건너뛴다). */
-  const enabledItems = () =>
+  const menuItems = () =>
     Array.from(
-      menuRef.current?.querySelectorAll<HTMLButtonElement>(
-        '[role="menuitemradio"]:not([disabled])',
-      ) ?? [],
+      menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? [],
     );
 
   // 열린 동안만 전역 리스너 — Esc (capture) · 메뉴 밖 pointerdown · resize.
@@ -204,10 +187,10 @@ function ModeMenuCompact({
     };
   }, [open, close]);
 
-  // 열리면 항목으로 포커스 — 현재 모드 항목 (↑ 로 열었으면 마지막 활성 항목).
+  // 열리면 항목으로 포커스 — 현재 모드 항목 (↑ 로 열었으면 마지막 항목).
   useEffect(() => {
     if (!open) return;
-    const items = enabledItems();
+    const items = menuItems();
     if (items.length === 0) return;
     const target =
       openFocusRef.current === 'last'
@@ -238,12 +221,12 @@ function ModeMenuCompact({
       openMenu(focus);
       return;
     }
-    const items = enabledItems();
+    const items = menuItems();
     (focus === 'last' ? items[items.length - 1] : items[0])?.focus();
   };
 
   const handleMenuKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    const items = enabledItems();
+    const items = menuItems();
     if (items.length === 0) return;
     const i = items.indexOf(e.target as HTMLButtonElement);
     let next: HTMLButtonElement | undefined;
@@ -345,7 +328,7 @@ function ModeMenuCompact({
               className="fixed z-[var(--z-dropdown)] flex flex-col gap-0.5 bg-bg-surface border border-border-subtle rounded-sm p-1 shadow-lg"
               style={{ top: position.top, left: position.left, width: MENU_WIDTH_PX }}
             >
-              {MODES.filter((m) => m.enabled || !simple).map((m) => {
+              {MODES.map((m) => {
                 const checked = mode === m.id;
                 return (
                   <button
@@ -356,23 +339,16 @@ function ModeMenuCompact({
                     aria-checked={checked}
                     data-testid={`mode-menu-${m.id}`}
                     data-mode={m.id}
-                    disabled={!m.enabled}
-                    aria-disabled={!m.enabled}
-                    title={m.tooltip}
                     onClick={() => choose(m.id)}
                     className={`w-full min-h-8 flex items-center justify-between gap-2 text-left text-caption px-2 py-1 rounded-xs border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 ${
-                      !m.enabled
-                        ? 'bg-bg-surface/40 text-fg-muted border-transparent opacity-50 cursor-not-allowed'
-                        : checked
-                          ? 'bg-primary/20 text-fg-primary border-primary/40'
-                          : 'text-fg-secondary border-transparent hover:bg-bg-elevated focus:bg-bg-elevated'
+                      checked
+                        ? 'bg-primary/20 text-fg-primary border-primary/40'
+                        : 'text-fg-secondary border-transparent hover:bg-bg-elevated focus:bg-bg-elevated'
                     }`}
                     style={{ transitionDuration: 'var(--duration-fast)' }}
                   >
                     <span>{m.label}</span>
-                    {!m.enabled && m.tooltip ? (
-                      <span className="text-mini">{m.tooltip}</span>
-                    ) : checked ? (
+                    {checked ? (
                       <span aria-hidden="true" className="text-mini text-fg-secondary">
                         ●
                       </span>

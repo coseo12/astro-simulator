@@ -19,7 +19,7 @@ const MOBILE_PANEL_TABS: { id: MobilePanel; label: string }[] = [
 ];
 
 /**
- * 연구 · 샌드박스 모드 좌(트리) · 우(정보) 패널.
+ * 연구 모드 좌(트리) · 우(정보) 패널.
  *
  * #1281 — 모바일(640px 미만)에서는 두 패널이 동시에 `absolute` 라 우 패널(340px)이 좌 트리(280px)를 245px 덮었다
  * (375 실측 — 트리 첫 버튼 중심이 `info-panel-empty` 에 걸림, 계약 D9(b)). 상단에 탭 바 [트리][정보][닫기] 를 두고
@@ -29,7 +29,7 @@ const MOBILE_PANEL_TABS: { id: MobilePanel; label: string }[] = [
  */
 export function SidePanels() {
   const mode = useSimStore((s) => s.mode);
-  const expanded = mode === 'research' || mode === 'sandbox';
+  const expanded = mode === 'research';
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>('tree');
   // 패널 모드로 들어올 때마다 기본 탭(트리)으로 되돌린다 — 「닫기」 를 고른 채 관찰 → 연구로 돌아오면 두 패널이 다
   // 숨은 채 시작했다 (PR #1283 리뷰 권고 3). 렌더 중 「이전 값 비교」 패턴 — effect 로 하면 한 프레임 빈 화면이 보인다.

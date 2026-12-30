@@ -32,6 +32,9 @@ const BELOW_TOP_TOUR =
 const BELOW_TOP_OBSERVE =
   'max-[360px]:top-[calc(112px+var(--time-panel-h,0px))] max-[360px]:translate-y-0';
 
+/** #1501 — 샌드박스는 휴대폰에서 아래쪽 실험 카드와 위쪽 선 설명 사이에 둔다. */
+const BELOW_LEGEND = 'max-sm:top-[228px] max-sm:translate-y-0';
+
 /**
  * #1488 — 관찰 · 교육 모드의 `+` `−`. 한 번 누르면 한 걸음, 누르고 있으면 계속 다가가거나 물러난다.
  *
@@ -40,6 +43,7 @@ const BELOW_TOP_OBSERVE =
  */
 export function ZoomButtons() {
   const observe = useSimStore((s) => s.mode === 'observe');
+  const sandbox = useSimStore((s) => s.mode === 'sandbox');
   const inTour = useTourStore((s) => s.activeTourId !== null);
   const sendCommand = useSimCommand();
   const { camera, getActiveTier, getCameraDistanceRange } = useSimCameraTier();
@@ -140,7 +144,7 @@ export function ZoomButtons() {
       role="group"
       aria-label="확대와 축소"
       data-testid="zoom-buttons"
-      className={`absolute right-2 top-1/2 z-[var(--z-hud)] flex -translate-y-1/2 flex-col rounded-lg border border-border-subtle bg-bg-surface/80 p-[3px] backdrop-blur md:right-3 ${observe ? `${ABOVE_DOCK} ${BELOW_TOP_OBSERVE}` : inTour ? BELOW_TOP_TOUR : ''}`}
+      className={`absolute right-2 top-1/2 z-[var(--z-hud)] flex -translate-y-1/2 flex-col rounded-lg border border-border-subtle bg-bg-surface/80 p-[3px] backdrop-blur md:right-3 ${observe ? `${ABOVE_DOCK} ${BELOW_TOP_OBSERVE}` : sandbox ? BELOW_LEGEND : inTour ? BELOW_TOP_TOUR : ''}`}
     >
       {button('가까이', 'zoom-in', 1 / STEP_FACTOR, <Plus size={18} aria-hidden="true" />)}
       {button('멀리', 'zoom-out', STEP_FACTOR, <Minus size={18} aria-hidden="true" />)}
