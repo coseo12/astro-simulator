@@ -2,10 +2,10 @@ import type { SimMode } from '@astro-simulator/shared';
 import { useSimStore } from '@/store/sim-store';
 
 /**
- * #1488 — 관찰 · 교육 모드가 쓰는 단순 배치. 연구 모드 (와 샌드박스) 는 엔진 · 감도 · JD 까지 모두 보이는 종전 배치를 쓴다.
+ * #1488 — 관찰 · 교육 · 샌드박스 (#1501) 모드가 쓰는 단순 배치. 연구 모드는 엔진 · 감도 · JD 까지 모두 보이는 종전 배치를 쓴다.
  */
 export function isSimpleLayout(mode: SimMode): boolean {
-  return mode === 'observe' || mode === 'education';
+  return mode !== 'research';
 }
 
 export function useSimpleLayout(): boolean {

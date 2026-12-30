@@ -242,8 +242,8 @@ const READY_TIMEOUT_MS = 20_000;
 const UI_BASE = STRESS;
 /** D11 — 패널 키를 전부 끈 로드 (로드 직후 URL 불변 · `?orbits=off` 북마크 불일치 해소). #1293 `labels` · #1347 `events` 포함. */
 const UI_ALL_OFF = `${UI_BASE}&stars=off&clouds=off&nightlights=off&orbits=off&labels=off&belt=off&kuiper=off&comettails=off&corona=off&sunspots=off&flares=off&events=off`;
-/** 계약 D1 — 모드 4종. */
-const UI_MODES = ['observe', 'research', 'education', 'sandbox'];
+/** 계약 D1 — 표시 패널이 있는 모드. #1501 — 샌드박스는 실험 화면을 정해진 모습으로 보여 패널이 없다. */
+const UI_MODES = ['observe', 'research', 'education'];
 /** 계약 D1 · D2 — 1280×720 (`setupPage` · `setupUiPage` 뷰포트와 같은 값). */
 const UI_VIEWPORT_WIDTH = 1280;
 /** 계약 D4 「4초간 입력이 없어도」 — 계약 문구의 값 (자동 숨김 3초 + 전환 여유). */
@@ -1207,7 +1207,7 @@ async function runStress(browser, out, pages) {
   out.d15Errors = [...T.errors];
 }
 
-/** D1 · D2 — 4 모드 × 1280×720. `education`·`sandbox` 는 모드 버튼이 비활성이라 `?mode=` 로 진입한다. */
+/** D1 · D2 — 표시 패널이 있는 모드 × 1280×720. `?mode=` 로 진입한다. */
 async function runUiModes(browser, out, pages) {
   for (const mode of UI_MODES) {
     const M = await setupUiPage(browser, pages, `${UI_BASE}&mode=${mode}`, `M-${mode}`);

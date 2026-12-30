@@ -393,7 +393,7 @@ describe('#1341 D8 — 정적 단언 (가시성 쓰기 · onOriginShift 구독)'
     return code.slice(start, end);
   }
 
-  it('trail 메시 가시성 쓰기는 applyTrailsEnabled 안에만 있고, 그 함수는 명령 핸들러 2곳에서만 불린다', () => {
+  it('trail 메시 가시성 쓰기는 applyTrailsEnabled 안에만 있고, 그 함수는 명령 핸들러 3곳에서만 불린다', () => {
     const code = codeOf('solar-system-scene.ts');
     const visWrite = /trailLines\??\.mesh\.(setEnabled|isVisible)/g;
     const all = code.match(visWrite) ?? [];
@@ -401,11 +401,12 @@ describe('#1341 D8 — 정적 단언 (가시성 쓰기 · onOriginShift 구독)'
     const inApply = apply.match(visWrite) ?? [];
     expect(all.length).toBeGreaterThan(0); // 전제 — 패턴이 실제 코드에 걸린다
     expect(inApply.length).toBe(all.length);
-    // 호출 지점 = setTrailsVisible · setPhysicsEngine (명령 핸들러) 만
+    // 호출 지점 = setTrailsVisible · setPhysicsEngine · setWhatIfExperiment (명령 핸들러) 만
     const calls = code.match(/applyTrailsEnabled\(\)/g) ?? [];
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
     expect(closureBody(code, 'setTrailsVisible')).toContain('applyTrailsEnabled()');
     expect(closureBody(code, 'setPhysicsEngine')).toContain('applyTrailsEnabled()');
+    expect(closureBody(code, 'setWhatIfExperiment')).toContain('applyTrailsEnabled()');
   });
 
   it('trail 모듈은 가시성을 쓰지 않고 observer 를 등록하지 않는다', () => {

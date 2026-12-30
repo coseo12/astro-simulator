@@ -13,7 +13,8 @@ import { SidePanels } from './side-panels';
 import { ScaleControl } from './scale-control';
 import { ZoomButtons } from './zoom-buttons';
 import { PlanetDock } from './planet-dock';
-import { FreeFlyMenuItem, SimpleNav } from './simple-nav';
+import { SandboxPanel } from './sandbox-panel';
+import { FreeFlyMenuItem, SandboxNav, SimpleNav } from './simple-nav';
 import { SIMPLE_MENU_ITEM, isSimpleLayout } from './simple-ui';
 import { useSimStore } from '@/store/sim-store';
 import { usePersistedSensitivity } from '@/hooks/use-persisted-sensitivity';
@@ -32,13 +33,15 @@ import { FreeFlyKeyHint } from '../ui/free-fly-key-hint';
 /**
  * 전역 레이아웃 컨테이너.
  * 캔버스 배경 위에 모드별 배치를 얹는다.
- *  - 연구 (샌드박스): TopBar(48) + TimeBar(64) + 좌우 패널 + 4코너 HUD.
+ *  - 연구: TopBar(48) + TimeBar(64) + 좌우 패널 + 4코너 HUD.
  *  - 관찰 · 교육 (#1488): 모드 · 찾기 · 전체 보기 + 「⋯」 + 한 줄 시간 조절 + `+` `−`. 관찰은 행성 고르기 줄 · 정보 카드, 교육은 투어.
+ *  - 샌드박스 (#1501): 같은 단순 배치에 실험 목록 · 카드.
  * Persistent Layout — 라우트 전환 시에도 캔버스 유지(P1은 단일 라우트라 확장 여지만 남김).
  */
 export function AppShell() {
   const mode = useSimStore((s) => s.mode);
   const simple = isSimpleLayout(mode);
+  const sandbox = mode === 'sandbox';
   usePersistedSensitivity();
   return (
     <div className="fixed inset-0 bg-bg-base text-fg-primary overflow-hidden">
@@ -47,7 +50,9 @@ export function AppShell() {
           left={
             <div className="flex items-center gap-2">
               <ModeSwitcher />
-              {simple ? (
+              {sandbox ? (
+                <SandboxNav />
+              ) : simple ? (
                 <SimpleNav />
               ) : (
                 <>
@@ -82,9 +87,10 @@ export function AppShell() {
                 </>
               )}
               {/* #1265 — 표시 효과 런타임 토글 (ADR 20260927-1265 결정 6 — 감도 설정과 북마크 사이). */}
-              <DisplayPanel menuItem={simple} />
-              <BookmarkButton menuItem={simple} />
-              {simple ? <FreeFlyMenuItem className={SIMPLE_MENU_ITEM} /> : null}
+              {/* #1501 — 샌드박스는 실험 화면을 정해진 모습으로 보이고 공유하지 않는다. */}
+              {sandbox ? null : <DisplayPanel menuItem={simple} />}
+              {sandbox ? null : <BookmarkButton menuItem={simple} />}
+              {simple && !sandbox ? <FreeFlyMenuItem className={SIMPLE_MENU_ITEM} /> : null}
               {/* #737 — "조작 가이드"(조작법) 와 "?"(데이터 출처) 는 의미 직교 → 버튼 분리 공존. */}
               <OnboardingModal menuItem={simple} />
               <AboutModal menuItem={simple} />
@@ -102,6 +108,7 @@ export function AppShell() {
         {simple ? <ZoomButtons /> : <ScaleControl />}
         <TimeArea />
         {mode === 'observe' ? <PlanetDock /> : null}
+        {sandbox ? <SandboxPanel /> : null}
         <SatelliteZoomTooltip />
         <FreeFlyKeyHint />
       </SimCanvasDynamic>

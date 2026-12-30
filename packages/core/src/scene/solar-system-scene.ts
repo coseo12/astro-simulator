@@ -27,6 +27,19 @@ import {
   type IntegratorKind,
 } from '../physics/nbody-engine.js';
 import { BarnesHutNBodyEngine } from '../physics/barnes-hut-engine.js';
+import {
+  BARNES_HUT_COST_FACTOR,
+  MoonSafeNBodyEngine,
+  newtonCostFactor,
+  rescaleMoonVelocities,
+} from '../physics/moon-safe-engine.js';
+import {
+  PASSING_STAR_ID,
+  WhatIfExperiment,
+  type WhatIfOrbit,
+  type WhatIfSetup,
+} from '../physics/what-if-experiment.js';
+import { createWhatIfView, type WhatIfViewHandles } from './what-if-view.js';
 import { WebGpuNBodyEngine } from '../physics/webgpu-nbody-engine.js';
 import { isWebGpuEngine, WebGpuUnavailableError } from '../gpu/index.js';
 import { createAsteroidBelt, type AsteroidBeltHandles } from './asteroid-belt.js';
@@ -295,6 +308,19 @@ export interface SolarSystemSceneHandles {
    * 호출자는 `SimulationCore.setFramePassHandler` 로 렌더 루프에 연결한다.
    */
   runFramePass: () => void;
+  /**
+   * #1501 — 샌드박스 「만약에 실험」 을 장면 시계 `clockJd` 에서 건다 (`null` = 그 시각의 실제 태양계로 복귀). 걸린 동안
+   * `updateAt` 이 실험을 적분한다. 연구 모드의 엔진 · 질량 배수와 사용자의 표시 설정은 바뀌지 않는다.
+   * 시각을 함께 받는 이유 — 따로 옮기면 실험이나 N-body 엔진이 그 사이를 적분으로 따라간다.
+   */
+  setWhatIfExperiment: (
+    request: { setup: WhatIfSetup; highlightId: string } | null,
+    clockJd: number,
+  ) => void;
+  /** 실험 중인 천체의 원래 궤도와 지금 궤도. 실험이 없거나 태양 · 위성이면 `null`. */
+  getWhatIfOrbit: (bodyId: string) => WhatIfOrbit | null;
+  /** 실험을 건 뒤 지난 날수. 실험이 없으면 `null`. */
+  getWhatIfElapsedDays: () => number | null;
   /** 궤도선 가시성 토글 */
   setOrbitLinesVisible: (visible: boolean) => void;
   /**
@@ -1429,6 +1455,9 @@ export function createSolarSystemScene(
   // #627 — parentId → satellite 궤도 LineSystem (moon 의 'earth' 포함). moon 특수 케이스 제거.
   const satelliteOrbitLines = new Map<string, ReturnType<typeof MeshBuilder.CreateLineSystem>>();
   let orbitLinesVisible = showOrbitLines;
+  /** #1501 — 샌드박스 실험. 있으면 위치 · 궤도 그림을 실험이 맡고, 사용자의 표시 · 엔진 설정은 그대로 보관된다. */
+  let whatIf: { experiment: WhatIfExperiment; view: WhatIfViewHandles } | null = null;
+  const orbitLinesShown = () => orbitLinesVisible && whatIf === null;
 
   // R4 #532 — moon orbit line 색상 SSoT (결정 4). #627 — moon 은 satelliteOrbitLines.get('earth').
   const MOON_ORBIT_COLOR_DEFAULT = new Color3(0.3, 0.35, 0.5); // #552 — WCAG 1.4.11 ≥ 3:1 (3.06:1) 충족. 톤 보존으로 EARTH_FOCUS 자연 그라데이션 유지
@@ -1581,7 +1610,7 @@ export function createSolarSystemScene(
       // 본 색상은 #552 a11y fix 비대상 (moon orbit 만 WCAG 1.4.11 격차였음).
       // #845 — 리터럴 → PLANET_ORBIT_COLOR SSoT (satellite 기본색과 동일 톤 계약 명시).
       orbitLines.color = PLANET_ORBIT_COLOR;
-      orbitLines.isVisible = orbitLinesVisible;
+      orbitLines.isVisible = orbitLinesShown();
     }
 
     // #627 — parent 별 satellite 궤도 LineSystem 생성 (moon 패턴 일반화).
@@ -1599,7 +1628,7 @@ export function createSolarSystemScene(
       // (focusBodyIdForAssert TDZ 회피 위해 default 로 시작. tier 전환 후 setFocusOrigin 이
       //  setMoonOrbitHighlight('earth') 재호출해 강조 복원.)
       ls.color = parentId === 'earth' ? MOON_ORBIT_COLOR_DEFAULT : SATELLITE_ORBIT_COLOR_DEFAULT;
-      ls.isVisible = orbitLinesVisible;
+      ls.isVisible = orbitLinesShown();
       // R11 #721 — visual scale 은 위 점 좌표 생성 시점에 per-body 로 이미 곱해졌다 (scaledPts).
       //   #627 까지는 여기서 LineSystem `.scaling` 으로 일괄 적용했으나, saturn 위성 per-body scale
       //   (titan/rhea/enceladus/iapetus 4개 상이) 이 같은 LineSystem 에 묶이면 단일 `.scaling` 표현 불가.
@@ -2358,7 +2387,7 @@ export function createSolarSystemScene(
   };
   /** 결정 T7 · T8 — 가시성 반영. 명령 핸들러 (`setTrailsVisible` · `setPhysicsEngine`) 만 부른다. */
   const applyTrailsEnabled = (): void => {
-    if (trailsVisible && activeEngine === 'kepler') {
+    if (trailsVisible && activeEngine === 'kepler' && whatIf === null) {
       trailLines ??= createTrailLinesForScene();
       trailLines.mesh.setEnabled(true);
       syncTrailsToLastBodyFrame();
@@ -2412,7 +2441,7 @@ export function createSolarSystemScene(
   // Newton / Barnes-Hut / WebGPU 경로 — 세 엔진 모두 동일 advance/positions 인터페이스 (positions는
   // WebGPU의 경우 마지막 readback 캐시 — 1-frame 지연 허용).
   let activeEngine: PhysicsEngineKind = physicsEngine;
-  let newtonEngine: NBodyEngine | BarnesHutNBodyEngine | WebGpuNBodyEngine | null = null;
+  let newtonEngine: MoonSafeNBodyEngine | WebGpuNBodyEngine | null = null;
   // #1370 척도 불변식 (ADR `20261023-1370` §결정 P 진입점 1): `currentJd` · `newtonLastJd` 는 **TT**, `currentClockJd` 는
   // **장면 시계** 다. `updateAt` 이 끝나면 `currentJd === clockJdToTt(currentClockJd)`. N-body 전환 (`buildNewton(currentJd)`) 과
   // Kepler 복귀 (`updateAt(currentClockJd)`) 는 이 두 변수만 읽는다 — 섞으면 ΔT (≈69 s) 가 두 번 더해지거나 빠진다.
@@ -2425,14 +2454,24 @@ export function createSolarSystemScene(
   let asteroidStartIndex = -1;
 
   const massMultipliers = new Map<string, number>();
+  /** 마지막으로 만든 엔진의 천체 질량 — 질량을 다시 바꿀 때 위성 속도를 얼마나 맞출지의 기준. */
+  let lastEngineMasses: Float64Array | null = null;
+  const moonParentOf = (id: string): string | null => {
+    const parentId = bodiesById.get(id)?.parentId;
+    return isSatelliteOrbit(parentId) ? parentId : null;
+  };
   /** @param motion 이어받을 위치 · 속도 (엔진 `positions()` · `velocities()`). 생략하면 `jd` 의 궤도 요소에서 시작한다. */
   const buildNewton = (
     jd: number,
     kind: 'newton' | 'barnes-hut' | 'webgpu' = 'newton',
     motion?: { positions: Float64Array; velocities: Float64Array },
   ) => {
+    const onRails =
+      motion !== undefined && newtonEngine instanceof MoonSafeNBodyEngine && newtonEngine.onRails;
     newtonEngine?.dispose();
     const planetState = buildInitialState(system, jd);
+    // 이어받는 속도는 직전 질량에, 새로 만든 속도는 데이터 질량에 맞춰져 있다 (아래 위성 속도 보정의 기준).
+    const velocityMasses = (motion && lastEngineMasses) ?? Float64Array.from(planetState.masses);
     // 질량 배수 적용 (#107) — 초기 상태 생성 후 엔진에 주입.
     for (const [id, mul] of massMultipliers) {
       const idx = planetState.ids.indexOf(id);
@@ -2464,6 +2503,9 @@ export function createSolarSystemScene(
       asteroidStartIndex = pN;
     }
     if (motion) initial = { ...initial, ...motion };
+    // #1501 — 모행성 질량이 바뀌어도 위성이 궤도에 남게 한다.
+    rescaleMoonVelocities(initial, velocityMasses, moonParentOf);
+    lastEngineMasses = initial.masses;
 
     if (kind === 'webgpu') {
       const engine = scene.getEngine();
@@ -2474,9 +2516,21 @@ export function createSolarSystemScene(
       }
       newtonEngine = new WebGpuNBodyEngine(initial, engine);
     } else if (kind === 'barnes-hut') {
-      newtonEngine = new BarnesHutNBodyEngine(initial);
+      newtonEngine = new MoonSafeNBodyEngine(initial, {
+        create: (state, maxSubstepSeconds) =>
+          new BarnesHutNBodyEngine(state, { maxSubstepSeconds }),
+        moonParentOf,
+        onRails,
+        costFactor: BARNES_HUT_COST_FACTOR,
+      });
     } else {
-      newtonEngine = new NBodyEngine(initial, { grMode: resolvedGrMode, integrator });
+      newtonEngine = new MoonSafeNBodyEngine(initial, {
+        create: (state, maxSubstepSeconds) =>
+          new NBodyEngine(state, { grMode: resolvedGrMode, integrator, maxSubstepSeconds }),
+        moonParentOf,
+        onRails,
+        costFactor: newtonCostFactor(resolvedGrMode, integrator),
+      });
     }
     newtonIdIndex = new Map(initial.ids.map((id, i) => [id, i]));
     newtonLastJd = jd;
@@ -2577,6 +2631,8 @@ export function createSolarSystemScene(
     syncTrails(ox, oy, oz, scale);
     // #1341 결정 R2 — 자 선도 같은 프레임 · 같은 기준계로 (일시정지 중 tier 전환에서 끝점이 천체를 놓치지 않게).
     syncRuler(ox, oy, oz, scale);
+    // #1501 — 떠돌이별도 같은 프레임 · 같은 기준계로.
+    whatIf?.view.commit();
 
     // #782 Amendment 2-i fix (PR #785 reviewer 권고 1 / qa 실측) — ring-anchor 를 setTier 에서도 즉시 동기.
     // updateAt 의 ring-anchor 동기 블록 (#845 라인 앵커화) 은 `timeChanged` 바인딩이라 speed=0 (pause)
@@ -2889,7 +2945,10 @@ export function createSolarSystemScene(
     const ttJd = clockJdToTt(clockJd);
     currentClockJd = clockJd;
     currentJd = ttJd;
-    if (
+    if (whatIf) {
+      placeByExperiment(ttJd, whatIf);
+      positionSource = 'kepler';
+    } else if (
       (activeEngine === 'newton' || activeEngine === 'barnes-hut' || activeEngine === 'webgpu') &&
       newtonEngine &&
       newtonIdIndex
@@ -2983,6 +3042,9 @@ export function createSolarSystemScene(
     syncTrails(ox, oy, oz, sceneUnitPerMeter);
     // #1341 결정 R2 — 자 선 끝점도 같은 스냅샷 기준계로.
     syncRuler(ox, oy, oz, sceneUnitPerMeter);
+
+    // #1501 — 바뀐 길의 끝과 떠돌이별을 천체와 같은 기준계로.
+    whatIf?.view.commit();
 
     // #1412 결정 2 — 흑점 목록 (장면 시계 — 자전과 같은 축, ADR 1370 §결정 P) · #1428 결정 4 — 같은 목록에서 플레어.
     // 감쇠는 프레임 위상 몫.
@@ -3654,6 +3716,25 @@ export function createSolarSystemScene(
       }
       n += 1;
     }
+    if (whatIf?.view.star && cam) {
+      const star = whatIf.view.star;
+      const p = star.position;
+      projectToScreen(p.x, p.y, p.z, vpArr, cssWidth, cssHeight, screenPointScratch);
+      const { x, y, inFront } = screenPointScratch;
+      const cameraDistance = Vector3.Distance(cam, p);
+      const perPx = (2 * Math.tan((scene.activeCamera?.fov ?? 0.8) / 2)) / cssHeight;
+      bodyScreenInfo[n] = {
+        id: PASSING_STAR_ID,
+        x,
+        y,
+        radius: star.scaling.x / Math.max(cameraDistance * perPx, Number.MIN_VALUE),
+        inFront,
+        onScreen: inFront && isInsideViewport(x, y, cssWidth, cssHeight),
+        cameraDistance,
+        embeddedInParent: false,
+      };
+      n += 1;
+    }
     if (bodyScreenInfo.length > n) bodyScreenInfo.length = n;
     return bodyScreenInfo;
   };
@@ -3764,11 +3845,38 @@ export function createSolarSystemScene(
     // 메쉬 위치·광원 업데이트는 호출자(updateAt)가 worldPositions에서 공통 수행.
   };
 
+  /**
+   * #1501 — 실험 위치. 태양을 도는 천체는 실험이 정하고, 위성은 Kepler 궤도 (시각 배율 포함) 그대로 모행성을 따라간다.
+   */
+  const placeByExperiment = (ttJd: number, { experiment, view }: NonNullable<typeof whatIf>) => {
+    updateAtKepler(ttJd);
+    experiment.advanceTo(ttJd, view.sample);
+    const shift = new Map<string, MutVec3>();
+    for (const { id, position } of experiment.bodies) {
+      const world = worldPositions.get(id);
+      if (!world) continue;
+      shift.set(id, [position[0] - world[0], position[1] - world[1], position[2] - world[2]]);
+      world[0] = position[0];
+      world[1] = position[1];
+      world[2] = position[2];
+    }
+    for (const body of system.bodies) {
+      const moved = isSatelliteOrbit(body.parentId) ? shift.get(body.parentId) : undefined;
+      if (!moved) continue;
+      const world = worldPositions.get(body.id)!;
+      for (let c = 0; c < 3; c += 1) world[c]! += moved[c]!;
+    }
+  };
+
+  const applyOrbitLinesShown = () => {
+    const shown = orbitLinesShown();
+    if (orbitLines) orbitLines.isVisible = shown;
+    // #627 — 모든 satellite orbit line 도 동일하게 가시성 토글 (moon 패턴 일반화).
+    for (const ls of satelliteOrbitLines.values()) ls.isVisible = shown;
+  };
   const setOrbitLinesVisible = (visible: boolean) => {
     orbitLinesVisible = visible;
-    if (orbitLines) orbitLines.isVisible = visible;
-    // #627 — 모든 satellite orbit line 도 동일하게 가시성 토글 (moon 패턴 일반화).
-    for (const ls of satelliteOrbitLines.values()) ls.isVisible = visible;
+    applyOrbitLinesShown();
   };
 
   // #1265 §결정 3 — 없을 때만 생성, 이후 `setEnabled`. 매번 재생성하면 머티리얼 `uniqueId` 가 커져 그룹 0
@@ -4002,13 +4110,54 @@ export function createSolarSystemScene(
   };
   const getPhysicsEngine = () => activeEngine;
 
+  /** 실험 동안 숨기는 띠 — 입자는 실제 태양계의 궤도를 돌므로 실험과 맞지 않는다. 끝나면 켜져 있던 것만 되켠다. */
+  let hiddenBelts: Array<{ setEnabled(on: boolean): void }> = [];
+  const endWhatIf = () => {
+    whatIf?.view.dispose();
+    whatIf?.experiment.dispose();
+    whatIf = null;
+    for (const mesh of hiddenBelts) mesh.setEnabled(true);
+    hiddenBelts = [];
+  };
+  const setWhatIfExperiment = (
+    request: { setup: WhatIfSetup; highlightId: string } | null,
+    clockJd: number,
+  ): void => {
+    endWhatIf();
+    if (request) {
+      const experiment = new WhatIfExperiment(system, clockJdToTt(clockJd), request.setup);
+      const sun = bodiesById.get('sun')!;
+      whatIf = {
+        experiment,
+        view: createWhatIfView(scene, {
+          system,
+          experiment,
+          highlightId: request.highlightId,
+          starRadiusMeters: sun.radius * bodyScale('sun'),
+          frameProvider: () => bodyFrame,
+        }),
+      };
+      hiddenBelts = [asteroidBelt?.mesh, beltParticles?.mesh, kuiperParticles?.mesh].filter(
+        (mesh) => mesh?.isEnabled(false) === true,
+      ) as typeof hiddenBelts;
+      for (const mesh of hiddenBelts) mesh.setEnabled(false);
+    }
+    applyOrbitLinesShown();
+    updateAt(clockJd);
+    applyTrailsEnabled();
+  };
+  const getWhatIfOrbit: SolarSystemSceneHandles['getWhatIfOrbit'] = (bodyId) =>
+    whatIf?.experiment.orbitOf(bodyId) ?? null;
+  const getWhatIfElapsedDays = () => whatIf?.experiment.elapsedDays ?? null;
+  disposables.push({ dispose: endWhatIf });
+
   /**
    * 바뀐 질량으로 엔진을 다시 만든다. 진행 중이던 위치 · 속도를 이어받는다 — 궤도 요소에서 다시 시작하면 그때까지의 섭동이
    * 사라져 천체가 그 시각의 Kepler 위치로 튄다. WebGPU 는 대상이 아니다 (속도 readback 이 비동기, UI 도 질량 조절을 막는다).
    */
   const rebuildNewtonWithMasses = () => {
     if (activeEngine !== 'newton' && activeEngine !== 'barnes-hut') return;
-    const running = newtonEngine as NBodyEngine | BarnesHutNBodyEngine | null;
+    const running = newtonEngine as MoonSafeNBodyEngine | null;
     buildNewton(
       currentJd,
       activeEngine,
@@ -4055,6 +4204,9 @@ export function createSolarSystemScene(
     updateAt,
     runFramePass,
     setOrbitLinesVisible,
+    setWhatIfExperiment,
+    getWhatIfOrbit,
+    getWhatIfElapsedDays,
     setStarfieldVisible,
     setCloudsVisible,
     setNightLightsVisible,

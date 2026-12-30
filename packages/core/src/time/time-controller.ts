@@ -15,6 +15,7 @@ import { J2000_JD } from '@astro-simulator/shared';
 export class TimeController {
   #jd: number;
   #scale: number;
+  #maxTickSeconds = Infinity;
   #running: boolean;
 
   constructor(initialJd: number = J2000_JD, initialScale = 86_400) {
@@ -58,6 +59,14 @@ export class TimeController {
   }
 
   /**
+   * 한 번의 `tick` 이 반영하는 실제 시간의 상한 [초]. 매 순간을 적분하는 실험 (#1501) 은 다른 탭에 다녀온 시간을 한꺼번에 계산하면 화면이
+   * 멈춘다. 기본은 상한이 없다.
+   */
+  setMaxTickSeconds(seconds: number): void {
+    this.#maxTickSeconds = seconds;
+  }
+
+  /**
    * 시간을 전진시킨다.
    * @param dtSeconds 실제 경과 시간 (초). 렌더 루프의 프레임 델타.
    * @returns 시간이 변경되었는지 여부 (running이 false면 false)
@@ -66,7 +75,7 @@ export class TimeController {
     if (!this.#running || this.#scale === 0) return false;
     if (!Number.isFinite(dtSeconds) || dtSeconds <= 0) return false;
     // 시뮬레이션 초 = 실제 초 × scale → 일 수로 환산
-    const simSeconds = dtSeconds * this.#scale;
+    const simSeconds = Math.min(dtSeconds, this.#maxTickSeconds) * this.#scale;
     this.#jd += simSeconds / 86_400;
     return true;
   }

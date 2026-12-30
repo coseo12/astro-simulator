@@ -41,7 +41,7 @@ describe('ModeSwitcher', () => {
     }
   });
 
-  it('#1488 — 관찰 · 교육 모드는 모든 폭에서 메뉴 하나이고 샌드박스가 없다', () => {
+  it('#1488 — 관찰 · 교육 모드는 모든 폭에서 메뉴 하나이고 네 모드가 다 있다', () => {
     render(<ModeSwitcher />);
     expect(screen.getByTestId('mode-switcher').className.split(/\s+/)).toContain('hidden');
     expect(screen.getByTestId('mode-menu-trigger').className).not.toContain('sm:hidden');
@@ -50,6 +50,7 @@ describe('ModeSwitcher', () => {
       'observe',
       'research',
       'education',
+      'sandbox',
     ]);
   });
 
@@ -74,26 +75,11 @@ describe('ModeSwitcher', () => {
     expect(sentCommands).toContainEqual({ type: 'setMode', mode: 'research' });
   });
 
-  it('#1390 PR1 — education 모드 활성: 클릭 시 store + setMode 명령, sandbox 는 여전히 disabled', () => {
+  it.each(['education', 'sandbox'])('%s 클릭 시 store + setMode 명령', (mode) => {
     render(<ModeSwitcher />);
-    const btn = screen.getByTestId('mode-education') as HTMLButtonElement;
-    expect(btn).not.toBeDisabled();
-    expect(btn).not.toHaveAttribute('title');
-    fireEvent.click(btn);
-    expect(useSimStore.getState().mode).toBe('education');
-    expect(sentCommands).toContainEqual({ type: 'setMode', mode: 'education' });
-    const sandbox = screen.getByTestId('mode-sandbox') as HTMLButtonElement;
-    expect(sandbox).toBeDisabled();
-    // P2+ 툴팁 존재
-    expect(sandbox).toHaveAttribute('title');
-  });
-
-  it('disabled 모드 클릭은 setMode 명령 발행 안 함', () => {
-    render(<ModeSwitcher />);
-    fireEvent.click(screen.getByTestId('mode-sandbox'));
-    expect(sentCommands).not.toContainEqual(
-      expect.objectContaining({ type: 'setMode', mode: 'sandbox' }),
-    );
+    fireEvent.click(screen.getByTestId(`mode-${mode}`));
+    expect(useSimStore.getState().mode).toBe(mode);
+    expect(sentCommands).toContainEqual({ type: 'setMode', mode });
   });
 
   it('모드 변경 시 html[data-mode] 속성 동기화', () => {
@@ -167,18 +153,12 @@ describe('ModeSwitcher — 모바일 모드 메뉴 (#1390 PR0)', () => {
     expect(useSimStore.getState().modeMenuOpen).toBe(true);
   });
 
-  it('샌드박스는 메뉴 안 비활성 항목 — disabled + 보이는 사유 「P2+ 예정」, 클릭해도 전환 없음 (교육은 #1390 PR1 활성)', () => {
-    useSimStore.setState({ mode: 'research' });
+  it('#1501 — 메뉴에서 샌드박스 선택 → 모드 전환 · 트리거 글자 「샌드박스」', () => {
     renderWithNeighbors();
     fireEvent.click(trigger());
-    expect(item('sandbox')).toBeDisabled();
-    expect(item('sandbox')).toHaveTextContent('P2+ 예정');
-    expect(item('education')).not.toBeDisabled();
-    expect(item('education')).not.toHaveTextContent('P2+ 예정');
-    expect(item('observe')).not.toBeDisabled();
     fireEvent.click(item('sandbox'));
-    expect(useSimStore.getState().mode).toBe('research');
-    expect(sentCommands).toEqual([]);
+    expect(useSimStore.getState().mode).toBe('sandbox');
+    expect(trigger()).toHaveTextContent('샌드박스');
   });
 
   it('#1390 PR1 — 메뉴에서 교육 선택 → 모드 전환 · 트리거 글자 「교육」', () => {
@@ -243,7 +223,7 @@ describe('ModeSwitcher — 모바일 모드 메뉴 (#1390 PR0)', () => {
     expect(useSimStore.getState().modeMenuOpen).toBe(false);
   });
 
-  it('키보드: Enter 열림 + 현재 모드 포커스 → ↓ 는 비활성 항목을 건너뛰고 순환 → Enter 선택', async () => {
+  it('키보드: Enter 열림 + 현재 모드 포커스 → ↓ 는 끝에서 처음으로 순환 → Enter 선택', async () => {
     const user = userEvent.setup();
     renderWithNeighbors();
     trigger().focus();
@@ -253,32 +233,33 @@ describe('ModeSwitcher — 모바일 모드 메뉴 (#1390 PR0)', () => {
     expect(document.activeElement).toBe(item('research'));
     await user.keyboard('{ArrowDown}');
     expect(document.activeElement).toBe(item('education'));
-    // 샌드박스 (disabled) 를 건너뛰고 처음으로 순환한다.
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(item('sandbox'));
     await user.keyboard('{ArrowDown}');
     expect(document.activeElement).toBe(item('observe'));
     await user.keyboard('{ArrowUp}');
-    expect(document.activeElement).toBe(item('education'));
-    await user.keyboard('{ArrowUp}');
+    expect(document.activeElement).toBe(item('sandbox'));
+    await user.keyboard('{ArrowUp}{ArrowUp}');
     expect(document.activeElement).toBe(item('research'));
     await user.keyboard('{Enter}');
     expect(useSimStore.getState().mode).toBe('research');
     expect(document.activeElement).toBe(trigger());
   });
 
-  it('키보드: Space 열림 · ↑ 로 열면 마지막 활성 항목 · Home/End', async () => {
+  it('키보드: Space 열림 · ↑ 로 열면 마지막 항목 · Home/End', async () => {
     const user = userEvent.setup();
     renderWithNeighbors();
     trigger().focus();
     await user.keyboard(' ');
     expect(document.activeElement).toBe(item('observe'));
     await user.keyboard('{End}');
-    expect(document.activeElement).toBe(item('education'));
+    expect(document.activeElement).toBe(item('sandbox'));
     await user.keyboard('{Home}');
     expect(document.activeElement).toBe(item('observe'));
     await user.keyboard('{Escape}');
     expect(screen.queryByTestId('mode-menu')).toBeNull();
     await user.keyboard('{ArrowUp}');
-    expect(document.activeElement).toBe(item('education'));
+    expect(document.activeElement).toBe(item('sandbox'));
   });
 
   it('Esc 는 window capture 에서 preventDefault — 먼저 등록된 window bubble 리스너 (자유시점 Esc) 가 defaultPrevented 를 본다', () => {
