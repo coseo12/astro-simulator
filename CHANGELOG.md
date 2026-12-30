@@ -5,6 +5,8 @@ Semantic Versioning을 따른다.
 
 ## [Unreleased]
 
+## [0.117.0] - 2026-12-30
+
 ### Added
 
 - **[#1501] 샌드박스 모드 「만약에 실험」** ([#1501](https://github.com/coseo12/astro-simulator/issues/1501)). 태양이 가벼워지면 · 지구가 느려지면 · 다른 별이 스쳐 가면 · 목성이 별이 되면, 네 가지를 슬라이더 하나로 바꿔 본다. 원래 궤도는 점선, 바뀐 길은 실선이고 결과를 문장으로 알려 준다. 나가면 들어올 때의 시각과 빠르기로 돌아간다. ADR [`20261230-1501`](docs/decisions/20261230-1501-sandbox-what-if.md).
