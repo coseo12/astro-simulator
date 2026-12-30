@@ -70,6 +70,16 @@ describe('SandboxPanel', () => {
     expect(useSimStore.getState()).toMatchObject({ julianDate: START, timeScale: YEAR });
   });
 
+  it('장면이 뜨기 전에는 시작 버튼이 눌리지 않는다', () => {
+    useSimStore.setState({ julianDate: null });
+    renderSandbox();
+    expect(screen.getByTestId('sandbox-play')).toBeDisabled();
+    expect(screen.getByTestId('sandbox-play')).toHaveTextContent('시작');
+    expect(screen.getByTestId('time-play')).toBeDisabled();
+    act(() => useSimStore.setState({ julianDate: START }));
+    expect(screen.getByTestId('sandbox-play')).toBeEnabled();
+  });
+
   it('시작하면 흐른 시간과 결과 문장이 나오고, 처음부터를 누르면 시작 상태로 돌아간다', () => {
     renderSandbox();
     expect(screen.getByTestId('sandbox-elapsed')).toHaveTextContent('시작 전');

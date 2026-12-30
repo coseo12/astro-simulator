@@ -57,6 +57,16 @@ describe('TimeController', () => {
     expect(t.julianDate).toBe(2_451_545.0);
   });
 
+  it('setMaxTickSeconds — 오래 쉬었다 온 tick 은 상한만큼만 간다', () => {
+    const t = new TimeController(0, 86_400);
+    t.setMaxTickSeconds(0.1);
+    t.tick(600);
+    expect(t.julianDate).toBeCloseTo(0.1, 10);
+    t.setMaxTickSeconds(Infinity);
+    t.tick(1);
+    expect(t.julianDate).toBeCloseTo(1.1, 10);
+  });
+
   it('pause 상태에서는 tick 무시', () => {
     const t = new TimeController(2_451_545.0, 86_400);
     t.pause();

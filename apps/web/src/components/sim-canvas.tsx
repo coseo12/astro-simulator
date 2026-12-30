@@ -142,6 +142,9 @@ function probeWebglRenderer(): WebglRendererReadout {
  */
 const CANVAS_TAB_INDEX = 0;
 
+/** #1501 — 실험 중 한 프레임이 반영하는 실제 시간의 상한. 1초 1년에서 약 37일치 계산이다. */
+const WHAT_IF_MAX_TICK_SECONDS = 0.1;
+
 /**
  * #1313 — 라벨 위 탭 ↔ 드래그 임계. 캔버스 클릭 선택 (아래 `onPointerObservable` 의 `dragThreshold`) 과 같은 core 상수다
  * — 같은 손짓이 라벨 위와 캔버스 위에서 다르게 판정되지 않게 한다.
@@ -1080,7 +1083,9 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
             whatIf: {
               setExperiment: (request, clockJd) => {
                 // 화면 전체가 내려갈 때는 장면이 먼저 정리된 뒤 샌드박스의 퇴장 처리가 온다.
-                if (!instance.disposed) solar.setWhatIfExperiment(request, clockJd);
+                if (instance.disposed) return;
+                solar.setWhatIfExperiment(request, clockJd);
+                instance.time.setMaxTickSeconds(request ? WHAT_IF_MAX_TICK_SECONDS : Infinity);
               },
               orbitOf: solar.getWhatIfOrbit,
               elapsedDays: solar.getWhatIfElapsedDays,

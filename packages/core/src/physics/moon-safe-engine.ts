@@ -7,7 +7,8 @@
  *  - **건너뛰기** — 한 번에 옮길 시간이 길어 촘촘히 셀 수 없으면 (빠른 재생 · 날짜 이동) 행성계의 질량중심만 하루 간격으로
  *    적분하고, 위성은 모행성 둘레 2체 궤도를 해석해로 옮긴다. 이 구간에서는 위성끼리의 섭동과 태양의 섭동이 빠진다.
  *
- * 두 단계는 같은 위치 · 속도를 이어받으므로 재생 속도를 바꿔도 천체가 튀지 않는다.
+ * 두 단계는 같은 위치 · 속도를 이어받으므로 재생 속도를 바꿔도 천체가 튀지 않는다. 다만 바꿀 때마다 그 순간의 궤도 모양이 조금씩
+ * 달라져, 자주 오가면 오차가 쌓여 위성이 떠난다 (1초 1년 · 26fps 에서 60초 만에 실측). 그래서 한번 정한 단계를 오래 유지한다.
  */
 import { GRAVITATIONAL_CONSTANT } from '@astro-simulator/shared';
 import type { Vec3Double } from '../coords/vec3.js';
@@ -23,6 +24,13 @@ export const COARSE_SUBSTEP_SECONDS = 86_400;
  * 1초 10년부터는 건너뛰기로 간다. 천체가 늘면 허용 횟수가 제곱으로 준다.
  */
 const FINE_PAIR_BUDGET = 1_000 * 36 ** 2;
+
+/** 잠깐 끊긴 프레임은 한도의 이 배수까지 촘촘히 센다 — 1초 1년에서 150 ms 끊김까지다. */
+const HITCH_ALLOWANCE = 4;
+/** 한도를 넘는 호출이 이만큼 이어지면 끊김이 아니라 빠른 재생이다. */
+const RAILS_AFTER_CALLS = 3;
+/** 건너뛰기에서 촘촘히로 돌아가기 전에 한도 안의 호출이 이어져야 하는 횟수 (60fps 에서 2초). */
+const FINE_AFTER_CALLS = 120;
 
 /** 간격 1회 계산 비용 배수 (36체 실측: Newton 3 µs · yoshida4 8 µs · EIH · Barnes-Hut 약 100 µs). */
 const GR_COST: Record<GrMode, number> = { off: 1, 'single-1pn': 1, eih: 32 };
@@ -49,6 +57,8 @@ export interface MoonSafeOptions {
   moonParentOf: (id: string) => string | null;
   /** 간격 1회 계산 비용 배수 ({@link newtonCostFactor}). 기본 1. */
   costFactor?: number;
+  /** 이어받는 엔진이 건너뛰기 중이었는가 — 질량을 바꿀 때마다 단계가 처음으로 돌아가지 않게 한다. */
+  onRails?: boolean;
 }
 
 interface MoonLink {
@@ -74,11 +84,15 @@ export class MoonSafeNBodyEngine {
   readonly #links: readonly MoonLink[];
   readonly #maxFineSteps: number;
   #engine: SteppableEngine;
+  #onRails: boolean;
+  /** 지금 단계와 맞지 않는 크기의 호출이 이어진 횟수. */
+  #mismatched = 0;
 
   constructor(state: NBodyState, options: MoonSafeOptions) {
     this.ids = state.ids;
     this.#masses = state.masses;
     this.#create = options.create;
+    this.#onRails = options.onRails ?? false;
     const indexOf = new Map(state.ids.map((id, i) => [id, i]));
     this.#links = state.ids.flatMap((id, moon) => {
       const parentId = options.moonParentOf(id);
@@ -99,14 +113,26 @@ export class MoonSafeNBodyEngine {
 
   advance(dtSeconds: number): void {
     if (dtSeconds === 0) return;
-    if (
-      this.#links.length === 0 ||
-      Math.abs(dtSeconds) <= this.#maxFineSteps * FINE_SUBSTEP_SECONDS
-    ) {
+    if (this.#links.length > 0 && this.#chooseRails(Math.abs(dtSeconds))) {
+      this.#advanceWithMoonsOnRails(dtSeconds);
+    } else {
       this.#engine.advance(dtSeconds);
-      return;
     }
-    this.#advanceWithMoonsOnRails(dtSeconds);
+  }
+
+  #chooseRails(seconds: number): boolean {
+    const limit = this.#maxFineSteps * FINE_SUBSTEP_SECONDS;
+    if (!this.#onRails && seconds > limit * HITCH_ALLOWANCE) {
+      this.#onRails = true;
+      this.#mismatched = 0;
+      return true;
+    }
+    this.#mismatched = seconds > limit !== this.#onRails ? this.#mismatched + 1 : 0;
+    if (this.#mismatched >= (this.#onRails ? FINE_AFTER_CALLS : RAILS_AFTER_CALLS)) {
+      this.#onRails = !this.#onRails;
+      this.#mismatched = 0;
+    }
+    return this.#onRails;
   }
 
   #advanceWithMoonsOnRails(dtSeconds: number): void {
@@ -188,6 +214,10 @@ export class MoonSafeNBodyEngine {
       { ids: [...this.ids], masses, positions: nextP, velocities: nextV },
       this.#fineSubstep(),
     );
+  }
+
+  get onRails(): boolean {
+    return this.#onRails;
   }
 
   positions(): Float64Array {

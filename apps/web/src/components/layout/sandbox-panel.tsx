@@ -97,14 +97,14 @@ function Legend() {
   );
 }
 
-const CARD_BUTTON = `inline-flex min-h-9 items-center justify-center rounded-md border px-3.5 text-body-sm text-fg-primary transition-colors ${FOCUS_RING}`;
+const CARD_BUTTON = `inline-flex min-h-9 items-center justify-center rounded-md border px-3.5 text-body-sm text-fg-primary transition-colors disabled:opacity-50 ${FOCUS_RING}`;
 
 function ExperimentCard() {
   const experiment = getExperiment(useSandboxStore((s) => s.experimentId));
   const value = useSandboxStore((s) => s.value);
   const setValue = useSandboxStore((s) => s.setValue);
   const restart = useSandboxStore((s) => s.restart);
-  const { started, isPaused, play, pause } = useSandboxPlayback();
+  const { ready, started, isPaused, play, pause } = useSandboxPlayback();
   const titleId = useId();
   const { slider } = experiment;
 
@@ -142,6 +142,7 @@ function ExperimentCard() {
         <button
           type="button"
           data-testid="sandbox-play"
+          disabled={!ready}
           onClick={isPaused ? play : pause}
           className={`${CARD_BUTTON} border-primary/40 bg-primary/25 hover:bg-primary/35`}
         >

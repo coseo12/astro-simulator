@@ -1,4 +1,5 @@
 import { act, render, cleanup } from '@testing-library/react';
+import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CoreCommand } from '@astro-simulator/shared';
 import type * as AstroCore from '@astro-simulator/core';
@@ -389,6 +390,26 @@ describe('UrlSync — ?t= 일시정지 중 store → URL (#1381)', () => {
     act(() => {
       useSimStore.getState().setTimeScale(86_400);
     });
+    expect(setUrlTMock).not.toHaveBeenCalled();
+  });
+
+  it('#1501 — 샌드박스에서 나올 때 실험의 시각 · 배속을 쓰지 않는다 (복원은 같은 커밋의 정리 단계에서 온다)', () => {
+    const Sandbox = () => {
+      useEffect(() => () => useSimStore.setState({ julianDate: J2000, timeScale: 86_400 }), []);
+      return null;
+    };
+    const App = () => (
+      <>
+        <UrlSync />
+        {useSimStore((s) => s.mode) === 'sandbox' ? <Sandbox /> : null}
+      </>
+    );
+    mockUrlMode = 'sandbox';
+    useSimStore.setState({ mode: 'sandbox', julianDate: J2000 + 1_100, timeScale: 0 });
+    render(<App />);
+    setUrlTMock.mockClear();
+    act(() => useSimStore.getState().setMode('observe'));
+    expect(useSimStore.getState().timeScale).toBe(86_400);
     expect(setUrlTMock).not.toHaveBeenCalled();
   });
 

@@ -19,7 +19,7 @@ const NOTHING_ELAPSED = () => null;
 
 /** #1501 — 샌드박스의 시간 줄: 재생 · 실험을 시작한 뒤 흐른 시간 · 빠르기. 날짜가 뜻이 없어 관찰 모드의 줄과 나눈다. */
 export function SandboxTimePill() {
-  const { isPaused, speed, play, pause, setSpeed } = useSandboxPlayback();
+  const { ready, isPaused, speed, play, pause, setSpeed } = useSandboxPlayback();
   const elapsed = useSandboxReading(useSimWhatIf()?.elapsedDays ?? NOTHING_ELAPSED);
   return (
     <div
@@ -33,8 +33,9 @@ export function SandboxTimePill() {
           data-testid={isPaused ? 'time-play' : 'time-pause'}
           aria-label={isPaused ? '재생' : '일시정지'}
           title={isPaused ? '재생' : '일시정지'}
+          disabled={!ready}
           onClick={isPaused ? play : pause}
-          className={`${SIMPLE_BUTTON} bg-primary/25 px-0`}
+          className={`${SIMPLE_BUTTON} disabled:opacity-50 bg-primary/25 px-0`}
         >
           {isPaused ? (
             <Play size={16} fill="currentColor" aria-hidden="true" />

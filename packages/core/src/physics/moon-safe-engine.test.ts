@@ -35,7 +35,7 @@ const distance = (flat: Float64Array, a: number, b: number) =>
 /** 장반경 대비 거리의 최소 · 최대가 이심률 폭 ± `slack` 을 벗어난 위성. */
 function escaped(
   engine: { ids: readonly string[]; advance(dt: number): void; positions(): Float64Array },
-  frameSeconds: number,
+  frameSeconds: number | ((frame: number) => number),
   frames: number,
   slack = 0.12,
 ) {
@@ -48,7 +48,7 @@ function escaped(
         distance(flat, engine.ids.indexOf(moon), engine.ids.indexOf(parent)) / orbit.semiMajorAxis;
       if (Math.abs(ratio - 1) > orbit.eccentricity + slack) bad.add(`${moon} ${ratio.toFixed(2)}`);
     }
-    engine.advance(frameSeconds);
+    engine.advance(typeof frameSeconds === 'number' ? frameSeconds : frameSeconds(f));
   }
   return [...bad];
 }
@@ -79,6 +79,24 @@ describe('MoonSafeNBodyEngine', () => {
       engine.dispose();
     }
   });
+
+  // 한도 (13.9일) 를 프레임마다 넘나드는 재생. 단계를 매번 바꾸면 60초 안에 달이 0.17 ~ 1.79배로 흔들리거나 떠난다.
+  it.each([
+    ['26fps 안팎', (f: number) => (365.25 / 26) * (1 + 0.2 * Math.sin(f * 2.4))],
+    ['60fps · 1초마다 100 ms 끊김', (f: number) => 365.25 * (f % 60 === 0 ? 0.1 : 1 / 60)],
+    ['60fps · 5초마다 300 ms 끊김', (f: number) => 365.25 * (f % 300 === 0 ? 0.3 : 1 / 60)],
+  ])(
+    '1초 1년에서 프레임 간격이 고르지 않아도 (%s) 위성이 남는다',
+    (_, days) => {
+      const engine = new MoonSafeNBodyEngine(buildInitialState(system, JD), {
+        create: newton,
+        moonParentOf,
+      });
+      expect(escaped(engine, (f) => days(f) * DAY, 600, 0.2)).toEqual([]);
+      engine.dispose();
+    },
+    20_000,
+  );
 
   it('건너뛰기는 행성 위치를 바꾸지 않는다 — 1년 뒤 지구 · 목성이 촘촘한 적분과 1e-3 이내', () => {
     const fine = new NBodyEngine(buildInitialState(system, JD), { maxSubstepSeconds: 3_600 });

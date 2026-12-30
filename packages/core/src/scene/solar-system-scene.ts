@@ -2466,6 +2466,8 @@ export function createSolarSystemScene(
     kind: 'newton' | 'barnes-hut' | 'webgpu' = 'newton',
     motion?: { positions: Float64Array; velocities: Float64Array },
   ) => {
+    const onRails =
+      motion !== undefined && newtonEngine instanceof MoonSafeNBodyEngine && newtonEngine.onRails;
     newtonEngine?.dispose();
     const planetState = buildInitialState(system, jd);
     // 이어받는 속도는 직전 질량에, 새로 만든 속도는 데이터 질량에 맞춰져 있다 (아래 위성 속도 보정의 기준).
@@ -2518,6 +2520,7 @@ export function createSolarSystemScene(
         create: (state, maxSubstepSeconds) =>
           new BarnesHutNBodyEngine(state, { maxSubstepSeconds }),
         moonParentOf,
+        onRails,
         costFactor: BARNES_HUT_COST_FACTOR,
       });
     } else {
@@ -2525,6 +2528,7 @@ export function createSolarSystemScene(
         create: (state, maxSubstepSeconds) =>
           new NBodyEngine(state, { grMode: resolvedGrMode, integrator, maxSubstepSeconds }),
         moonParentOf,
+        onRails,
         costFactor: newtonCostFactor(resolvedGrMode, integrator),
       });
     }

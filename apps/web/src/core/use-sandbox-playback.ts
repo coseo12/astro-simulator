@@ -11,11 +11,14 @@ export function useSandboxPlayback() {
   const sendCommand = useSimCommand();
   const started = useSandboxStore((s) => s.started);
   const speed = useSandboxStore((s) => s.speed);
+  const ready = useSandboxStore((s) => s.startJd !== null);
   const isPaused = useSimStore((s) => s.timeScale === 0);
   return {
+    /** 장면이 뜨고 실험이 걸렸다. 그 전에 누르면 들어올 때의 배속을 잘못 기억한다. */
+    ready,
     started,
     speed,
-    isPaused,
+    isPaused: isPaused || !ready,
     play: () => {
       useSandboxStore.getState().markStarted();
       sendCommand({ type: 'setTimeScale', scale: speed });
