@@ -11,7 +11,7 @@ Semantic Versioning을 따른다.
 
 ### Fixed
 
-- **[#1507] 모바일 구조 검사가 기록용 사진 때문에 실패하던 것** ([#1507](https://github.com/coseo12/astro-simulator/issues/1507)). `verify:mobile-p7d` 의 사진 4곳은 판정에 쓰이지 않는데도 시간을 넘기면 검사 전체를 실패시켰다. 이제 경고만 남긴다. 판정 항목과 기준은 그대로다.
+- **[#1507] 모바일 구조 검사가 기록용 사진 때문에 실패하던 것** ([#1507](https://github.com/coseo12/astro-simulator/issues/1507)). `verify:mobile-p7d` 의 사진 4곳은 판정에 쓰이지 않는데도 시간을 넘기면 검사 전체를 실패시켰다. 이제 사진을 찍지 못하면 경고만 남긴다. 판정 항목과 기준은 그대로다.
 
 ### Behavior Changes
 

@@ -157,18 +157,16 @@ const check = (name, pass, detail = '') => {
   console.log(`  ${pass ? '✓' : '✗'} ${name}${detail ? ' — ' + detail : ''}`);
 };
 
-/** 기록용 사진 대기 한도. 판정에 쓰지 않으므로 Playwright 기본값(30초)까지 기다리지 않는다. */
-const RECORD_SHOT_TIMEOUT_MS = 10_000;
-
 /**
  * 기록용 사진 — 실패해도 판정을 바꾸지 않는다 (#1507).
  *
- * CI 에서 판정을 모두 통과한 뒤 이 사진이 시간을 넘겨 검사 전체가 실패한 적이 두 번 있다.
- * 판정은 `check()` 만 하고, 사진 실패는 조용히 넘기지 않고 경고로 남긴다.
+ * CI 에서 시나리오 3 의 판정이 통과한 뒤 이 사진이 30초(Playwright 기본값)를 넘겨 검사 전체가 실패한 적이 두 번 있다.
+ * 판정은 `check()` 만 하고, 사진 실패는 종류를 가리지 않고 경고로 남긴다. 한도를 줄이지 않는 이유는 CI 의 정상 소요가
+ * 이미 11~24초라 더 짧으면 경고가 늘 뜨기 때문이다.
  */
 const recordShot = async (page, fileName) => {
   try {
-    await page.screenshot({ path: join(shotDir, fileName), timeout: RECORD_SHOT_TIMEOUT_MS });
+    await page.screenshot({ path: join(shotDir, fileName) });
   } catch (error) {
     console.warn(
       `  ⚠ 기록용 사진 실패 (판정과 무관) ${fileName} — ${error.message.split('\n')[0]}`,
