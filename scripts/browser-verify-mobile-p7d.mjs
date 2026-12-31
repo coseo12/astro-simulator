@@ -157,6 +157,25 @@ const check = (name, pass, detail = '') => {
   console.log(`  ${pass ? '✓' : '✗'} ${name}${detail ? ' — ' + detail : ''}`);
 };
 
+/** 기록용 사진 대기 한도. 판정에 쓰지 않으므로 Playwright 기본값(30초)까지 기다리지 않는다. */
+const RECORD_SHOT_TIMEOUT_MS = 10_000;
+
+/**
+ * 기록용 사진 — 실패해도 판정을 바꾸지 않는다 (#1507).
+ *
+ * CI 에서 판정을 모두 통과한 뒤 이 사진이 시간을 넘겨 검사 전체가 실패한 적이 두 번 있다.
+ * 판정은 `check()` 만 하고, 사진 실패는 조용히 넘기지 않고 경고로 남긴다.
+ */
+const recordShot = async (page, fileName) => {
+  try {
+    await page.screenshot({ path: join(shotDir, fileName), timeout: RECORD_SHOT_TIMEOUT_MS });
+  } catch (error) {
+    console.warn(
+      `  ⚠ 기록용 사진 실패 (판정과 무관) ${fileName} — ${error.message.split('\n')[0]}`,
+    );
+  }
+};
+
 // #927 — 에러 경로(goto 실패 등)에서도 close 도달 보장.
 // 시나리오별 ctx.close() 는 원본 유지 — 본 래퍼는 browser 수명주기만 책임진다.
 //
@@ -222,7 +241,7 @@ await withBrowser(
         consoleErrors.slice(0, 3).join(' | '),
       );
       check('pageerror 0건 (bh=2)', pageErrors.length === 0, pageErrors.slice(0, 3).join(' | '));
-      await page.screenshot({ path: join(shotDir, '1-bh2-load.png') });
+      await recordShot(page, '1-bh2-load.png');
       await ctx.close();
     }
 
@@ -255,7 +274,7 @@ await withBrowser(
         '5초 재생 중 시뮬레이션 핵심 에러 0건 (2차)',
         !hasSimErrors(consoleErrors, { allowExternal: true }),
       );
-      await page.screenshot({ path: join(shotDir, '2-bh2-yoshida4.png') });
+      await recordShot(page, '2-bh2-yoshida4.png');
       await ctx.close();
     }
 
@@ -275,7 +294,7 @@ await withBrowser(
       check('engine-notice 노출', (await notice.count()) >= 1);
       const key = await notice.getAttribute('data-notice-key');
       check(`data-notice-key === ${TIER_C_NOTICE_KEY}`, key === TIER_C_NOTICE_KEY, String(key));
-      await page.screenshot({ path: join(shotDir, '3-mobile-warning.png') });
+      await recordShot(page, '3-mobile-warning.png');
       await ctx.close();
     }
 
@@ -372,7 +391,7 @@ await withBrowser(
         String(reappearedKey),
       );
 
-      await page.screenshot({ path: join(shotDir, '4-key-isolation.png') });
+      await recordShot(page, '4-key-isolation.png');
       await ctx.close();
     }
   },
