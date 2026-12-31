@@ -9,9 +9,13 @@ Semantic Versioning을 따른다.
 
 - **[#1504] 개발용 의존성 보안 업데이트** ([#1504](https://github.com/coseo12/astro-simulator/issues/1504)). `minimatch` 11.0.12 → 11.0.25, `pnpm audit` 1건 (moderate) → **0건** (2026-12-30 조회). 배포되는 앱에는 들어가지 않는 패키지다.
 
+### Fixed
+
+- **[#1507] 모바일 구조 검사가 기록용 사진 때문에 실패하던 것** ([#1507](https://github.com/coseo12/astro-simulator/issues/1507)). `verify:mobile-p7d` 의 사진 4곳은 판정에 쓰이지 않는데도 시간을 넘기면 검사 전체를 실패시켰다. 이제 사진을 찍지 못하면 경고만 남긴다. 판정 항목과 기준은 그대로다.
+
 ### Behavior Changes
 
-- None — 개발 도구만 바꾼다.
+- None — 개발 도구와 검사 스크립트만 바꾼다.
 
 ## [0.117.0] - 2026-12-30
 
