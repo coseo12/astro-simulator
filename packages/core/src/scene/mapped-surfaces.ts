@@ -128,6 +128,8 @@ const MOON_RAYS: readonly (readonly [number, number, number, number])[] = [
   [-163, 22, 8, 0.8],
   [-10, 73, 6, 0.6],
 ];
+/** 광조를 그리는 범위 — 퍼지는 거리의 몇 배까지인가. */
+const RAY_REACH = 4.5;
 /** 광조는 중심 둘레의 방위각으로 갈라지므로, 중심마다 접평면의 두 축을 미리 구해 넣는다. */
 const rays = MOON_RAYS.map(([lon, lat, sigma, w], i) => {
   const [a, b] = [(lon * Math.PI) / 180, (lat * Math.PI) / 180];
@@ -135,7 +137,10 @@ const rays = MOON_RAYS.map(([lon, lat, sigma, w], i) => {
   const t = Vector3.Cross(c, new Vector3(0, 1, 0)).normalize();
   const n = Vector3.Cross(t, c);
   const v = (q: Vector3) => `vec3(${f(q.x)}, ${f(q.y)}, ${f(q.z)})`;
-  return `    ray += ${f(w)} * craterRay(p, ${v(c)}, ${v(t)}, ${v(n)}, ${f(sigma)}, ${f(i * 9.1)});`;
+  // 달의 대부분은 어느 광조에도 들지 않는다 — 내적만으로 먼저 거른다 (9개를 다 계산하면 달 전체 비용의 1/4 이 넘는다).
+  const reach = f(Math.cos((RAY_REACH * sigma * Math.PI) / 180));
+  return `    near = dot(p, ${v(c)});
+    if (near > ${reach}) ray += ${f(w)} * craterRay(near, vec2(dot(p, ${v(t)}), dot(p, ${v(n)})), ${f(sigma)}, ${f(i * 9.1)});`;
 }).join('\n');
 
 /** 대적점 — 중심과 반경 (경위도 도). */
@@ -213,10 +218,9 @@ float mapSpot(vec2 lonLat, vec2 center, vec2 radii, float soft) {
   return 1.0 - smoothstep(1.0 - soft, 1.0 + soft, length(lonLatDelta(lonLat, center) / radii));
 }
 // 밝은 중심과 방위각마다 길이가 다른 줄기.
-float craterRay(vec3 p, vec3 c, vec3 t, vec3 n, float sigma, float seed) {
-  float ang = acos(clamp(dot(p, c), -1.0, 1.0)) * 57.29578;
-  if (ang > sigma * 4.5) return 0.0;
-  vec2 az = normalize(vec2(dot(p, t), dot(p, n)) + 1e-5);
+float craterRay(float near, vec2 tangent, float sigma, float seed) {
+  float ang = acos(clamp(near, -1.0, 1.0)) * 57.29578;
+  vec2 az = normalize(tangent + 1e-5);
   float streak = smoothstep(0.42, 0.85, valueNoise(vec3(az * 7.0, seed)));
   float core = 1.0 - smoothstep(0.0, sigma * 0.30, ang);
   return max(core, (0.25 + streak) * exp(-ang / sigma));
@@ -301,6 +305,7 @@ export const MOON_BRANCH_GLSL = /* glsl */ `
     float mare = 0.0;
 ${spots('mare', MOON_MARIA, 'lonLat + edge', MOON_MARE_SOFT)}
     float ray = 0.0;
+    float near;
 ${rays}
     // 크레이터 — 고지에는 많고 바다에는 드물다. 밝은 테와 어두운 바닥.
     float pits = 0.0;

@@ -107,7 +107,7 @@ describe('#1517 셰이더 좌표 — 좌우와 남북', () => {
   });
 
   it('티코의 광조는 앞면 남서쪽에서 나온다', () => {
-    const [x, y, z] = /craterRay\(p, vec3\(([^)]+)\)/
+    const [x, y, z] = /near = dot\(p, vec3\(([^)]+)\)/
       .exec(MOON_BRANCH_GLSL)![1]!
       .split(',')
       .map(Number) as [number, number, number];
@@ -138,7 +138,7 @@ describe('#1517 셰이더 좌표 — 좌우와 남북', () => {
   it('정의되지 않는 연산을 쓰지 않는다 — 음수일 수 있는 밑의 pow · 정수 리터럴', () => {
     for (const glsl of [MARS_BRANCH_GLSL, JUPITER_BRANCH_GLSL, MOON_BRANCH_GLSL]) {
       for (const [, base] of glsl.matchAll(/pow\((.{0,12})/g)) expect(base).toMatch(/^length\(/);
-      expect(glsl).not.toMatch(/vec[23]\([^)]*(?<![\d.])\d+(?![\d.])[^)]*\)/);
+      expect(glsl).not.toMatch(/vec[23]\([^()]*(?<![\w.])\d+(?![\w.])[^()]*\)/);
     }
   });
 });
