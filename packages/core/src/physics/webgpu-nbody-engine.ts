@@ -7,9 +7,9 @@
  * 한계
  * ----
  * - WGSL f32 정밀도. 행성 SI 좌표(~1e11 m)에서 ~10km 단위 손실. 시각화 충분.
- * - `positions()`는 **마지막 readback 캐시**를 반환 (1-frame 지연 가능).
- *   GPU readback이 비동기라 sync API와 호환을 위함. 호출자가 frame 경계에서
- *   `await flushPositions()`로 강제 동기화 가능.
+ * - `positions()`는 **마지막 readback 캐시**를 반환 (몇 프레임 지연 가능).
+ *   GPU readback이 비동기라 sync API와 호환을 위함. 마지막 `advance` 의 결과가 도착하면 `onSettled` 로 알린다.
+ * - 위성은 적분하지 않는다 — 모행성 둘레 2체 궤도를 따른다 (`MoonRails`, #1515).
  *
  * 의존
  * ----
@@ -29,13 +29,30 @@ import {
   NBODY_VV_TILE,
 } from '../gpu/nbody-vv-shader.js';
 import { GRAVITATIONAL_CONSTANT } from '@astro-simulator/shared';
+import { MoonRails } from './moon-rails.js';
 import type { NBodyEngineOptions, NBodyState } from './nbody-engine.js';
 
 const DEFAULT_MAX_SUB_DT_SECONDS = 86_400; // 1일
+/** 셰이더 컴파일이 끝났는지 다시 보는 간격. */
+const SHADER_READY_POLL_MS = 16;
 
 export interface WebGpuEngineOptions extends NBodyEngineOptions {
   /** softening (m). 기본 1km. */
   softening?: number;
+  /** 천체 id → 모행성 id. 태양을 도는 천체와 태양은 `null`. 생략하면 모든 천체를 함께 적분한다. */
+  moonParentOf?: (id: string) => string | null;
+  /**
+   * 마지막 `advance` 까지 반영된 위치가 도착했을 때. 재생 중에는 다음 프레임이 알아서 읽지만, 일시정지 중의 날짜 이동은
+   * 읽어 갈 프레임이 없어 호출자가 다시 놓아야 한다.
+   */
+  onSettled?: () => void;
+}
+
+/** V-V 적분의 한 pass (PRE 또는 POST). */
+interface VvPass {
+  readonly phase: number;
+  readonly params: UniformBuffer;
+  readonly shader: ComputeShader;
 }
 
 export class WebGpuNBodyEngine {
@@ -49,26 +66,40 @@ export class WebGpuNBodyEngine {
   private readonly accelerationsBuf: GpuFloat32Buffer;
   private readonly massesBuf: GpuFloat32Buffer;
   private readonly forceParams: UniformBuffer;
-  private readonly vvParams: UniformBuffer;
   private readonly forceShader: ComputeShader;
-  private readonly vvShader: ComputeShader;
+  private readonly vvPre: VvPass;
+  private readonly vvPost: VvPass;
 
-  private cachedPositions: Float32Array;
-  private pendingRead: Promise<void> | null = null;
+  private readonly rails: MoonRails;
+  private readonly onSettled: (() => void) | undefined;
+  /** 마지막 readback — 위성을 뺀 배치. */
+  private reducedPositions: Float32Array;
+  /** `positions()` 의 결과. 위치나 시각이 바뀌면 `null`. */
+  private composed: Float64Array | null = null;
+  private elapsedSeconds = 0;
+  /** 셰이더가 준비되기 전에 요청된 시간. Babylon 은 준비 전의 dispatch 를 조용히 버린다. */
+  private waitingSeconds = 0;
+  private started = false;
+  private reading = false;
+  private readStale = false;
+  private disposed = false;
 
   readonly ids: readonly string[];
 
   constructor(state: NBodyState, engine: AbstractEngine, options: WebGpuEngineOptions = {}) {
     this.ctx = createGpuComputeContext(engine);
-    this.n = state.ids.length;
+    this.rails = new MoonRails(state, options.moonParentOf ?? (() => null));
+    this.onSettled = options.onSettled;
+    const { reduced } = this.rails;
+    this.n = reduced.ids.length;
     this.maxSubDt = options.maxSubstepSeconds ?? DEFAULT_MAX_SUB_DT_SECONDS;
     this.softening = options.softening ?? 1e3;
     this.ids = state.ids;
 
     // f32 다운캐스트 (입력은 f64 Float64Array일 수 있음)
-    const pos32 = toFloat32(state.positions);
-    const vel32 = toFloat32(state.velocities);
-    const mass32 = toFloat32(state.masses);
+    const pos32 = toFloat32(reduced.positions);
+    const vel32 = toFloat32(reduced.velocities);
+    const mass32 = toFloat32(reduced.masses);
 
     this.positionsBuf = new GpuFloat32Buffer(this.ctx, 3 * this.n, 'nbody-positions');
     this.velocitiesBuf = new GpuFloat32Buffer(this.ctx, 3 * this.n, 'nbody-velocities');
@@ -86,15 +117,7 @@ export class WebGpuNBodyEngine {
     this.forceParams.addUniform('_pad', 1);
     this.forceParams.create();
 
-    this.vvParams = new UniformBuffer(this.ctx.engine, undefined, true, 'nbody-vv-params');
-    this.vvParams.addUniform('n', 1);
-    this.vvParams.addUniform('phase', 1);
-    this.vvParams.addUniform('dt', 1);
-    this.vvParams.addUniform('_pad', 1);
-    this.vvParams.create();
-
     this.forceShader = createNbodyForceShader(this.ctx);
-    this.vvShader = createNbodyVvShader(this.ctx);
 
     // 셰이더 binding — 호출 1회 (storage buffer는 fixed)
     this.forceShader.setUniformBuffer('params', this.forceParams);
@@ -102,16 +125,12 @@ export class WebGpuNBodyEngine {
     this.forceShader.setStorageBuffer('masses', this.massesBuf.raw());
     this.forceShader.setStorageBuffer('accelerations', this.accelerationsBuf.raw());
 
-    this.vvShader.setUniformBuffer('params', this.vvParams);
-    this.vvShader.setStorageBuffer('positions', this.positionsBuf.raw());
-    this.vvShader.setStorageBuffer('velocities', this.velocitiesBuf.raw());
-    this.vvShader.setStorageBuffer('accelerations', this.accelerationsBuf.raw());
+    this.vvPre = this.createVvPass(NBODY_VV_PHASE_PRE);
+    this.vvPost = this.createVvPass(NBODY_VV_PHASE_POST);
 
-    // 초기 가속도 계산
-    this.dispatchForce();
-
-    this.cachedPositions = pos32.slice();
-    void this.scheduleReadback();
+    this.reducedPositions = pos32;
+    // 컴파일을 지금 시작시킨다.
+    this.shadersReady();
   }
 
   /**
@@ -120,31 +139,45 @@ export class WebGpuNBodyEngine {
    */
   advance(dtSeconds: number): void {
     if (dtSeconds === 0) return;
-    const abs = Math.abs(dtSeconds);
-    const subCount = Math.max(1, Math.ceil(abs / this.maxSubDt));
+    this.elapsedSeconds += dtSeconds;
+    this.composed = null;
+    this.waitingSeconds += dtSeconds;
+    this.integrateWaiting();
+  }
+
+  /** 마지막 readback 에 위성을 얹은 위치. readback 이 도착하기 전이면 몇 프레임 전의 행성 자리다. */
+  positions(): Float64Array {
+    this.composed ??= this.rails.compose(this.reducedPositions, this.elapsedSeconds);
+    return this.composed;
+  }
+
+  private integrateWaiting(): void {
+    if (this.disposed || this.waitingSeconds === 0) return;
+    if (!this.shadersReady()) {
+      setTimeout(() => this.integrateWaiting(), SHADER_READY_POLL_MS);
+      return;
+    }
+    const dtSeconds = this.waitingSeconds;
+    this.waitingSeconds = 0;
+    if (!this.started) {
+      this.started = true;
+      // 첫 PRE 가 읽을 초기 가속도.
+      this.dispatchForce();
+    }
+    const subCount = Math.max(1, Math.ceil(Math.abs(dtSeconds) / this.maxSubDt));
     const subDt = dtSeconds / subCount;
     for (let s = 0; s < subCount; s++) {
-      this.dispatchVv(NBODY_VV_PHASE_PRE, subDt);
+      this.dispatchVv(this.vvPre, subDt);
       this.dispatchForce();
-      this.dispatchVv(NBODY_VV_PHASE_POST, subDt);
+      this.dispatchVv(this.vvPost, subDt);
     }
-    void this.scheduleReadback();
+    void this.readBack();
   }
 
-  /** 마지막 readback 캐시. 비동기 readback 진행 중일 수 있음 (1-frame 지연 허용). */
-  positions(): Float32Array {
-    return this.cachedPositions;
-  }
-
-  /** 강제 동기 readback. 정확도가 중요할 때 호출 (주의: GPU stall). */
-  async flushPositions(): Promise<Float32Array> {
-    this.cachedPositions = await this.positionsBuf.read(true);
-    return this.cachedPositions;
-  }
-
-  /** 속도 readback 필요 시. 사용 빈도 낮아 동기 캐시 미보유. */
-  async velocities(): Promise<Float32Array> {
-    return this.velocitiesBuf.read(true);
+  private shadersReady(): boolean {
+    return [this.forceShader, this.vvPre.shader, this.vvPost.shader]
+      .map((shader) => shader.isReady())
+      .every(Boolean);
   }
 
   totalEnergy(): number {
@@ -162,16 +195,20 @@ export class WebGpuNBodyEngine {
       const ns = counter.lastSecAverage || counter.average || counter.current;
       return Number.isFinite(ns) && ns > 0 ? ns / 1_000_000 : null;
     };
+    const preMs = readMs(this.vvPre.shader);
+    const postMs = readMs(this.vvPost.shader);
     return {
       forceMs: readMs(this.forceShader),
-      integratorMs: readMs(this.vvShader),
+      integratorMs: preMs === null || postMs === null ? null : preMs + postMs,
     };
   }
 
   dispose(): void {
     // Babylon ComputeShader는 GC 대상. UniformBuffer만 명시적 해제.
+    this.disposed = true;
     this.forceParams.dispose();
-    this.vvParams.dispose();
+    this.vvPre.params.dispose();
+    this.vvPost.params.dispose();
   }
 
   private dispatchForce(): void {
@@ -184,26 +221,63 @@ export class WebGpuNBodyEngine {
     this.forceShader.dispatch(groups, 1, 1);
   }
 
-  private dispatchVv(phase: number, dt: number): void {
-    this.vvParams.updateUInt('n', this.n);
-    this.vvParams.updateUInt('phase', phase);
-    this.vvParams.updateFloat('dt', dt);
-    this.vvParams.updateFloat('_pad', 0);
-    this.vvParams.update();
-    const groups = Math.ceil(this.n / NBODY_VV_TILE);
-    this.vvShader.dispatch(groups, 1, 1);
+  /**
+   * PRE · POST 는 uniform buffer 를 나눠 갖는다 (#1515). GPU 명령은 프레임 끝에 한 번 제출되므로, 한 buffer 의
+   * `phase` 를 고쳐 쓰면 그 프레임의 두 pass 가 모두 마지막 값 (POST) 을 읽어 위치가 갱신되지 않는다.
+   *
+   * `dynamic` 을 끄는 이유도 같다 — 한 프레임에 `dt` 가 다른 `advance` 가 두 번 오면, Babylon 은 dynamic 이 아닌
+   * buffer 에만 값마다 새 buffer 를 준다.
+   */
+  private createVvPass(phase: number): VvPass {
+    const params = new UniformBuffer(
+      this.ctx.engine,
+      undefined,
+      false,
+      `nbody-vv-params-${phase === NBODY_VV_PHASE_PRE ? 'pre' : 'post'}`,
+    );
+    params.addUniform('n', 1);
+    params.addUniform('phase', 1);
+    params.addUniform('dt', 1);
+    params.addUniform('_pad', 1);
+    params.create();
+
+    const shader = createNbodyVvShader(this.ctx);
+    shader.setUniformBuffer('params', params);
+    shader.setStorageBuffer('positions', this.positionsBuf.raw());
+    shader.setStorageBuffer('velocities', this.velocitiesBuf.raw());
+    shader.setStorageBuffer('accelerations', this.accelerationsBuf.raw());
+    return { phase, params, shader };
   }
 
-  /** 비동기 readback — 결과를 cachedPositions에 반영. 동시 1개만. */
-  private async scheduleReadback(): Promise<void> {
-    if (this.pendingRead) return; // skip — 이전 read 완료 대기
-    this.pendingRead = (async () => {
-      try {
-        this.cachedPositions = await this.positionsBuf.read(false);
-      } finally {
-        this.pendingRead = null;
-      }
-    })();
+  private dispatchVv({ phase, params, shader }: VvPass, dt: number): void {
+    params.updateUInt('n', this.n);
+    params.updateUInt('phase', phase);
+    params.updateFloat('dt', dt);
+    params.updateFloat('_pad', 0);
+    params.update();
+    const groups = Math.ceil(this.n / NBODY_VV_TILE);
+    shader.dispatch(groups, 1, 1);
+  }
+
+  /** 비동기 readback. 동시에 하나만 돌고, 읽는 사이에 더 나아갔으면 끝난 뒤 한 번 더 읽는다. */
+  private async readBack(): Promise<void> {
+    if (this.reading) {
+      this.readStale = true;
+      return;
+    }
+    this.reading = true;
+    try {
+      do {
+        this.readStale = false;
+        const latest = await this.positionsBuf.read(false);
+        if (this.disposed) return;
+        this.reducedPositions = latest;
+        this.composed = null;
+      } while (this.readStale);
+    } finally {
+      this.reading = false;
+    }
+    this.onSettled?.();
   }
 }
 

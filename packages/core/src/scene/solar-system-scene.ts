@@ -2561,7 +2561,10 @@ export function createSolarSystemScene(
           'scene engine is not WebGPU — auto fallback에서 처리 필요',
         );
       }
-      newtonEngine = new WebGpuNBodyEngine(initial, engine);
+      newtonEngine = new WebGpuNBodyEngine(initial, engine, {
+        moonParentOf,
+        onSettled: () => updateAt(currentClockJd),
+      });
     } else if (kind === 'barnes-hut') {
       newtonEngine = new MoonSafeNBodyEngine(initial, {
         create: (state, maxSubstepSeconds) =>
@@ -2951,26 +2954,20 @@ export function createSolarSystemScene(
   };
 
   // P10-D #263 — Newton 엔진 state 에서 body pos/vel 직접 추출 (timeScale 내성).
-  // WebGPU 엔진은 velocities() 가 Promise 반환 → 동기 경로 지원 불가 → null 반환.
+  // WebGPU 엔진은 속도를 되읽지 않는다 → null 반환.
   // Kepler 경로·엔진 미활성 시 null 반환 → 호출자 fallback.
   const getBodyState = (
     id: string,
     parentId: string,
   ): { pos: [number, number, number]; vel: [number, number, number] } | null => {
     if (id === parentId) return null;
-    // WebGPU 는 async velocities() — 본 동기 API 미지원.
-    if (!(activeEngine === 'newton' || activeEngine === 'barnes-hut')) {
-      return null;
-    }
-    if (!newtonEngine || !newtonIdIndex) return null;
+    // WebGPU 는 속도를 되읽지 않는다 — 본 동기 API 미지원.
+    if (!(newtonEngine instanceof MoonSafeNBodyEngine) || !newtonIdIndex) return null;
     const idx = newtonIdIndex.get(id);
     const parentIdx = newtonIdIndex.get(parentId);
     if (idx == null || parentIdx == null) return null;
     const positions = newtonEngine.positions();
-    const velResult = newtonEngine.velocities();
-    // Promise 반환 (WebGPU) 는 진입 직전 가드로 배제되지만 타입 narrowing 보강.
-    if (!(velResult instanceof Float64Array)) return null;
-    const velocities = velResult;
+    const velocities = newtonEngine.velocities();
     const pos: [number, number, number] = [
       (positions[3 * idx] ?? 0) - (positions[3 * parentIdx] ?? 0),
       (positions[3 * idx + 1] ?? 0) - (positions[3 * parentIdx + 1] ?? 0),

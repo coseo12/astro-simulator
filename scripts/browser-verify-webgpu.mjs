@@ -11,6 +11,7 @@
  *   2. HUD에 "renderer · webgpu" 노출
  *   3. capability polling notice 미표시 (WebGPU 활성 환경 기준)
  *   4. 콘솔에 WebGPU 관련 error 없음
+ *   5. 재생하면 천체가 실제로 움직인다 (#1515 — 오류 없이 모두 멈춰 있던 결함을 1~4 가 놓쳤다)
  *
  * 사용: node scripts/browser-verify-webgpu.mjs [baseUrl]
  * 기본 URL: http://localhost:3001
@@ -104,8 +105,19 @@ const skipped = await withBrowser(
     // ===== 2. 인터랙션: 시간 재생 중 런타임 오류 없음 =====
     console.log('\n[2/3] 인터랙션 — 시간 재생 + GPU compute 경로');
     // P7-E #210 — silent-fail 방지.
+    const earthFromSun = () =>
+      page.evaluate(() => {
+        const scene = window.__simCore.scene;
+        const at = (id) => scene.getMeshByName(id).getAbsolutePosition();
+        return at('earth').subtract(at('sun')).normalize().asArray();
+      });
     await pressTimePlay(page, { skipIfAbsent: true });
+    const before = await earthFromSun();
     await page.waitForTimeout(2500);
+    const after = await earthFromSun();
+    const cosine = before.reduce((sum, v, i) => sum + v * after[i], 0);
+    const movedDeg = (Math.acos(Math.min(1, cosine)) * 180) / Math.PI;
+    check('재생 중 지구가 공전', movedDeg > 0.1, `2.5초 동안 ${movedDeg.toFixed(2)}°`);
 
     const hasWebGpuErr = consoleErrors.some((e) =>
       /webgpu|WebGPUEngine|createComputeShader|ComputeShader/i.test(e),
