@@ -44,6 +44,7 @@ export { enableLogarithmicDepth } from './log-depth.js';
 export { createSolarSystemScene } from './solar-system-scene.js';
 export type {
   SolarSystemSceneHandles,
+  WhatIfThrowHandles,
   SolarSystemSceneOptions,
   PhysicsEngineKind,
   BodyScreenInfo,
@@ -178,5 +179,10 @@ export type { ResolvePickOptions } from './body-picking.js';
 //    (sub-path export 폐기) + 라운드 2 실측 회귀 메커니즘 보강 박제.
 // #1501 — 샌드박스 「만약에 실험」.
 export { PASSING_STAR_ID } from '../physics/what-if-experiment.js';
-export type { WhatIfOrbit, WhatIfSetup } from '../physics/what-if-experiment.js';
+export type {
+  ThrowPrediction,
+  ThrowSpec,
+  WhatIfOrbit,
+  WhatIfSetup,
+} from '../physics/what-if-experiment.js';
 export type { OrbitSummary } from '../physics/orbit-summary.js';

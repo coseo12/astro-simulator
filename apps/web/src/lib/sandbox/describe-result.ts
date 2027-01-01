@@ -10,9 +10,14 @@ const ELONGATED_ECCENTRICITY = 0.12;
 
 const HANGUL_BASE = 0xac00;
 const FINALS = 28;
+/** 읽을 때 받침이 있는 숫자 — 영 · 일 · 삼 · 육 · 칠 · 팔. */
+const DIGITS_WITH_FINAL = '013678';
 /** 받침이 있으면 앞의 조사, 없으면 뒤의 조사. */
-const withParticle = (name: string, withFinal: string, withoutFinal: string) => {
-  const hasFinal = (name.charCodeAt(name.length - 1) - HANGUL_BASE) % FINALS > 0;
+export const withParticle = (name: string, withFinal: string, withoutFinal: string) => {
+  const last = name.at(-1)!;
+  const hasFinal = /\d/.test(last)
+    ? DIGITS_WITH_FINAL.includes(last)
+    : (last.charCodeAt(0) - HANGUL_BASE) % FINALS > 0;
   return name + (hasFinal ? withFinal : withoutFinal);
 };
 
@@ -24,8 +29,14 @@ export interface ExperimentResult {
   period: string | null;
 }
 
-const formatAu = (au: number) => (au < 10 ? au.toFixed(2) : au.toFixed(0));
-const formatYears = (years: number) => (years < 10 ? years.toFixed(1) : years.toFixed(0));
+export const formatAu = (au: number) => (au < 10 ? au.toFixed(2) : au.toFixed(0));
+export const formatYears = (years: number) => (years < 10 ? years.toFixed(1) : years.toFixed(0));
+
+export const describeOrbit = (now: OrbitSummary) => ({
+  leaving:
+    now.semiMajorAxisAu <= 0 || now.semiMajorAxisAu * (1 + now.eccentricity) > LEAVING_APHELION_AU,
+  elongated: now.eccentricity > ELONGATED_ECCENTRICITY,
+});
 
 export function describeResult(
   name: string,
@@ -34,8 +45,7 @@ export function describeResult(
   /** 태양이 아닌 천체에 붙잡혔으면 그 이름. `leaving` 은 그 천체가 태양계를 떠나는 중인가다. */
   captor: { name: string; leaving: boolean } | null = null,
 ): ExperimentResult {
-  const aphelion = now.semiMajorAxisAu * (1 + now.eccentricity);
-  const leaving = now.semiMajorAxisAu <= 0 || aphelion > LEAVING_APHELION_AU;
+  const { leaving, elongated } = describeOrbit(now);
   const same =
     Math.abs(now.semiMajorAxisAu / before.semiMajorAxisAu - 1) < SAME_AXIS_RATIO &&
     Math.abs(now.eccentricity - before.eccentricity) < SAME_ECCENTRICITY;
@@ -45,7 +55,7 @@ export function describeResult(
       ? `${withParticle(name, '이', '가')} 태양계를 떠나고 있습니다`
       : same
         ? `${withParticle(name, '은', '는')} 거의 그대로입니다`
-        : `${withParticle(name, '이', '가')} ${now.eccentricity > ELONGATED_ECCENTRICITY ? '길쭉한 ' : ''}새 궤도를 돕니다`;
+        : `${withParticle(name, '이', '가')} ${elongated ? '길쭉한 ' : ''}새 궤도를 돕니다`;
   return {
     sentence,
     distance: `태양까지 ${formatAu(before.distanceAu)} → ${formatAu(now.distanceAu)} AU`,

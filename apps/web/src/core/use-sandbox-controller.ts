@@ -3,6 +3,7 @@ import { AU } from '@astro-simulator/shared';
 import { auToSceneUnit, sceneUnitToAU } from '@/components/layout/scale-control-utils';
 import { getExperiment } from '@/lib/sandbox/experiments';
 import { currentSandboxDistanceAu } from '@/lib/sandbox/framing';
+import { THROW_ID } from '@/lib/sandbox/throw';
 import { useSandboxStore } from '@/store/sandbox-store';
 import { useSimStore } from '@/store/sim-store';
 import { useSimCameraTier, useSimCommand, useSimWhatIf } from './sim-context';
@@ -48,10 +49,12 @@ export function useSandboxController(): void {
 
   useEffect(() => {
     if (!whatIf || startJd === null) return;
-    const experiment = getExperiment(experimentId);
+    const experiment = experimentId === THROW_ID ? null : getExperiment(experimentId);
     sendCommand({ type: 'setTimeScale', scale: 0 });
     whatIf.setExperiment(
-      { setup: experiment.setup(value), highlightId: experiment.subject.id },
+      experiment
+        ? { setup: experiment.setup(value), highlightId: experiment.subject.id }
+        : { setup: { kind: 'throw' }, highlightId: 'earth' },
       startJd,
     );
     sendCommand({ type: 'jumpToJulianDate', julianDate: startJd });
@@ -72,6 +75,11 @@ export function useSandboxController(): void {
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       const store = useSandboxStore.getState();
+      for (const { id } of store.thrown) {
+        if (whatIf.throw.hasFallen(id)) store.markFallen(id);
+      }
+      // 맞추는 동안 화면이 움직이면 손끝과 어긋난다.
+      if (store.aiming) return;
       // 전체 보기 전환이 끝난 뒤에 이어받는다 — 같은 카메라 거리를 둘이 쓰면 떨린다.
       if (!store.autoZoom || whatIf.isViewResetting()) return;
       const tier = getActiveTier();

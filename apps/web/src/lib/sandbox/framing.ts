@@ -3,6 +3,7 @@ import { sceneUnitToAU } from '@/components/layout/scale-control-utils';
 import { AU } from '@astro-simulator/shared';
 import { useSandboxStore } from '@/store/sandbox-store';
 import { getExperiment } from './experiments';
+import { THROW_ID } from './throw';
 
 /** 화성 궤도까지 들어오는 거리 [AU] — 가로 화면의 실험 시작 거리 (시안). */
 const LANDSCAPE_START_AU = 4.6;
@@ -46,12 +47,14 @@ export function currentSandboxDistanceAu(
   aspect: number,
   verticalFovRad: number,
 ): number {
-  const { subject, companion } = getExperiment(useSandboxStore.getState().experimentId);
+  const { experimentId, thrown } = useSandboxStore.getState();
   const distanceOf = (id: string | undefined) => (id && orbitOf(id)?.now.distanceAu) || 0;
-  return sandboxDistanceAu(
-    distanceOf(subject.id),
-    distanceOf(companion?.id),
-    aspect,
-    verticalFovRad,
-  );
+  const [subjectAu, companionAu] =
+    experimentId === THROW_ID
+      ? [distanceOf('earth'), Math.max(0, ...thrown.map((t) => distanceOf(t.id)))]
+      : [
+          distanceOf(getExperiment(experimentId).subject.id),
+          distanceOf(getExperiment(experimentId).companion?.id),
+        ];
+  return sandboxDistanceAu(subjectAu, companionAu, aspect, verticalFovRad);
 }
