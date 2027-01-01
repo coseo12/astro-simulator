@@ -77,7 +77,7 @@
  *   - §A7.3 결정 3 — (B′) `oceanCol = baseColor * mix(vec3(1.0), deepOceanFactor, oceanDepth)`.
  *     **ocean 색의 유일한 소스는 여전히 `colorHint.hex`** 이고 `deepOceanFactor` 는 rendering-only
  *     감쇠 계수다 (데이터 SSoT read-only 규약은 데이터 무변조를 뜻하지 출력 동일성이 아니다 —
- *     desert/gas/sun 이 이미 `baseColor` 를 곱으로 변조하는 것과 같은 계층).
+ *     밴드 · 크레이터 · 태양이 이미 `baseColor` 를 곱으로 변조하는 것과 같은 계층).
  *   - §A7.3 결정 4 — 삽입 위치는 첫 mix 의 `baseColor` 자리. `iceMask` mix 는 **그대로 마지막**
  *     (테스트 가드 대상) 이고 `col *= shade` 최종 곱도 불변 (#773 규약).
  *   - ⚠️ **결합**: `continents` 는 이제 4중 용도 (육지 임계 / maskWarp / biome·ice `latJ` jitter /
@@ -95,11 +95,11 @@
  *   인자로 주입받아 uniform 으로 설정한다 (단방향 의존). soft terminator / 육지색 등 rendering-only
  *   미학 상수는 본 셰이더 모듈이 SSoT.
  *
- * **표면 타입 8종 (§결정 5 의 4종 + Amendment 12 의 1종 + #1419 의 2종 + #1445 의 1종)**:
+ * **표면 타입 11종** (#756 §결정 5 에서 시작해 #1274 · #1419 · #1445 · #1512 · #1517 이 더했다):
  *   - rocky (지구) — base 위 대륙/해양 대비 (저주파 noise) + 미세 명암.
- *   - desert (화성) — base 위 dust/협곡 결 (fbm) + 산화철 톤 변조.
- *   - gas-bands (목성) — base 위 위도 밴드 (latitude 변조) + 난류 결.
- *   - cratered (달 · 수성 · 칼리스토 · 가니메데) — base 위 크레이터 (cell noise 점 분포) + 명암.
+ *   - mars · jupiter · moon — 경위도로 놓은 고유 지형 (`mapped-surfaces.ts`, #1517).
+ *   - pluto · charon — 경위도로 놓은 고유 지형 (`pluto-surface.ts`, #1512).
+ *   - cratered (수성 · 칼리스토 · 가니메데) — base 위 크레이터 (cell noise 점 분포) + 명암.
  *     body 별 파라미터는 `SURFACE_CRATER_PARAMS_BY_BODY` (#1419).
  *   - ice-giant (천왕성 · 해왕성 · 토성) — 저대비 위도 밴드 (Amendment 12 · #1419).
  *   - volcanic (이오) · icy (유로파) — #1419 (ADR `20261030-1419` §5-4).
@@ -137,6 +137,12 @@ import { resolveMeshWorldVisualRadius } from './camera-controller.js';
 import { hexToColor3 } from './color-utils.js';
 import { LOG_DEPTH_FRAGMENT_WRITE_GLSL, LOG_DEPTH_VERTEX_Z_GLSL } from './log-depth.js';
 import {
+  JUPITER_BRANCH_GLSL,
+  MAPPED_SURFACE_FUNCTIONS_GLSL,
+  MARS_BRANCH_GLSL,
+  MOON_BRANCH_GLSL,
+} from './mapped-surfaces.js';
+import {
   CHARON_BRANCH_GLSL,
   PLUTO_BRANCH_GLSL,
   PLUTO_SURFACE_FUNCTIONS_GLSL,
@@ -163,15 +169,15 @@ import {
 export enum SurfaceType {
   /** 암석형 — 대륙/해양 대비 (지구). */
   Rocky = 0,
-  /** 사막형 — dust/협곡 결 + 산화철 톤 (화성). */
-  Desert = 1,
-  /** 가스 밴드형 — 위도 밴드 + 난류 (목성). */
-  GasBands = 2,
-  /** 크레이터형 — 점 분포 크레이터 + 명암 (달). */
+  /** 화성 — 어두운 지대 · 분지 · 협곡 · 극관. #1517 (`mapped-surfaces.ts`). */
+  Mars = 1,
+  /** 목성 — 위도별 띠 색 · 소용돌이 · 대적점. #1517 (`mapped-surfaces.ts`). */
+  Jupiter = 2,
+  /** 크레이터형 — 점 분포 크레이터 + 명암 (수성 · 칼리스토 · 가니메데). */
   Cratered = 3,
   /**
    * 얼음 거성형 — 저대비 위도 밴드 (천왕성 · 해왕성 · 토성). Amendment 12 (#1274) §A12.5 —
-   * GasBands 와 **별도 GLSL 분기** (형태 격리 — jupiter 픽셀 불변의 구조적 보장), 밴드 uniform 3종은 공유.
+   * 밴드 uniform 3종을 읽는 유일한 분기다 (목성은 #1517 에서 고유 지형으로 옮겼다).
    * 토성은 #1419 (ADR `20261030-1419` §4 Q3 (i)) 가 이 분기를 재사용한다 — 이름의 「얼음 거성」 은 유래이고,
    * 분기의 실제 의미는 「저대비 위도 밴드」 이다.
    */
@@ -190,6 +196,8 @@ export enum SurfaceType {
   Pluto = 8,
   /** 카론 — 잿빛 표면 + 북극의 붉은 얼룩. #1512 (`pluto-surface.ts`). */
   Charon = 9,
+  /** 달 — 바다 · 광조 크레이터 · 고지. #1517 (`mapped-surfaces.ts`). */
+  Moon = 10,
 }
 
 /**
@@ -202,14 +210,16 @@ export enum SurfaceType {
  *
  * 등록 집합 = 아래 테이블의 키 (#756 의 earth · mars · jupiter · moon + #1274 의 uranus · neptune +
  * #1419 의 mercury · callisto · ganymede · io · europa · saturn + #1512 의 pluto · charon).
+ * 타입은 그 뒤 바뀔 수 있다 (mars · jupiter · moon 은 #1517 에서 고유 지형이 됐다).
  * 확장 = 데이터 추가가 아닌 **상수 1줄 추가** (R-Phase). 밴드 타입 (`BAND_SURFACE_TYPES`) 으로
  * 등록하면 `SURFACE_BAND_PARAMS_BY_BODY` 행도 함께 있어야 한다 (불변식 — 없으면 throw).
  */
 export const SURFACE_TYPE_BY_BODY: Readonly<Record<string, SurfaceType>> = {
   earth: SurfaceType.Rocky,
-  mars: SurfaceType.Desert,
-  jupiter: SurfaceType.GasBands,
-  moon: SurfaceType.Cratered,
+  // #1517 (ADR `20270101-1517`) — 지형 위치는 `mapped-surfaces.ts` 의 경위도 표가 정한다.
+  mars: SurfaceType.Mars,
+  jupiter: SurfaceType.Jupiter,
+  moon: SurfaceType.Moon,
   // Amendment 12 (#1274) — 얼음 거성 2 body. 밴드 값은 `SURFACE_BAND_PARAMS_BY_BODY` 가 body 별로 정한다.
   uranus: SurfaceType.IceGiant,
   neptune: SurfaceType.IceGiant,
@@ -250,22 +260,7 @@ export function resolveSurfaceType(
  */
 export const ROCKY_CONTRAST = 0.35;
 
-/** desert dust/협곡 결 진폭 (fbm 변조). 화성 표면의 거친 결. */
-export const DESERT_DETAIL = 0.3;
-
-/** desert 산화철 톤 변조 — R 채널 boost / B 채널 감쇠 (붉은 화성). 보라/마젠타 회피 위해 G 보존. */
-export const DESERT_RUST_TINT = 0.18;
-
-/** gas-bands 위도 밴드 명암 진폭 (sin(latitude) 변조). 목성 줄무늬 대비. */
-export const GAS_BAND_AMPLITUDE = 0.28;
-
-/** gas-bands 밴드 개수 (위도 방향 줄무늬 빈도). 목성 ~ 10여 개 밴드. */
-export const GAS_BAND_COUNT = 9;
-
-/** gas-bands 난류 결 진폭 (밴드 위 fbm 흐트러짐). 0 이면 직선 밴드. */
-export const GAS_TURBULENCE = 0.12;
-
-/** cratered 크레이터 명암 깊이 (cell noise 점 분포). 달 표면 어두운 크레이터. */
+/** cratered 크레이터 명암 깊이 (cell noise 점 분포) 의 기본값. */
 export const CRATER_DEPTH = 0.4;
 
 /** cratered 크레이터 격자 밀도 (셀/방향). 클수록 크레이터가 촘촘. */
@@ -273,7 +268,7 @@ export const CRATER_DENSITY = 14;
 
 /**
  * cratered 저주파 결 (mare/highland 명암) 진폭. #1419 이전에는 GLSL 리터럴 `0.15` 였다 — body 별
- * 파라미터 (`SURFACE_CRATER_PARAMS_BY_BODY`) 로 옮기면서 달 행이 참조할 상수로 추출했다 (값 불변).
+ * 파라미터 (`SURFACE_CRATER_PARAMS_BY_BODY`) 로 옮기면서 상수로 추출했다 (값 불변).
  */
 export const CRATER_TERRAIN_AMP = 0.15;
 
@@ -283,7 +278,7 @@ export const CRATER_TERRAIN_AMP = 0.15;
 // 밴드 uniform 3종 (`gasBandAmplitude` · `gasBandCount` · `gasTurbulence`) 은 종전에 body 분기 없이
 // **전 표면 body 에** 목성 상수로 바인딩됐다. 같은 타입의 두 body (uranus · neptune — PR2) 가 서로 다른
 // 값을 가질 수 없는 형태이고, 이슈 #1274 가 지목한 「earth 전용 상수 상속」 과 같은 구조라 별도
-// 테이블로 이관한다. 이관 축은 밴드 식이 읽는 uniform 3종뿐이다 — rocky · desert · cratered 상수와
+// 테이블로 이관한다. 이관 축은 밴드 식이 읽는 uniform 3종뿐이다 — rocky · cratered 상수와
 // earth 전용 블록은 소비자가 없어 이관하지 않는다 (§A8.9 결정 5 동형).
 //
 // 선례 = `SURFACE_MASK_BY_BODY` (소비하는 body 만 행을 가진 별도 per-body 테이블).
@@ -302,22 +297,12 @@ export interface SurfaceBandParams {
 }
 
 /** 밴드 파라미터를 소비하는 표면 타입 집합 — GLSL 에서 밴드 uniform 을 읽는 분기의 타입과 같아야 한다. */
-export const BAND_SURFACE_TYPES: ReadonlySet<SurfaceType> = new Set([
-  SurfaceType.GasBands,
-  SurfaceType.IceGiant,
-]);
+export const BAND_SURFACE_TYPES: ReadonlySet<SurfaceType> = new Set([SurfaceType.IceGiant]);
 
 /**
  * body id → 밴드 파라미터. **밴드 타입 body 만** 행을 가진다 (위 불변식).
- *
- * jupiter 행은 기존 상수를 **참조**한다 — 값을 옮겨 적지 않는다 (숨은 상수 drift 차단, volt #69).
  */
 export const SURFACE_BAND_PARAMS_BY_BODY: Readonly<Record<string, SurfaceBandParams>> = {
-  jupiter: {
-    amplitude: GAS_BAND_AMPLITUDE,
-    count: GAS_BAND_COUNT,
-    turbulence: GAS_TURBULENCE,
-  },
   // #1274 D13 육안 승인값 (사용자 2026-10-04 — 2라운드, #1274 코멘트 5976286725 · 5970959022).
   // 미학 파라미터이며 임계가 아니다. 값의 유일한 출처가 이 행이다 (사본 없음 — 단위 테스트가 박제값 단언).
   uranus: { amplitude: 0.12, count: 6, turbulence: 0.06 }, // 2차 r2b (밴드 = 1차 후보 c)
@@ -396,12 +381,10 @@ export const CRATER_DEPTH_MIN = -1;
 export const CRATER_DEPTH_MAX_EXCLUSIVE = 1;
 
 /**
- * 달 행 = 기존 상수 참조 (값 사본 금지 — volt #69). 비-Cratered 타입도 이 값을 바인딩한다 (§5-3 중립값 —
- * #1419 이전 바인딩과 같은 값이라 비-Cratered draw 의 크레이터 uniform 이 바뀌지 않는다).
- * `regionAmp 0` 이라 지역 항이 `0` 이다 (ADR §3 M1).
- * `regionFreq` 는 M1 실측 구성 값이다 (`regionAmp 0` 이라 픽셀에 기여하지 않는다).
+ * 비-Cratered 타입이 바인딩하는 값 (§5-3 중립값 — #1419 이전부터 바인딩하던 값 그대로다). 크레이터 uniform 을 읽는
+ * GLSL 이 Cratered 분기뿐이라 픽셀 영향은 없다. 달이 이 행을 쓰다가 #1517 에서 고유 지형으로 옮겼다.
  */
-export const MOON_CRATER_PARAMS: SurfaceCraterParams = Object.freeze({
+export const NEUTRAL_CRATER_PARAMS: SurfaceCraterParams = Object.freeze({
   density: CRATER_DENSITY,
   depth: CRATER_DEPTH,
   terrainAmp: CRATER_TERRAIN_AMP,
@@ -411,9 +394,8 @@ export const MOON_CRATER_PARAMS: SurfaceCraterParams = Object.freeze({
 
 /** body id → 크레이터 파라미터 (`Cratered` body 만). ADR §5-A 동결값. */
 export const SURFACE_CRATER_PARAMS_BY_BODY: Readonly<Record<string, SurfaceCraterParams>> = {
-  moon: MOON_CRATER_PARAMS,
-  // density · depth · terrainAmp 는 달 상수와 같은 값이지만 수성 고유 동결값이다 (참조하지 않는다 — 달
-  // 상수를 바꿔도 수성이 따라 바뀌지 않게).
+  // density · depth · terrainAmp 는 중립값과 같지만 수성 고유 동결값이다 (참조하지 않는다 — 중립값을 바꿔도
+  // 수성이 따라 바뀌지 않게).
   mercury: {
     density: 14,
     depth: 0.4,
@@ -440,7 +422,7 @@ export const SURFACE_CRATER_PARAMS_BY_BODY: Readonly<Record<string, SurfaceCrate
 
 /**
  * #1419 — body 의 크레이터 파라미터를 해석한다 (불변식의 런타임 사본, 기본값 fallback 없음).
- * `Cratered` 인데 행이 없으면 throw / 비-`Cratered` 인데 행이 있으면 throw / 비-`Cratered` 는 달 값.
+ * `Cratered` 인데 행이 없으면 throw / 비-`Cratered` 인데 행이 있으면 throw / 비-`Cratered` 는 중립값.
  *
  * @param table 주입용 (단위 테스트) — 미전달 시 `SURFACE_CRATER_PARAMS_BY_BODY`
  */
@@ -463,7 +445,7 @@ export function resolveSurfaceCraterParams(
       `[procedural-planet-shader] '${bodyId}' 는 비-Cratered (${surfaceType}) 인데 SURFACE_CRATER_PARAMS_BY_BODY 행이 있다 (#1419 — 소비자 없는 행)`,
     );
   }
-  return MOON_CRATER_PARAMS;
+  return NEUTRAL_CRATER_PARAMS;
 }
 
 /**
@@ -1024,6 +1006,37 @@ const SHADER_NAME = 'proceduralPlanet';
 const PLAIN_SURFACE_DEFINE = 'SURFACE_PLAIN';
 
 /**
+ * #1517 — 고유 지형 타입의 분기 본문. 타입마다 `surfaceDefines` 가 고른 **자기 본문만** 컴파일한다.
+ *
+ * 한 프로그램에 모두 넣으면 무늬 있는 천체를 처음 크게 보는 프레임의 멈춤이 지형을 더할 때마다 길어진다 (실측은 ADR
+ * `20270101-1517` §2). 대신 고유 지형 천체는 처음 볼 때마다 짧게 한 번씩 컴파일한다.
+ */
+const LANDFORM_BRANCH_GLSL: ReadonlyMap<SurfaceType, string> = new Map([
+  [SurfaceType.Mars, MARS_BRANCH_GLSL],
+  [SurfaceType.Jupiter, JUPITER_BRANCH_GLSL],
+  [SurfaceType.Pluto, PLUTO_BRANCH_GLSL],
+  [SurfaceType.Charon, CHARON_BRANCH_GLSL],
+  [SurfaceType.Moon, MOON_BRANCH_GLSL],
+]);
+const LANDFORM_DEFINE = 'SURFACE_LANDFORM';
+const landformDefine = (type: SurfaceType): string => `${LANDFORM_DEFINE}_${type}`;
+const LANDFORM_DISPATCH_GLSL = [...LANDFORM_BRANCH_GLSL]
+  .map(
+    ([type, body]) => `#ifdef ${landformDefine(type)}
+  if (uSurfaceType == ${type}) {${body}
+  }
+#endif`,
+  )
+  .join('\n');
+
+/** 표면 타입이 컴파일할 구간을 고르는 define. 빈 배열이면 여러 천체가 나눠 쓰는 공용 프로그램이다. */
+export function surfaceDefines(type: SurfaceType): string[] {
+  if (type === SurfaceType.Plain) return [`#define ${PLAIN_SURFACE_DEFINE}`];
+  if (!LANDFORM_BRANCH_GLSL.has(type)) return [];
+  return [`#define ${LANDFORM_DEFINE}`, `#define ${landformDefine(type)}`];
+}
+
+/**
  * LOD 전환의 투명도를 화면에 반영하는 타입. 명왕성 · 카론은 단색이던 때 (#1445) 의 동작을 그대로 잇는다 — 빼면 포커스
  * 직후 화면 전체가 천체 색으로 번쩍이던 결함이 돌아온다.
  */
@@ -1161,7 +1174,7 @@ export const ECLIPSE_SHADOW_UNIFORM_NAMES = [
  * uniforms:
  *   - baseColor: 실측 색 (colorHint.hex) — 변조의 기준 (데이터 SSoT, read-only).
  *   - uSurfaceType: 표면 타입 정수 (SurfaceType enum 값 — JS↔GLSL SSoT).
- *   - 변조 강도 상수 (rockyContrast / desertDetail / ... ) — rendering-only 미학 상수 SSoT.
+ *   - 변조 강도 상수 (rockyContrast / craterDepth / ... ) — rendering-only 미학 상수 SSoT.
  *   - logDepthConstant: Babylon logDepth 정합 상수.
  *
  * varying:
@@ -1184,15 +1197,13 @@ uniform int uSurfaceType;
 // #1445 — LOD 전환 불투명도. FADING_SURFACE_TYPES 만 material.alpha 를 받고 나머지 타입은 항상 1 이다 (배선부 주석).
 uniform float fadeOpacity;
 uniform float rockyContrast;
-uniform float desertDetail;
-uniform float desertRustTint;
-// 밴드 uniform 3종 — gas-bands (2) · ice-giant (4) 분기가 공유한다 (이름은 #756 유래, Amendment 12 §A12.5).
+// 밴드 uniform 3종 — ice-giant (4) 분기가 읽는다 (이름은 #756 유래, Amendment 12 §A12.5).
 uniform float gasBandAmplitude;
 uniform float gasBandCount;
 uniform float gasTurbulence;
 uniform float craterDepth;
 uniform float craterDensity;
-// #1419 — cratered (3) 의 body 별 결 · 2톤 지역 (달은 결 0.15 · 지역 0 — 픽셀 불변).
+// #1419 — cratered (3) 의 body 별 결 · 2톤 지역.
 uniform float craterTerrainAmp;
 uniform float craterRegionAmp;
 uniform float craterRegionFreq;
@@ -1338,7 +1349,10 @@ float valueNoise(vec3 p) {
 float fbm(vec3 p) {
   return 0.55 * valueNoise(p) + 0.30 * valueNoise(p * 2.3) + 0.15 * valueNoise(p * 4.7);
 }
+#ifdef ${LANDFORM_DEFINE}
 ${PLUTO_SURFACE_FUNCTIONS_GLSL}
+${MAPPED_SURFACE_FUNCTIONS_GLSL}
+#endif
 #endif
 
 void main(void) {
@@ -1375,10 +1389,14 @@ void main(void) {
   // 비-rocky 는 0 이라 아래 합성이 정확한 no-op 이다 (§A11.3).
   float lights = 0.0;
 
+#ifdef ${LANDFORM_DEFINE}
+  // #1512 · #1517 — 고유 지형. 프로그램마다 아래 중 하나만 남는다.
+${LANDFORM_DISPATCH_GLSL}
+#else
 #ifndef ${PLAIN_SURFACE_DEFINE}
   // ── Amendment 4 (#1119) — 지구 대륙 마스크 샘플 (§A4.3 결정 3·5·7) ───────────────
-  // continents fbm 은 rocky 전용이라 분기 안에서만 계산한다 (desert/gas/cratered 의 fragment
-  // 비용 불변 — 하나라도 새는 순간 mars/jupiter/moon 이 fbm 1회를 더 낸다). 신규 fbm 호출
+  // continents fbm 은 rocky 전용이라 분기 안에서만 계산한다 (다른 타입의 fragment
+  // 비용 불변 — 분기 밖에 두면 모든 천체가 fbm 1회를 더 낸다). 신규 fbm 호출
   // **없음**: Amendment 3 까지 rocky 분기에 있던 그 호출을 위로 끌어올렸을 뿐이다 (§결정 5).
   float continents = 0.0;
   if (uSurfaceType == 0) {
@@ -1474,37 +1492,16 @@ void main(void) {
     // #1360 PR3 결정 R3 — rim 은 산란된 햇빛이라 직사광과 같은 차폐율로 줄인다 (일식). 차감 형태라 그림자 0 이면 항등.
     // 야간 불빛 (lights) 은 건드리지 않는다 — nightFactor 는 ndl 만 보므로 낮면 그림자에서 불빛이 켜지지 않는다 (#1226 「낮면 불변」).
     rim -= rim * ecl.x;
-  } else if (uSurfaceType == 1) {
-    // ── desert (화성) — dust/협곡 결 (fbm) + 산화철 톤 ─────────────────────
-    float detail = fbm(p * 3.6);
-    float mod_ = (detail - 0.5) * 2.0 * desertDetail;
-    col = baseColor * (1.0 + mod_);
-    // 산화철 톤 — R boost / B 감쇠 (붉은 화성). G 는 보존 (보라/마젠타 회피).
-    col.r = clamp(col.r + desertRustTint, 0.0, 1.0);
-    col.b = clamp(col.b - desertRustTint * 0.5, 0.0, 1.0);
-  } else if (uSurfaceType == 2) {
-    // ── gas-bands (목성) — 위도 밴드 + 난류 결 ────────────────────────────
-    // local Y 가 위도 축. Amendment 2 (#782): axialTilt 를 mesh rotationQuaternion 으로 적용하므로
-    // local Y 가 실제 자전축(pole)과 정렬 → 밴드가 자전축에 직교 (오히려 정확, ADR §재검토 2 해소).
-    float latitude = p.y;
-    // 난류 — 밴드 경계를 흐트러뜨려 자연스러운 줄무늬 (직선 밴드 회피).
-    float turb = (fbm(p * 4.0) - 0.5) * 2.0 * gasTurbulence;
-    float bands = sin((latitude + turb) * gasBandCount * 3.14159265);
-    float mod_ = bands * gasBandAmplitude;
-    col = baseColor * (1.0 + mod_);
   } else if (uSurfaceType == 4) {
-    // ── ice-giant (천왕성·해왕성) — 저대비 위도 밴드 (Amendment 12 #1274 §A12.5) ──────────
-    // 출발 형태는 위 uSurfaceType == 2 (gas-bands) 분기 식의 **사본**이다 (출처 = 그 분기). 분기를
-    // 공유하지 않는 이유: ice giant 형태를 바꿔도 분기 2 (jupiter) 가 구조적으로 무접촉이다 (D6 (i)).
-    // 밴드 uniform 3종은 공유하고 값은 body 별 테이블 SURFACE_BAND_PARAMS_BY_BODY 가 정한다.
-    // 한 draw 는 한 분기만 진입하므로 fbm 호출은 draw 당 1회 그대로다 (§A12.6).
+    // ── ice-giant (천왕성 · 해왕성 · 토성) — 저대비 위도 밴드 (Amendment 12 #1274 §A12.5) ──
+    // 값은 body 별 테이블 SURFACE_BAND_PARAMS_BY_BODY 가 정한다.
     float latitude = p.y;
     float turb = (fbm(p * 4.0) - 0.5) * 2.0 * gasTurbulence;
     float bands = sin((latitude + turb) * gasBandCount * 3.14159265);
     float mod_ = bands * gasBandAmplitude;
     col = baseColor * (1.0 + mod_);
   } else if (uSurfaceType == 3) {
-    // ── cratered (달) — 크레이터 점 분포 (cell noise) + 명암 ───────────────
+    // ── cratered (수성 등) — 크레이터 점 분포 (cell noise) + 명암 ───────────────
     vec3 scaled = p * craterDensity;
     vec3 cell = floor(scaled);
     vec3 frac = fract(scaled);
@@ -1552,9 +1549,8 @@ void main(void) {
     }
     ic = mix(ic, patternAccentB, lineae * 0.85);
     col = ic;
-  } else if (uSurfaceType == 8) {${PLUTO_BRANCH_GLSL}
-  } else if (uSurfaceType == 9) {${CHARON_BRANCH_GLSL}
   }
+#endif
 #endif
   // plain (7) 은 분기가 없다 — col = baseColor 가 그대로 남는다 (#1445 결정 6). 위 구간 전체를 컴파일에서 뺀다.
 
@@ -1584,7 +1580,7 @@ let shaderRegistered = false;
 
 /**
  * GLSL shader 를 Babylon `Effect.ShadersStore` 에 1회 등록 (ring/starfield 패턴 답습).
- * 같은 씬에서 모든 표면 body 가 단일 셰이더 공유 (ShadersStore 1회, 컴파일은 무늬 · 단색 2종).
+ * 같은 씬에서 모든 표면 body 가 단일 셰이더 공유 (ShadersStore 1회, 컴파일은 공용 · 단색 · 고유 지형마다 하나).
  */
 function registerProceduralPlanetShader(): void {
   if (shaderRegistered) return;
@@ -1810,8 +1806,6 @@ export function createProceduralPlanetMaterial(
         // #1445 — LOD 전환 불투명도 (+1).
         'fadeOpacity',
         'rockyContrast',
-        'desertDetail',
-        'desertRustTint',
         'gasBandAmplitude',
         'gasBandCount',
         'gasTurbulence',
@@ -1881,7 +1875,7 @@ export function createProceduralPlanetMaterial(
       // Amendment 4 (#1119) — sampler 명시. Phase 0 게이트는 **명시한 상태에서만** 측정됐고
       // 생략 시 거동은 미측정이다 (이슈 #1119 게이트 코멘트 §잔여 미측정 1) — 추측하지 말고 명시한다.
       samplers: ['uSurfaceMask'],
-      defines: surfaceType === SurfaceType.Plain ? [`#define ${PLAIN_SURFACE_DEFINE}`] : [],
+      defines: surfaceDefines(surfaceType),
     },
   );
 
@@ -1904,17 +1898,15 @@ export function createProceduralPlanetMaterial(
 
   // 변조 강도 미학 상수 SSoT 전달.
   material.setFloat('rockyContrast', ROCKY_CONTRAST);
-  material.setFloat('desertDetail', DESERT_DETAIL);
-  material.setFloat('desertRustTint', DESERT_RUST_TINT);
   // Amendment 12 (#1274) §A12.4 — 밴드 uniform 3종은 body 별 테이블에서 해석한다 (누락 · 초과 시 throw).
-  // ⚠️ 비-밴드 body (earth · mars · moon) 는 종전 목성 상수 대신 `0` 을 받는다 — 이 3종을 읽는 GLSL 이
+  // ⚠️ 비-밴드 body 는 `0` 을 받는다 — 이 3종을 읽는 GLSL 이
   // 밴드 분기뿐이라 픽셀 영향이 없어야 하고, 그 명제를 `verify:1274-invariance` 가 base↔feature 로 잰다.
   const bandParams = resolveSurfaceBandParams(body.id, surfaceType);
   material.setFloat('gasBandAmplitude', bandParams.amplitude);
   material.setFloat('gasBandCount', bandParams.count);
   material.setFloat('gasTurbulence', bandParams.turbulence);
   // #1419 §5-3 — 크레이터 · 패턴 파라미터는 body 별 테이블에서 해석한다 (누락 · 초과 시 throw).
-  // 비-Cratered 는 달 값 (#1419 이전 바인딩과 같은 값) · 비-패턴 타입은 0 을 받는다 — 이 uniform 을 읽는
+  // 비-Cratered 는 중립값 (#1419 이전 바인딩과 같은 값) · 비-패턴 타입은 0 을 받는다 — 이 uniform 을 읽는
   // GLSL 이 해당 분기뿐이라 픽셀 영향이 없어야 하고, 그 명제를 `verify:1274-invariance` 가 잰다.
   // high · mid 가 같은 이 함수를 부르므로 두 variant 의 값은 같다 (§5-5).
   const crater = resolveSurfaceCraterParams(body.id, surfaceType);
@@ -2245,7 +2237,7 @@ function requireMirrorBandParams(
  * @param bands Amendment 12 (#1274) 밴드 파라미터 — 밴드 타입 (`BAND_SURFACE_TYPES`) 에서 **필수**
  *   (미전달 시 throw — 기본값 fallback 없음). 비-밴드 타입은 읽지 않는다. 런타임 바인딩과 같은 값을
  *   쓰려면 `resolveSurfaceBandParams(bodyId, surfaceType)` 결과를 넘긴다.
- * @param crater 크레이터 파라미터 — `Cratered` 만 읽는다. 미전달이면 **달 행**이다 (수성 · 칼리스토 · 가니메데는
+ * @param crater 크레이터 파라미터 — `Cratered` 만 읽는다. 미전달이면 **중립값**이다 (수성 · 칼리스토 · 가니메데는
  *   `resolveSurfaceCraterParams(bodyId, surfaceType)` 결과를 넘겨야 GLSL 과 같은 식이 된다).
  * @returns 변조 후 RGB ∈ [0,1]³ (clamp 적용)
  */
@@ -2255,7 +2247,7 @@ export function surfaceColorMirror(
   p: readonly [number, number, number],
   mask?: SurfaceMaskMirrorInput,
   bands?: SurfaceBandParams,
-  crater: SurfaceCraterParams = MOON_CRATER_PARAMS,
+  crater: SurfaceCraterParams = NEUTRAL_CRATER_PARAMS,
 ): readonly [number, number, number] {
   const [bx, by, bz] = baseColor;
   let r = bx,
@@ -2303,16 +2295,7 @@ export function surfaceColorMirror(
     r = mix(r, ICE_COLOR_RGB.r, iceMask);
     g = mix(g, ICE_COLOR_RGB.g, iceMask);
     b = mix(b, ICE_COLOR_RGB.b, iceMask);
-  } else if (surfaceType === SurfaceType.Desert) {
-    const detail = fbmMirror(px * 3.6, py * 3.6, pz * 3.6);
-    const mod = (detail - 0.5) * 2 * DESERT_DETAIL;
-    r = bx * (1 + mod);
-    g = by * (1 + mod);
-    b = bz * (1 + mod);
-    r = Math.min(Math.max(r + DESERT_RUST_TINT, 0), 1);
-    b = Math.min(Math.max(b - DESERT_RUST_TINT * 0.5, 0), 1);
-  } else if (surfaceType === SurfaceType.GasBands || surfaceType === SurfaceType.IceGiant) {
-    // GLSL 은 분기 2 · 4 가 별도 블록이지만 밴드 식은 같다 (분기 4 = 분기 2 의 사본, §A12.5).
+  } else if (surfaceType === SurfaceType.IceGiant) {
     const band = requireMirrorBandParams(surfaceType, bands);
     const latitude = py;
     const turb = (fbmMirror(px * 4, py * 4, pz * 4) - 0.5) * 2 * band.turbulence;
@@ -2347,11 +2330,14 @@ export function surfaceColorMirror(
   } else if (
     PATTERN_SURFACE_TYPES.has(surfaceType) ||
     surfaceType === SurfaceType.Pluto ||
-    surfaceType === SurfaceType.Charon
+    surfaceType === SurfaceType.Charon ||
+    surfaceType === SurfaceType.Mars ||
+    surfaceType === SurfaceType.Jupiter ||
+    surfaceType === SurfaceType.Moon
   ) {
     // 조용히 baseColor 를 돌려주면 「미러 = GLSL」 로 오독된다 — 범위 밖임을 명시한다.
     throw new Error(
-      `[surfaceColorMirror] 표면 타입 (${surfaceType}) 은 미러 범위 밖이다 (#1419 · #1512 — GLSL 분기 5 · 6 · 8 · 9 미러 없음)`,
+      `[surfaceColorMirror] 표면 타입 (${surfaceType}) 은 미러 범위 밖이다 (#1419 · #1512 · #1517 — 미러가 있는 분기는 0 · 3 · 4 뿐이다)`,
     );
   }
 

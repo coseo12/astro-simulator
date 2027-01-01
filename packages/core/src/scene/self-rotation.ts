@@ -173,8 +173,8 @@ export const ORBITAL_NORMAL_OFFSET = Math.PI / 2;
 // (실제 `−15°/h` — 태양이 서쪽에서 뜬다). Phase 0 실측 (#1362 코멘트 6245464331): 현재 방향 =
 // 올바른 방향 ∘ `RotX(π)`. 그래서 지구는 `tilt(ε − π/2) ∘ spin(−ERA)` 를 쓴다.
 //
-// ⚠️ **자전식을 쓰는 천체 중 지구만 local `+Y` (표면 마스크의 북극) 가 실제 북극이다.** (명왕성 · 카론은 아래 #1512 의
-// 마주 보기 식을 쓰고, 둘 다 local `+Y` 가 북극이다.) 장면 좌표는 데이터 (오른손 황도) 의 z 반전
+// ⚠️ **자전식을 쓰는 천체 중 지구만 local `+Y` (표면 마스크의 북극) 가 실제 북극이다.** (명왕성 · 카론 · 달은 아래
+// `TIDAL_LOCKS` 의 식을 쓰고, 셋 다 local `+Y` 가 북극이다.) 장면 좌표는 데이터 (오른손 황도) 의 z 반전
 // `S_z` 다 (#1366 — `coords/scene-handedness.ts`, ADR `20261018-1366`). 지구의 local `+Y` 는 장면 좌표
 // `(0, sin ε, −cos ε)` = 데이터 `(0, sin ε, cos ε)` (실제 천구 북극) 를 가리킨다. 각속도 벡터는 일반 식과 같은
 // 쪽 (장면 `+Z` 쪽) 이라 공전 · 자전 감기 방향은 다른 행성과 같다. 이 quaternion 은 장면 공간 값이라 #1366
@@ -241,15 +241,30 @@ export function computeEarthOrientationQuaternion(
   tmpTilt.multiplyToRef(tmpSpin, out);
 }
 
-/**
- * #1512 — 서로 같은 면을 마주 보는 두 천체. 명왕성과 카론은 자전 주기가 공전 주기와 같다 (둘 다 6.387일).
- *
- * 자전각을 시각의 함수로 따로 두지 않고 **장면 속 상대 위치에서** 구한다. 두 주기를 따로 계산하면 장면의 카론 공전과
- * 조금씩 어긋나 (연 약 3.4°) 하트가 카론 쪽으로 돌아가 버린다.
- */
-export const MUTUAL_LOCK_PAIR = { primaryId: 'pluto', satelliteId: 'charon' } as const;
+/** 늘 같은 면을 한 천체로 향하는 (조석 고정) 천체와 그 북극. */
+export interface TidalLock {
+  readonly bodyId: string;
+  /** 경도 0° 가 향하는 천체. */
+  readonly towardId: string;
+  /** 북극을 이 천체 궤도의 법선으로 둔다. `null` 이면 황도의 북극이다. */
+  readonly poleOrbitOf: string | null;
+}
 
-/** 위성 궤도면의 법선 (공전의 오른손 방향) 을 장면 좌표로. 마주 보는 두 천체의 북극이 이 방향이다. */
+/**
+ * #1512 · #1517 — 자전각을 시각의 함수로 따로 두지 않고 **장면 속 상대 위치에서** 구하는 천체.
+ *
+ * - 명왕성 · 카론: 자전과 공전 주기가 같다 (6.387일). 두 주기를 따로 계산하면 장면의 카론 공전과 조금씩 어긋나
+ *   (연 약 3.4°) 하트가 카론 쪽으로 돌아가 버린다.
+ * - 달: 자전축은 달 궤도의 법선이 아니라 황도의 북극에서 1.54° 기울어 있다 (카시니의 법칙). 그 1.54° 는 생략한다.
+ *   칭동은 장면의 궤도에서 저절로 나오는 위도 방향만 나타난다.
+ */
+export const TIDAL_LOCKS: readonly TidalLock[] = [
+  { bodyId: 'pluto', towardId: 'charon', poleOrbitOf: 'charon' },
+  { bodyId: 'charon', towardId: 'pluto', poleOrbitOf: 'charon' },
+  { bodyId: 'moon', towardId: 'earth', poleOrbitOf: null },
+];
+
+/** 위성 궤도면의 법선 (공전의 오른손 방향) 을 장면 좌표로. 명왕성 · 카론의 북극이 이 방향이다. */
 export function orbitNormalInScene(
   orbit: NonNullable<LoadedCelestialBody['orbit']>,
   out: Vector3,

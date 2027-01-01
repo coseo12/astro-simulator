@@ -7,6 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { getSolarSystem } from '../ephemeris/solar-system-loader.js';
+import { JUPITER_BRANCH_GLSL } from './mapped-surfaces.js';
 import { PLUTO_TINTS } from './pluto-surface.js';
 import {
   BODY_SUN_LAMBERT_MIX,
@@ -21,7 +22,6 @@ import { hexToColor3 } from './color-utils.js';
 import {
   BIOME_TROPICAL_RGB,
   BIOME_TUNDRA_RGB,
-  DESERT_DETAIL,
   ICE_COLOR_RGB,
   LAND_COLOR_RGB,
   PLANET_FRAGMENT_SHADER,
@@ -182,7 +182,6 @@ describe('#1445 §4-1 포화 상한의 전제 — 표면 색 최댓값 ≤ 1.15'
       if (type === null) continue;
       const base = rgb(hexToColor3(body.colorHint?.hex ?? '#888888'));
       switch (type) {
-        case SurfaceType.GasBands:
         case SurfaceType.IceGiant:
         case SurfaceType.Cratered:
           maxima[body.id] = sampled(base, type, body.id);
@@ -196,9 +195,19 @@ describe('#1445 §4-1 포화 상한의 전제 — 표면 색 최댓값 ≤ 1.15'
             ].map(maxChannel),
           );
           break;
-        case SurfaceType.Desert:
-          // R · B 는 GLSL 이 [0, 1] 로 자르고 G 는 결 진폭만 곱한다.
-          maxima[body.id] = Math.max(1, base[1] * (1 + DESERT_DETAIL));
+        // 고유 지형 (`mapped-surfaces.ts`) — 가장 밝은 색 × 결 진폭의 위쪽 끝 (노이즈 `±0.5`).
+        case SurfaceType.Mars:
+          // 밝은 먼지 0.70 × (1 + 0.30 + 0.11) · 극관 0.93 × 1.06.
+          maxima[body.id] = Math.max(0.7 * 1.41, 0.93 * 1.06);
+          break;
+        case SurfaceType.Jupiter:
+          // 셰이더가 마지막에 1 로 자른다.
+          expect(JUPITER_BRANCH_GLSL.trimEnd().endsWith('col = min(col, vec3(1.0));')).toBe(true);
+          maxima[body.id] = 1;
+          break;
+        case SurfaceType.Moon:
+          // 고지 0.625 × (1 + 0.34 + 0.11) × 크레이터 테두리 2겹 (1 + 2 × 0.35 × 0.24) · 광조 0.86 은 섞기만 한다.
+          maxima[body.id] = 0.625 * 1.45 * 1.168;
           break;
         case SurfaceType.Volcanic:
         case SurfaceType.Icy: {
