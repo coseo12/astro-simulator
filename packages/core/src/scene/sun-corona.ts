@@ -4,11 +4,9 @@
  * 태양 1개 = 메시 1개 (`sun-corona`) · GLSL `ShaderMaterial` 1개 (draw call +1). 메시는 **시선 정렬 고리(annulus)** 다 —
  * 정점 속성 `position` 은 좌표가 아니라 매개변수 `(u, v, 0)` (`u ∈ [0,1]` 둘레 각 · `v ∈ {0, 1}` 안쪽/바깥 테두리) 이고,
  * 정점 셰이더가 매 draw 태양 방향 `s` 에 수직인 평면 (카메라에서 `L = d + ρ_out · R` — 코로나 구 뒷면, 결정 2 · 축 2 (ii))
- * 위에 각반경 `α = asin(R/d)` 의 1배 · ρ_out 배로 펼친다. fragment 가 시선 광선과 `s` 의 각도에서
- * `ρ = acos(clamp(r·s, −1, 1)) / α` 를 **fragment 마다** 계산해 `ρ < 1` (disk 안쪽) · `ρ > ρ_out` 을 버린다
- * (§교차검증 합의 1 — clamp). 고리의 래스터 영역은 같은 셰이더 quad 의 진부분집합이다 (§교차검증 합의 3). 안쪽 테두리는
- * disk 실루엣의 내접 다각형이라 현과 원 사이 띠 (`1 − cos(π/N)` R) 만 disk 안쪽에서 래스터되고 `ρ < 1` 에서 discard 된다 —
- * disk 안쪽 fragment 는 출력하지 않는다.
+ * 위에 각반경 `α = asin(R/d)` 의 ρ_in 배 · ρ_out 배로 펼친다. fragment 가 시선 광선과 `s` 의 각도에서
+ * `ρ = acos(clamp(r·s, −1, 1)) / α` 를 **fragment 마다** 계산해 `ρ < ρ_in` · `ρ > ρ_out` 을 버린다 (§교차검증 합의 1 — clamp).
+ * 고리의 래스터 영역은 같은 셰이더 quad 의 진부분집합이다 (§교차검증 합의 3). `ρ_in` 이 1 보다 작은 이유는 {@link CORONA_INNER_RHO}.
  *
  * ## 기준계 계약 (결정 2)
  *
@@ -34,17 +32,11 @@
  *
  * 셰이더에 시간 · jd uniform 이 없다 — 같은 카메라 = 같은 픽셀. 플레어 · 흐름은 범위 밖 (ADR 재검토 트리거 4).
  *
- * ## noise 텍스트 계약
- *
- * fragment 의 `hash33/valueNoise/fbm` 은 `sun-shader.ts` · `procedural-planet-shader.ts` · `cloud-layer.ts` 와 **같은 텍스트**다.
- * JS 미러는 `fbmMirror` 를 재사용한다 (volt #21 중복 구현 금지) — `sun-shader.test.ts` 의 noise 텍스트 동일성 계약이 가드한다.
- *
  * ## 이 모듈이 하지 않는 것
  *
  * 렌더러 종류를 모른다 — 소프트웨어 렌더 게이트 · `?corona=force` 는 web 책임 (결정 5). switch 금지 (WGSL 변환 — if-else 만).
  */
 import {
-  Color3,
   Constants,
   Effect,
   Mesh,
@@ -55,15 +47,15 @@ import {
 } from '@babylonjs/core';
 import type { BodyReferenceFrame } from './belt-particles.js';
 import { LOG_DEPTH_FRAGMENT_WRITE_GLSL } from './log-depth.js';
-import { fbmMirror } from './procedural-planet-shader.js';
+import { SUN_NOISE_GLSL } from './sun-noise.js';
 
 // ─── rendering-only 상수 (ADR 결정 3 · 사용자 결정 Q1~Q4 — 최종값은 D-T2 육안) ─────────────────────────────
 
 /** 코로나 바깥 반경 / disk 반경 (사용자 결정 Q2 — 금성 궤도 3.09~3.13 R 밖). */
 export const CORONA_OUTER_RHO = 3;
 /**
- * 고리 둘레 분절 수 (POC 값). 안쪽 테두리는 disk 실루엣의 내접 다각형이라 현의 안쪽 여유는 `1 − cos(π/N)` R 이고,
- * 그 안쪽은 fragment 의 `ρ < 1` 판정이 버린다 (결정 1).
+ * 고리 둘레 분절 수 (POC 값). 안쪽 테두리 (`CORONA_INNER_RHO`) 도 다각형이라 현이 살짝 더 안으로 들어가고, 그 안쪽은
+ * fragment 의 `ρ < RHO_IN` 판정이 버린다 (결정 1).
  */
 export const CORONA_SEGMENTS = 96;
 /**
@@ -81,31 +73,26 @@ export const CORONA_ANGLE_CAP_RAD = (80 * Math.PI) / 180;
 export const CORONA_ANGLE_CAP_FADE_RAD = (20 * Math.PI) / 180;
 
 /**
- * Baumbach (1937) K-코로나 경험식의 세 항 `(계수, 지수)` — `I(ρ) ∝ 0.0532 ρ⁻²·⁵ + 1.425 ρ⁻⁷ + 2.565 ρ⁻¹⁷`.
- * 출처: Baumbach, S. (1937), *Astronomische Nachrichten* 263, 121 (형태만 차용 — ADR 결정 3).
+ * 빛무리 세 겹 `(색, 세기, 감쇠 거리 [R])` — `세기 · exp(−(ρ − 1) / 거리)` (승인 시안 「가 · 금빛」, ADR 20270102-1519).
+ * 가장자리의 금빛이 안쪽 겹에서 바깥 겹으로 옅어진다. 관측 밝기 법칙이 아니라 **표시 색**이다.
  */
-export const BAUMBACH_TERMS: ReadonlyArray<readonly [number, number]> = [
-  [0.0532, 2.5],
-  [1.425, 7],
-  [2.565, 17],
+export const CORONA_GLOW_LAYERS: ReadonlyArray<{
+  rgb: readonly [number, number, number];
+  strength: number;
+  falloffR: number;
+}> = [
+  { rgb: [1.0, 0.54, 0.16], strength: 0.48, falloffR: 0.05 },
+  { rgb: [1.0, 0.6, 0.24], strength: 0.34, falloffR: 0.19 },
+  { rgb: [1.0, 0.76, 0.48], strength: 0.17, falloffR: 0.62 },
 ];
-/** ρ = 1 정규화 분모 (= 세 계수의 합). */
-const BAUMBACH_NORM = BAUMBACH_TERMS.reduce((sum, [c]) => sum + c, 0);
-/** 표시 압축 지수 γ (`f^γ`) — Baumbach 형태는 가팔라 림의 얇은 띠만 보인다 (결정 3, `f(2)^0.3 = 0.205` 계산값). D-T2. */
-export const CORONA_DISPLAY_GAMMA = 0.3;
-/** ρ = 1 (림) 의 피크 세기 (ALPHA_ADD 가산량). 출발값 = POC 0.6 (D-T2 에서 확정). */
-export const CORONA_PEAK_ALPHA = 0.6;
-/** 진주빛 백색 (선형 RGB — 사용자 결정 Q3 (a), POC 값). */
-export const CORONA_RGB: readonly [number, number, number] = [1.0, 0.95, 0.85];
-/** 스트리머 변조 진폭 (±) — `1 + A · (fbm − 0.5) · 2`. POC `0.6 + 0.8·fbm` 과 같은 값 (A = 0.4). D-T2. */
-export const CORONA_STREAMER_AMPLITUDE = 0.4;
-/** 스트리머 noise 입력 배율 (`fbm(e · S)`). POC 값 6. D-T2. */
-export const CORONA_STREAMER_SCALE = 6;
+/** 가장자리의 짧은 불꽃 결 (스피큘) — 방향마다 길이가 다르다 (0.006~0.028 R). */
+export const CORONA_SPICULE_RGB: readonly [number, number, number] = [1.0, 0.56, 0.14];
+export const CORONA_SPICULE_STRENGTH = 0.45;
 /**
- * 적도 (장면 z = 황도 북극, ADR 1-B) 집중 가중치 — `mix(1, 1 − |e·ẑ|, W)` (사용자 결정 Q1 (c)). 0 이면 등방 스트리머 (Q1 (b)).
- * 출발값 = 임의 (D-T2 육안 튜닝 — 상한은 박제하지 않는다, §교차검증 고유 2).
+ * 고리가 시작하는 안쪽 반경 비율. 태양 구가 다각형이라 윤곽이 완전한 원보다 살짝 안쪽에 있다 — 1 에서 시작하면 그 틈이
+ * 어두운 테두리로 보인다. 코로나는 태양 뒤에 그려지므로 안쪽으로 들어간 만큼은 태양이 가린다.
  */
-export const CORONA_EQUATORIAL_WEIGHT = 0.5;
+export const CORONA_INNER_RHO = 0.95;
 
 /** 메시 이름 (verify-fps-baseline `requiredMeshes` · 진단이 이 이름으로 찾는다). */
 export const SUN_CORONA_MESH_NAME = 'sun-corona';
@@ -114,6 +101,11 @@ const SHADER_NAME = 'sunCorona';
 type Vec3 = readonly [number, number, number];
 
 const glslFloat = (n: number): string => n.toFixed(6);
+const glslVec3 = (v: Vec3): string => `vec3(${v.map(glslFloat).join(', ')})`;
+const glslLayer = (i: number): string => {
+  const { rgb, strength, falloffR } = CORONA_GLOW_LAYERS[i]!;
+  return `${glslVec3(rgb)} * (${glslFloat(strength)} * exp(-x / ${glslFloat(falloffR)}))`;
+};
 
 /**
  * 정점 셰이더. `position = (u, v, 0)`. 모든 길이는 scene unit · 세계 좌표 (mesh 변환 미사용 — `viewProjection` 만 쓴다).
@@ -131,6 +123,7 @@ uniform float uSunRadius;
 varying vec3 vWorldPos;
 varying float vFragmentDepth;
 
+const float RHO_IN = ${glslFloat(CORONA_INNER_RHO)};
 const float RHO_OUT = ${glslFloat(CORONA_OUTER_RHO)};
 const float ANGLE_CAP = ${glslFloat(CORONA_ANGLE_CAP_RAD)};
 const float TWO_PI = 6.283185307;
@@ -145,7 +138,7 @@ void main(void) {
   vec3 aux = abs(s.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
   vec3 b1 = normalize(cross(s, aux));
   vec3 b2 = cross(s, b1);
-  float rho = position.y > 0.5 ? RHO_OUT : 1.0;
+  float rho = position.y > 0.5 ? RHO_OUT : RHO_IN;
   // 각도 상한 — tan 발산만 막는다 (화면 대각 반시야각보다 크다 — 상수 주석).
   float theta = min(rho * alpha, ANGLE_CAP);
   // 결정 2 · 축 2 (ii) — 코로나 구 뒷면 거리의 평면.
@@ -174,54 +167,13 @@ uniform vec3 cameraPosition;
 uniform vec3 uSunCenter;
 uniform float uSunRadius;
 uniform float logDepthConstant;
-uniform vec3 uCoronaColor;
 
+const float RHO_IN = ${glslFloat(CORONA_INNER_RHO)};
 const float RHO_OUT = ${glslFloat(CORONA_OUTER_RHO)};
 const float ANGLE_CAP = ${glslFloat(CORONA_ANGLE_CAP_RAD)};
 const float ANGLE_CAP_FADE = ${glslFloat(CORONA_ANGLE_CAP_FADE_RAD)};
-const float BAUMBACH_NORM = ${glslFloat(BAUMBACH_NORM)};
-const float DISPLAY_GAMMA = ${glslFloat(CORONA_DISPLAY_GAMMA)};
-const float PEAK_ALPHA = ${glslFloat(CORONA_PEAK_ALPHA)};
-const float STREAMER_AMPLITUDE = ${glslFloat(CORONA_STREAMER_AMPLITUDE)};
-const float STREAMER_SCALE = ${glslFloat(CORONA_STREAMER_SCALE)};
-const float EQUATORIAL_WEIGHT = ${glslFloat(CORONA_EQUATORIAL_WEIGHT)};
 
-// 3D hash — sin-free fract-mix (sun-shader.ts · procedural-planet-shader.ts 와 동일 텍스트 — fbmMirror 재사용 계약).
-vec3 hash33(vec3 p) {
-  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
-  p += dot(p, p.yxz + 33.33);
-  return fract((p.xxy + p.yxx) * p.zyx);
-}
-
-float hash13(vec3 p) {
-  return hash33(p).x;
-}
-
-// 3D value noise — trilinear smoothstep 보간 (동일 텍스트).
-float valueNoise(vec3 p) {
-  vec3 i = floor(p);
-  vec3 f = fract(p);
-  vec3 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(
-      mix(hash13(i + vec3(0.0, 0.0, 0.0)), hash13(i + vec3(1.0, 0.0, 0.0)), u.x),
-      mix(hash13(i + vec3(0.0, 1.0, 0.0)), hash13(i + vec3(1.0, 1.0, 0.0)), u.x),
-      u.y
-    ),
-    mix(
-      mix(hash13(i + vec3(0.0, 0.0, 1.0)), hash13(i + vec3(1.0, 0.0, 1.0)), u.x),
-      mix(hash13(i + vec3(0.0, 1.0, 1.0)), hash13(i + vec3(1.0, 1.0, 1.0)), u.x),
-      u.y
-    ),
-    u.z
-  );
-}
-
-// 3-옥타브 fbm (동일 텍스트 — fbmMirror 계약).
-float fbm(vec3 p) {
-  return 0.55 * valueNoise(p) + 0.30 * valueNoise(p * 2.3) + 0.15 * valueNoise(p * 4.7);
-}
-
+${SUN_NOISE_GLSL}
 void main(void) {
   vec3 r = normalize(vWorldPos - cameraPosition);
   vec3 toSun = uSunCenter - cameraPosition;
@@ -232,22 +184,29 @@ void main(void) {
   // §교차검증 합의 1 — acos 정의역 clamp.
   float theta = acos(clamp(cosAngle, -1.0, 1.0));
   float rho = theta / max(alpha, 1e-30);
-  if (rho < 1.0 || rho > RHO_OUT) {
+  if (rho < RHO_IN || rho > RHO_OUT) {
     discard;
   }
-  // 줄무늬 방향 — 시선의 s 수직 성분 (세계 좌표 방향). ρ >= 1 이라 r != s (퇴화 없음).
+  // 줄무늬 방향 — 시선의 s 수직 성분 (세계 좌표 방향). ρ > 0 이라 r != s (퇴화 없음).
   vec3 e = normalize(r - s * cosAngle);
 
-  // 반경 프로파일 — Baumbach 형태 (ρ = 1 에서 1) · 표시 압축 f^γ · 바깥 테두리 (1 − t)².
-  float baumbach = (${BAUMBACH_TERMS.map(([c, k]) => `${glslFloat(c)} * pow(rho, ${glslFloat(-k)})`).join(' + ')}) / BAUMBACH_NORM;
-  float t = (rho - 1.0) / (RHO_OUT - 1.0);
-  float profile = pow(baumbach, DISPLAY_GAMMA) * (1.0 - t) * (1.0 - t);
-  // 스트리머 (반경 방향으로 곧은 광선 — e 에만 의존) · 적도 집중 (장면 z = 황도 북극).
-  float streamer = max(1.0 + STREAMER_AMPLITUDE * (fbm(e * STREAMER_SCALE) - 0.5) * 2.0, 0.0);
-  float equator = mix(1.0, 1.0 - abs(e.z), EQUATORIAL_WEIGHT);
+  float x = max(rho, 1.0) - 1.0;
+  float t = x / (RHO_OUT - 1.0);
+  // 옅은 빛줄기 — 방향에 따라 밝기가 다르고 멀어질수록 살짝 휜다.
+  vec3 bend = e + 0.10 * x * valueNoise3(e * 5.0);
+  float rays = 0.55 + 0.9 * (0.6 * valueNoise(bend * 3.2 + vec3(0.0, 0.0, x * 0.4)) + 0.4 * valueNoise(bend * 9.0 + vec3(x * 0.8, 0.0, 0.0)));
+  // 불꽃 결은 가장자리 바로 바깥에만 있다 — x = 0.25 에서 이미 1/7000 이하라 그 바깥은 계산하지 않는다.
+  float spicule = 0.0;
+  if (x < 0.25) spicule = exp(-x / (0.006 + 0.010 * valueNoise(e * 90.0) + 0.012 * valueNoise(e * 23.0)));
   // 각도 상한 페이드 (ADR Amendment 1) — 상한에서 기여 0 이라 펼침 다각형의 바깥 끝이 계단으로 보이지 않는다.
   float capFade = 1.0 - smoothstep(ANGLE_CAP - ANGLE_CAP_FADE, ANGLE_CAP, theta);
-  vec3 col = uCoronaColor * (PEAK_ALPHA * profile * streamer * equator * capFade);
+  vec3 col = ${glslVec3(CORONA_SPICULE_RGB)} * (${glslFloat(CORONA_SPICULE_STRENGTH)} * spicule)
+    + ${glslLayer(0)}
+    + ${glslLayer(1)} * (0.75 + 0.5 * rays)
+    + ${glslLayer(2)} * rays;
+  col *= (1.0 - t) * (1.0 - t) * capFade;
+  // 8비트 계조의 띠를 없애는 미세한 흩뿌림. 빛이 거의 없는 곳에서는 더하지 않는다.
+  col = max(col + (hash13(vec3(gl_FragCoord.xy, 1.0)) - 0.5) / 255.0 * min(col.r * 255.0, 1.0), vec3(0.0));
 
   gl_FragColor = vec4(col, 1.0);
   ${LOG_DEPTH_FRAGMENT_WRITE_GLSL}
@@ -264,37 +223,22 @@ function registerCoronaShader(): void {
 
 // ─── 순수 함수 · JS 미러 (단위 테스트 SSoT — 셰이더 식과 같은 식) ─────────────────────────────────────────
 
-/** Baumbach 형태 정규화 `f(ρ)` (ρ = 1 에서 1). */
-export function baumbachProfile(rho: number): number {
-  let sum = 0;
-  for (const [c, k] of BAUMBACH_TERMS) sum += c * Math.pow(rho, -k);
-  return sum / BAUMBACH_NORM;
-}
-
 /**
- * 반경 프로파일 미러 — `f(ρ)^γ · (1 − t)²`, `ρ ∉ [1, ρ_out]` 은 0 (fragment `discard` 와 같은 경계).
- * 피크 알파 · 스트리머 · 적도 배율은 곱하지 않는다 (그것들은 방향 함수).
+ * 빛무리 세 겹의 합 미러 (빛줄기 배율 1 · 스피큘 제외) — `ρ ∉ [안쪽, 바깥]` 은 0 (fragment `discard` 와 같은 경계).
  */
-export function coronaProfileMirror(rho: number): number {
-  if (!(rho >= 1) || rho > CORONA_OUTER_RHO) return 0;
-  const t = (rho - 1) / (CORONA_OUTER_RHO - 1);
-  return Math.pow(baumbachProfile(rho), CORONA_DISPLAY_GAMMA) * (1 - t) * (1 - t);
-}
-
-/** 스트리머 배율 미러 (`e` 단위벡터). */
-export function coronaStreamerMirror(e: Vec3): number {
-  const n = fbmMirror(
-    e[0] * CORONA_STREAMER_SCALE,
-    e[1] * CORONA_STREAMER_SCALE,
-    e[2] * CORONA_STREAMER_SCALE,
-  );
-  return Math.max(1 + CORONA_STREAMER_AMPLITUDE * (n - 0.5) * 2, 0);
-}
-
-/** 적도 집중 배율 미러 — `mix(1, 1 − |e_z|, W)`. */
-export function coronaEquatorMirror(e: Vec3): number {
-  const w = CORONA_EQUATORIAL_WEIGHT;
-  return 1 + (1 - Math.abs(e[2]) - 1) * w;
+export function coronaGlowMirror(rho: number): [number, number, number] {
+  if (!(rho >= CORONA_INNER_RHO) || rho > CORONA_OUTER_RHO) return [0, 0, 0];
+  const x = Math.max(rho, 1) - 1;
+  const t = x / (CORONA_OUTER_RHO - 1);
+  return [0, 1, 2].map(
+    (ch) =>
+      CORONA_GLOW_LAYERS.reduce(
+        (sum, l) => sum + l.rgb[ch]! * l.strength * Math.exp(-x / l.falloffR),
+        0,
+      ) *
+      (1 - t) *
+      (1 - t),
+  ) as [number, number, number];
 }
 
 /** 각도 상한 페이드 미러 — `1 − smoothstep(상한 − 폭, 상한, θ)` (θ = 시선–태양 각, rad). */
@@ -422,12 +366,10 @@ export function createSunCorona(scene: Scene, options: SunCoronaOptions): SunCor
         'uSunCenter',
         'uSunRadius',
         'logDepthConstant',
-        'uCoronaColor',
       ],
       needAlphaBlending: true,
     },
   );
-  material.setColor3('uCoronaColor', new Color3(...CORONA_RGB));
   material.alphaMode = Constants.ALPHA_ADD;
   material.disableDepthWrite = true;
   // 고리 감김 방향은 시선에 따라 뒤집힌다 — 컬링을 끈다.

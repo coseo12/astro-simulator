@@ -8,7 +8,7 @@
  *     공용 모듈 `activity-visibility.ts` 로 옮겼고, 여기는 흑점 계수를 넘기는 래퍼만 남는다 (동작 불변 — ADR 1428 D4).
  *   - 결정 7 — 출처 계수 · 극소 표 · 신생률 · 크기 분포 · 흑점 감쇠 계수 `c` (`SUNSPOT_CYCLES_PER_DAY`) 의 상수 SSoT 는 본
  *     모듈이다. 감쇠 문턱 (3 Hz) · 판정 창 · 변화율의 SSoT 는 #1428 부터 `activity-visibility.ts` 다 (여기는 별칭).
- *     색 · 반경비 · 필라멘트 · 크기 배율 (×2.5) 은 `sun-shader.ts` 가 소유한다.
+ *     색 · 반경비 · 필라멘트 · 크기 배율 (`SUNSPOT_SIZE_EXAGGERATION`) 은 `sun-shader.ts` 가 소유한다.
  *
  * 함수 셋으로 나눈다 (결정 2 시그니처):
  *   - 생성기 {@link generateHeliographicSunspots} — 태양면 좌표 (위도 · 경도 · 물리 각반경 · 면적 · id) 만 낸다.
@@ -378,7 +378,7 @@ function gauss(): number {
 export interface HeliographicSpots {
   latDeg: Float64Array;
   lonDeg: Float64Array;
-  /** 반영 바깥 각반경 [rad] — **물리 값** (×2.5 배율 전, 결정 1). */
+  /** 반영 바깥 각반경 [rad] — **물리 값** (크기 배율 전, 결정 1). */
   radiusRad: Float64Array;
   /** 현재 면적 [MSH] (물리 값). */
   areaMsh: Float64Array;
