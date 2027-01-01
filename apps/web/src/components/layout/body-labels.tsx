@@ -118,6 +118,11 @@ export interface LabelDragThresholdPx {
   touch: number;
 }
 
+const isThrowing = () => {
+  const { startJd, experimentId } = useSandboxStore.getState();
+  return startJd !== null && experimentId === THROW_ID;
+};
+
 /** 라벨 위에서 눌린 채 아직 임계를 넘지 않은 포인터 — 넘으면 캔버스로 넘기고 비운다. */
 interface PendingLabelPointer {
   pointerId: number;
@@ -209,7 +214,13 @@ function BodyLabelsLayer({
   const handlePointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
     suppressClickRef.current = false;
     // 두 번째 손가락 (핀치 등) 은 다루지 않는다 — 첫 포인터만 탭 ↔ 드래그를 가른다.
-    if (!dragThresholdPx || !e.isPrimary) return;
+    if (!dragThresholdPx || !e.isPrimary) {
+      // #1509 — 던지기에서는 알려야 한다. 모르면 첫 손가락을 던지는 것으로 본다.
+      if (dragThresholdPx && isThrowing()) {
+        wheelTargetRef?.current?.dispatchEvent(new PointerEvent('pointerdown', e.nativeEvent));
+      }
+      return;
+    }
     pendingPointerRef.current = { pointerId: e.pointerId, down: e.nativeEvent };
     // 마우스가 임계 전에 라벨 밖으로 나가도 move 를 받게 잡는다 (터치는 암시적 캡처). jsdom 등 미지원 환경은 건너뛴다.
     try {
@@ -218,6 +229,19 @@ function BodyLabelsLayer({
       // 비활성 포인터 — 캡처 없이도 탭 판정은 동작한다.
     }
   };
+
+  // #1509 — 던지기에서 이름표를 누른 채 둘째 손가락이 닿으면 첫 손가락을 먼저 캔버스로 넘긴다. 그래야 두 손가락으로 보고 시점을 돌린다.
+  useEffect(() => {
+    const handOver = (e: PointerEvent) => {
+      const pending = pendingPointerRef.current;
+      if (!pending || e.isPrimary || !isThrowing()) return;
+      pendingPointerRef.current = null;
+      suppressClickRef.current = true;
+      wheelTargetRef?.current?.dispatchEvent(new PointerEvent('pointerdown', pending.down));
+    };
+    window.addEventListener('pointerdown', handOver, { capture: true });
+    return () => window.removeEventListener('pointerdown', handOver, { capture: true });
+  }, [wheelTargetRef]);
 
   const handlePointerMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
     const pending = pendingPointerRef.current;

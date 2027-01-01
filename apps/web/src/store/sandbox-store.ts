@@ -30,8 +30,8 @@ export interface SandboxState {
   throwKind: ThrowKindId;
   /** 떠 있는 던진 천체 — 던진 순서. */
   thrown: readonly ThrownEntry[];
-  /** 마지막으로 태양에 떨어진 천체의 이름. 다시 던지면 지운다. */
-  lastFall: string | null;
+  /** 마지막으로 태양에 떨어진 천체와 그때 (`performance.now()`). 다시 던지면 지운다. */
+  lastFall: { name: string; at: number } | null;
   /** 태양에 떨어져 길만 남은 자리 — 떨어진 순서. 새로 던질 때 빈 자리를 먼저 쓴다. */
   fallenIds: readonly ThrownEntry['id'][];
   /** 방향을 맞추는 중이다. */
@@ -88,7 +88,8 @@ export const useSandboxStore = create<SandboxState>((set) => ({
   stopAutoZoom: () => set({ autoZoom: false }),
   enter: (startJd) => set((s) => ({ ...rewind(s), ...wholeView(s), startJd })),
   leave: () => set({ startJd: null, started: false, ...nothingThrown }),
-  setThrowKind: (throwKind) => set({ throwKind }),
+  // 끌고 있는 천체의 무게는 이미 정해졌다.
+  setThrowKind: (throwKind) => set((s) => (s.aiming ? s : { throwKind })),
   setAiming: (aiming) => set({ aiming }),
   addThrown: (entry) =>
     set((s) => ({
@@ -104,7 +105,7 @@ export const useSandboxStore = create<SandboxState>((set) => ({
       return {
         thrown: s.thrown.filter((t) => t.id !== id),
         fallenIds: [...s.fallenIds, id],
-        lastFall: fallen.name,
+        lastFall: { name: fallen.name, at: performance.now() },
       };
     }),
 }));

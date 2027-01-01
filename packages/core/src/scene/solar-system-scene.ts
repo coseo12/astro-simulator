@@ -4136,7 +4136,6 @@ export function createSolarSystemScene(
   let hiddenBelts: Array<{ setEnabled(on: boolean): void }> = [];
   const endWhatIf = () => {
     whatIf?.view.dispose();
-    whatIf?.experiment.dispose();
     whatIf = null;
     for (const mesh of hiddenBelts) mesh.setEnabled(true);
     hiddenBelts = [];

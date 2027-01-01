@@ -82,16 +82,20 @@ it('끄는 동안의 말', () => {
 });
 
 it('던진 뒤의 말 — 숫자로 끝나는 이름에도 조사가 맞는다', () => {
-  expect(describeThrown('새 행성 1', orbit(1.3, 0.05, 1.5), null)).toEqual({
+  expect(describeThrown('새 행성 1', orbit(1.3, 0.05, 1.5), null, false)).toEqual({
     sentence: '새 행성 1이 둥글게 돕니다',
     distance: '태양까지 1.30 AU',
     period: '한 바퀴 1.5년',
   });
-  expect(describeThrown('새 행성 2', orbit(-3, 1.4, Infinity), null)).toMatchObject({
+  expect(describeThrown('새 행성 2', orbit(-3, 1.4, Infinity), null, false)).toMatchObject({
     sentence: '새 행성 2가 태양계를 떠나고 있습니다',
     period: null,
   });
-  expect(describeThrown('새 행성 3', orbit(1, 0.2, 1), '새 별 1').sentence).toBe(
+  expect(describeThrown('새 행성 3', orbit(1, 0.2, 1), '새 별 1', false).sentence).toBe(
     '새 행성 3이 새 별 1에 붙잡혔습니다',
   );
+  expect(describeThrown('새 행성 4', orbit(5, 1, 11), null, true)).toMatchObject({
+    sentence: '새 행성 4가 태양으로 떨어지고 있습니다',
+    period: null,
+  });
 });

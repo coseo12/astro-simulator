@@ -363,18 +363,23 @@ function ThrowCard() {
   );
 }
 
+/** 떨어졌다는 말을 보여 주는 시간 [ms]. 그 뒤에는 남은 천체로 돌아간다. */
+const FALL_NOTICE_MS = 6_000;
+
 /** 마지막에 던진 천체와 지구가 어떻게 되고 있는가. */
 function ThrowResult() {
   const whatIf = useSimWhatIf();
   const read = useCallback(() => {
     const { thrown, lastFall } = useSandboxStore.getState();
-    const nameOf = (id: string | null | undefined) => thrown.find((t) => t.id === id)?.name ?? null;
+    const nameOf = (id: string | null | undefined) =>
+      id === 'jupiter' ? '목성' : (thrown.find((t) => t.id === id)?.name ?? null);
     const last = thrown.at(-1);
     const orbit = last && whatIf?.orbitOf(last.id);
-    const now = lastFall
-      ? { sentence: `${withParticle(lastFall, '이', '가')} 태양에 떨어졌습니다` }
+    const fell = lastFall && (!last || performance.now() - lastFall.at < FALL_NOTICE_MS);
+    const now = fell
+      ? { sentence: `${withParticle(lastFall.name, '이', '가')} 태양에 떨어졌습니다` }
       : orbit
-        ? describeThrown(last.name, orbit.now, nameOf(orbit.capturedBy))
+        ? describeThrown(last.name, orbit.now, nameOf(orbit.capturedBy), orbit.hitsSun)
         : null;
     const earth = whatIf?.orbitOf('earth');
     if (!earth?.before) return null;

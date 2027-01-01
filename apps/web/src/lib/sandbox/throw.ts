@@ -8,6 +8,7 @@ export const THROW_ID = 'throw';
 
 type Vec3 = readonly [number, number, number];
 
+/** 무게 · 반지름은 실제 값 [kg · m], `radiusPx` 는 화면에 그리는 크기다. */
 export const THROW_KINDS = [
   {
     id: 'earth',
@@ -15,6 +16,7 @@ export const THROW_KINDS = [
     short: '지구만 한',
     noun: '행성',
     massKg: 5.972e24,
+    radius: 6.371e6,
     radiusPx: 5,
   },
   {
@@ -23,6 +25,7 @@ export const THROW_KINDS = [
     short: '목성만 한',
     noun: '행성',
     massKg: 1.898e27,
+    radius: 6.991e7,
     radiusPx: 7.5,
   },
   {
@@ -31,6 +34,8 @@ export const THROW_KINDS = [
     short: '작은 별',
     noun: '별',
     massKg: 0.2 * SOLAR_MASS,
+    // 이 무게의 적색왜성 — 태양의 0.22배.
+    radius: 1.53e8,
     radiusPx: 10,
   },
 ] as const;
@@ -143,17 +148,20 @@ export function describeThrown(
   name: string,
   now: OrbitSummary,
   captorName: string | null,
+  hitsSun: boolean,
 ): { sentence: string; distance: string; period: string | null } {
   const { leaving, elongated } = describeOrbit(now);
   const subject = withParticle(name, '이', '가');
   const sentence = captorName
     ? `${subject} ${captorName}에 붙잡혔습니다`
-    : leaving
-      ? `${subject} 태양계를 떠나고 있습니다`
-      : `${subject} ${elongated ? '길쭉하게' : '둥글게'} 돕니다`;
+    : hitsSun
+      ? `${subject} 태양으로 떨어지고 있습니다`
+      : leaving
+        ? `${subject} 태양계를 떠나고 있습니다`
+        : `${subject} ${elongated ? '길쭉하게' : '둥글게'} 돕니다`;
   return {
     sentence,
     distance: `태양까지 ${formatAu(now.distanceAu)} AU`,
-    period: leaving || captorName ? null : `한 바퀴 ${formatPeriod(now.periodYears)}`,
+    period: leaving || captorName || hitsSun ? null : `한 바퀴 ${formatPeriod(now.periodYears)}`,
   };
 }

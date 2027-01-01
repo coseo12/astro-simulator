@@ -28,9 +28,12 @@ export function useThrow() {
   return {
     launch,
     launchReady: () => {
-      const { thrown, fallenIds, throwKind } = useSandboxStore.getState();
+      const { thrown, fallenIds, throwKind, aiming } = useSandboxStore.getState();
       const id = nextThrownId(thrown, fallenIds);
-      if (id) launch({ id, massKg: getThrowKind(throwKind).massKg, ...readyThrow(id) });
+      // 끌고 있는 천체가 그 자리를 이미 잡아 두었다.
+      if (!id || aiming) return;
+      const { massKg, radius } = getThrowKind(throwKind);
+      launch({ id, massKg, radius, ...readyThrow(id) });
     },
     removeLast: useCallback(() => {
       const { thrown, removeThrown } = useSandboxStore.getState();

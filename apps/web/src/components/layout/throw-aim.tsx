@@ -80,12 +80,12 @@ export function ThrowAim() {
     const resume = !isPaused;
     pause();
     useSandboxStore.getState().setAiming(true);
-    const { massKg } = getThrowKind(throwKind);
+    const { massKg, radius } = getThrowKind(throwKind);
     return {
       pointerId,
       from,
       to: from,
-      spec: { id, massKg, position, velocity: [0, 0, 0] },
+      spec: { id, massKg, radius, position, velocity: [0, 0, 0] },
       resume,
     };
   });

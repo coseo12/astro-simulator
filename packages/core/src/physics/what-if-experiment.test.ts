@@ -1,5 +1,5 @@
 /** #1501 — 「만약에 실험」 이 말하는 결과가 역학과 맞는가. */
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { AU, GRAVITATIONAL_CONSTANT } from '@astro-simulator/shared';
 import { getSolarSystem } from '../ephemeris/solar-system-loader.js';
 import { sampleOrbitEllipseAu } from './orbit-summary.js';
@@ -12,13 +12,7 @@ import {
 
 const system = getSolarSystem();
 const JD = 2_461_405;
-const open: WhatIfExperiment[] = [];
-const start = (setup: WhatIfSetup, jd = JD) => {
-  const e = new WhatIfExperiment(system, jd, setup);
-  open.push(e);
-  return e;
-};
-afterEach(() => open.splice(0).forEach((e) => e.dispose()));
+const start = (setup: WhatIfSetup, jd = JD) => new WhatIfExperiment(system, jd, setup);
 const speed = (factor: number): WhatIfSetup => ({ kind: 'speed', bodyId: 'earth', factor });
 const mass = (bodyId: string, factor: number): WhatIfSetup => ({ kind: 'mass', bodyId, factor });
 
@@ -127,6 +121,7 @@ describe('던진 천체', () => {
   const spec = (au: number, factor: number, massKg = EARTH_KG): ThrowSpec => ({
     id: 'thrown-1',
     massKg,
+    radius: massKg === STAR_KG ? 1.53e8 : 6.371e6,
     position: [-au * AU, 0, 0],
     velocity: [0, -Math.sqrt(mu / (au * AU)) * factor, 0],
   });
@@ -174,6 +169,52 @@ describe('던진 천체', () => {
     expect(e.orbitOf('thrown-1')).toBeNull();
     expect(e.hasFallen('thrown-1')).toBe(true);
     expect(e.orbitOf('earth')!.now.semiMajorAxisAu).toBeCloseTo(1, 1);
+  });
+
+  it('먼 곳에 놓아 점선을 다 그리지 못해도 떨어진다고 말한다', () => {
+    const e = start({ kind: 'throw' });
+    expect(e.predict(spec(10, 0)).falls).toBe(true);
+    expect(e.predict(spec(10, 1)).falls).toBe(false);
+    e.throwBody(spec(10, 0));
+    expect(e.orbitOf('thrown-1')!.hitsSun).toBe(true);
+  });
+
+  it('정면으로 스쳐도 있지도 않은 속도로 튕겨 나가지 않는다', () => {
+    const fastest = (e: WhatIfExperiment, ids: string[], days: number) => {
+      let worst = 0;
+      const last = new Map<string, readonly number[]>();
+      for (let t = 0.25; t <= days; t += 0.25) {
+        e.advanceTo(JD + t);
+        for (const { id, position } of e.bodies) {
+          if (!ids.includes(id)) continue;
+          const from = last.get(id);
+          if (from) worst = Math.max(worst, Math.hypot(...position.map((v, c) => v - from[c]!)));
+          last.set(id, [...position]);
+        }
+      }
+      return worst / 21_600 / 1_000;
+    };
+    const stars = start({ kind: 'throw' });
+    const first = spec(2, 1, STAR_KG);
+    stars.throwBody(first);
+    stars.throwBody({ ...first, id: 'thrown-2', position: [-2.1 * AU, 0, 0] });
+    // 둘이 서로의 중심까지 떨어져도 하나가 얻는 속도는 초속 361 km 다.
+    expect(fastest(stars, ['thrown-1', 'thrown-2'], 60)).toBeLessThan(400);
+
+    // 행성은 태양에 떨어져 사라지지 않고 지나간다. 중심까지 떨어지면 초속 756 km 다.
+    expect(fastest(start(speed(0)), ['earth'], 200)).toBeLessThan(760);
+  });
+
+  it('목성 곁에서 목성과 함께 가면 목성에 붙잡힌 것이다', () => {
+    const e = start({ kind: 'throw' });
+    const { position, velocity } = e.original.get('jupiter')!;
+    const aside = 0.05 * AU;
+    e.throwBody({
+      ...spec(5, 1),
+      position: [position[0] + aside, position[1], position[2]],
+      velocity,
+    });
+    expect(e.orbitOf('thrown-1')!.capturedBy).toBe('jupiter');
   });
 
   it('빼면 사라지고, 다시 던지면 같은 자리에서 시작한다', () => {
