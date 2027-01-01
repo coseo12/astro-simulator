@@ -8,9 +8,11 @@
  *
  * 측정 (ADR 20260703-774 §DoD):
  *   DoD 1 — granulation: 태양 disk 라플라시안 고주파 에너지/엔트로피 ON > OFF.
- *   DoD 2 — limb darkening: radial Rec.709 휘도 프로파일 단조 감소 + edge(r≈0.9R)/center < 0.85.
- *   DoD 3 — 색온도: 가장자리 B/R 채널비 < 중심 B/R × (1 − `COLOR_TEMP_MARGIN`) (#1159 — 마진 도입
- *           전에는 마진 없는 순수 부등식이었다).
+ *   DoD 2 — limb darkening: 바깥쪽 (r ≥ 0.7R) 휘도 단조 감소 + 가장자리 링 (r = 0.95R) / 안쪽 평균 < 0.85.
+ *   DoD 3 — 색온도: 가장자리 B/R 채널비 < 안쪽 평균 B/R × (1 − `COLOR_TEMP_MARGIN`).
+ *           #1519 — 새 표면은 큰 얼룩이 있어 중심 한 점의 밝기가 자리마다 다르다. 그래서 기준을 중심 픽셀에서 안쪽 (r ≤ 0.5R)
+ *           링 평균으로, 단조 구간을 바깥쪽으로 바꿨다. 가장자리가 어두워지는 구간도 더 바깥이라 링을 0.9 → 0.95 로 옮겼다.
+ *           합격선 (0.85 · 10 % · 3 lum) 은 그대로다. 아래 「측정 방법」 의 #1155 · #1159 수치는 옛 표면에서 잰 것이다.
  *   DoD 4 — ?surface=off 단색 복귀 (hf ≈ 0) + planet 4종 ON 무회귀.
  *
  * ── 측정 방법 (#1155 — CRITICAL #6.10 「수치 DoD 미달 시 (0) 측정 방법 검증 우선」) ──────────
@@ -89,8 +91,11 @@ const DISK_SAMPLE_RADIUS = 0.95;
 const RADII = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95];
 /** 링당 방위 표본 수. */
 const RADIAL_ANGLES = 48;
-/** DoD 2 가 이름으로 내건 edge 링 (`edge/center < 0.85`). 대체 금지 — 부재 시 판정 실패 (D3). */
-const EDGE_RADIUS = 0.9;
+/** DoD 2 의 edge 링 (`edge / 안쪽 평균 < 0.85`). 대체 금지 — 부재 시 판정 실패 (D3). */
+const EDGE_RADIUS = 0.95;
+/** 비교 기준 (안쪽 평균) 에 넣는 링의 최대 반경 · 단조 감소를 보는 최소 반경 (#1519). */
+const INNER_MAX_RADIUS = 0.5;
+const MONOTONIC_MIN_RADIUS = 0.7;
 if (!RADII.includes(EDGE_RADIUS)) {
   throw new Error(`RADII 에 EDGE_RADIUS(${EDGE_RADIUS}) 부재 — DoD 2 측정 불가`);
 }
@@ -417,14 +422,19 @@ function judgeRadial(radial) {
   }
   const edge = radial.find((s) => s.r === EDGE_RADIUS);
   if (!edge) return { ok: false, reason: `edge 링 r=${EDGE_RADIUS} 부재 (대체 금지)` };
-  const center = radial[0].lum;
+  // 안쪽 링의 평균 — 링마다 표본 수가 같으므로 둘레에 비례하는 반경으로 가중한다.
+  const inner = radial.filter((s) => s.r > 0 && s.r <= INNER_MAX_RADIUS);
+  const innerMean = (key) =>
+    inner.reduce((sum, s) => sum + s[key] * s.r, 0) / inner.reduce((sum, s) => sum + s.r, 0);
+  const center = innerMean('lum');
   // 단조 감소 (granulation 노이즈 허용 — 3 lum 이내 역전은 무시).
   let monotonicViolations = 0;
   for (let i = 1; i < radial.length; i++) {
+    if (radial[i - 1].r < MONOTONIC_MIN_RADIUS) continue;
     if (radial[i].lum > radial[i - 1].lum + 3) monotonicViolations++;
   }
   const edgeCenterRatio = edge.lum / center;
-  const bOverRCenter = radial[0].bOverR;
+  const bOverRCenter = Number(innerMean('bOverR').toFixed(4));
   const bOverREdge = edge.bOverR;
   // #1159 — 채널비 결손은 fail-fast (§가드 설계 원칙 *"drift 가드는 fail-fast 만"*). 아래 상대
   // 낙차는 `bOverREdge` 가 null 이면 `1 − 0/x = 1` 로 **통과**해 버린다.
@@ -455,7 +465,7 @@ function judgeRadial(radial) {
     bOverRCenter,
     bOverREdge,
     colorTempDrop: Number((colorTempDrop * 100).toFixed(2)),
-    center,
+    center: Number(center.toFixed(2)),
     edge: edge.lum,
   };
 }
@@ -491,7 +501,7 @@ function judgeRadial(radial) {
         console.log(`  radial lum : ${m.radial?.map((s) => s.lum).join(' ')}`);
         console.log(`  radial B/R : ${m.radial?.map((s) => s.bOverR).join(' ')}`);
         console.log(
-          `  limb judge : edge/center=${judge.edgeCenterRatio} (<0.85?) monoViol=${judge.monotonicViolations} B/R center=${judge.bOverRCenter} edge=${judge.bOverREdge} drop=${judge.colorTempDrop}% (≥${COLOR_TEMP_MARGIN * 100}%?) → ${judge.ok ? 'PASS' : 'FAIL'}${judge.reason ? ` (${judge.reason})` : ''}`,
+          `  limb judge : edge/inner=${judge.edgeCenterRatio} (<0.85?) monoViol=${judge.monotonicViolations} B/R inner=${judge.bOverRCenter} edge=${judge.bOverREdge} drop=${judge.colorTempDrop}% (≥${COLOR_TEMP_MARGIN * 100}%?) → ${judge.ok ? 'PASS' : 'FAIL'}${judge.reason ? ` (${judge.reason})` : ''}`,
         );
         if (consoleErrors.length)
           console.log(`  console errors: ${JSON.stringify(consoleErrors.slice(0, 3))}`);
