@@ -12,7 +12,7 @@
  *   DoD 3 — 색온도: 가장자리 B/R 채널비 < 안쪽 평균 B/R × (1 − `COLOR_TEMP_MARGIN`).
  *           #1519 — 새 표면은 큰 얼룩이 있어 중심 한 점의 밝기가 자리마다 다르다. 그래서 기준을 중심 픽셀에서 안쪽 (r ≤ 0.5R)
  *           링 평균으로, 단조 구간을 바깥쪽으로 바꿨다. 가장자리가 어두워지는 구간도 더 바깥이라 링을 0.9 → 0.95 로 옮겼다.
- *           합격선 (0.85 · 10 % · 3 lum) 은 그대로다. 아래 「측정 방법」 의 #1155 · #1159 수치는 옛 표면에서 잰 것이다.
+ *           합격선은 휘도비 0.85 · 3 lum 이 그대로이고, 색온도는 10 % → 20 % 로 올렸다 (`COLOR_TEMP_MARGIN`). 아래 「측정 방법」 의 #1155 · #1159 수치는 옛 표면에서 잰 것이다.
  *   DoD 4 — ?surface=off 단색 복귀 (hf ≈ 0) + planet 4종 ON 무회귀.
  *
  * ── 측정 방법 (#1155 — CRITICAL #6.10 「수치 DoD 미달 시 (0) 측정 방법 검증 우선」) ──────────
@@ -155,8 +155,12 @@ if (Math.max(...RADII) > DISK_SAMPLE_RADIUS) {
  * 박제한다(`browser-verify-773-light.mjs` 헤더 §측정 방법 D2). ⇒ `DISK_SAMPLE_RADIUS` /
  * `EDGE_RADIUS` / 기하 마스크 / `RADII` 를 **다음에 건드릴 때** 무주입 baseline 을 재측정하고
  * 본 상수의 상한·여유를 재확인한다.
+ *
+ * **#1519 — `0.1` → `0.2`.** 새 표면은 얼룩이 있어 가장자리의 색 변화를 없애도 `12.8~16 %` 가 남는다 (변이 실측). 정상은
+ * `51.4 %` 다. 위의 구간 계산은 옛 표면의 수치이고 지금 값의 근거가 아니다.
+ * 휘도비 (정상 `0.817`, 합격 `0.85` 미만) 는 밝은 활동 영역이 어디 보이느냐에 따라 달라진다 — 시각 (`t`) 을 바꾸면 다시 잰다.
  */
-const COLOR_TEMP_MARGIN = 0.1;
+const COLOR_TEMP_MARGIN = 0.2;
 
 async function setupPage(browser, query) {
   const context = await browser.newContext({
@@ -424,6 +428,9 @@ function judgeRadial(radial) {
   if (!edge) return { ok: false, reason: `edge 링 r=${EDGE_RADIUS} 부재 (대체 금지)` };
   // 안쪽 링의 평균 — 링마다 표본 수가 같으므로 둘레에 비례하는 반경으로 가중한다.
   const inner = radial.filter((s) => s.r > 0 && s.r <= INNER_MAX_RADIUS);
+  // null × 수 = 0 이라 평균이 조용히 낮아진다 — 채널비가 하나라도 비면 잴 수 없는 것으로 본다.
+  if (inner.length === 0 || inner.some((s) => typeof s.bOverR !== 'number'))
+    return { ok: false, reason: '안쪽 링의 B/R 채널비 결손 — 색온도 측정 불가' };
   const innerMean = (key) =>
     inner.reduce((sum, s) => sum + s[key] * s.r, 0) / inner.reduce((sum, s) => sum + s.r, 0);
   const center = innerMean('lum');

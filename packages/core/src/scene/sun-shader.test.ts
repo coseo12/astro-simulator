@@ -29,6 +29,7 @@ import {
 } from './procedural-planet-shader.js';
 import { CLOUD_FRAGMENT_SHADER } from './cloud-layer.js';
 import { SUN_CORONA_FRAGMENT_SHADER } from './sun-corona.js';
+import { SUN_PROMINENCE_FRAGMENT_SHADER } from './sun-prominences.js';
 // #1428 플레어 (PR2) — 기존 import 블록은 건드리지 않고 따로 가져온다 (흑점 테스트 무수정).
 import {
   FLARE_CORE_SIGMA,
@@ -167,6 +168,7 @@ describe('#774 sun-shader — noise 텍스트 planet 동일성', () => {
       expect(CLOUD_FRAGMENT_SHADER).toContain(line);
       // 코로나 · 홍염은 태양 표면과 같은 조각 (`sun-noise.ts`) 을 쓴다.
       expect(SUN_CORONA_FRAGMENT_SHADER).toContain(line);
+      expect(SUN_PROMINENCE_FRAGMENT_SHADER).toContain(line);
     });
   }
 });
@@ -348,7 +350,7 @@ describe('#1428 sun-shader 흑점 · 플레어 기록기 — 흑점 목록 공�
       const sinLat =
         v[0]! * SUN_AXIS_SCENE[0] + v[1]! * SUN_AXIS_SCENE[1] + v[2]! * SUN_AXIS_SCENE[2];
       expect(sinLat).toBeCloseTo(Math.sin((list.latDeg[i]! * Math.PI) / 180), 12);
-      // 흑점 셰이더의 반영 반경 w (= 2.5 × 물리 각반경) 와 같은 식 — 사용자 D1 「반영까지 덮게」 (ADR Amendment 1).
+      // 흑점 셰이더의 반영 반경 w (= 표시 배율 × 물리 각반경) 와 같은 식 — 사용자 D1 「반영까지 덮게」 (ADR Amendment 1).
       expect(list.radiusRad[i]).toBeGreaterThan(0);
       expect(flares[4 * i + 3]).toBe(
         FLARE_PENUMBRA_SCALE * SUNSPOT_SIZE_EXAGGERATION * list.radiusRad[i]!,

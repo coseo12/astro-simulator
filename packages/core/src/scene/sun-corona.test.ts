@@ -45,7 +45,7 @@ describe('#1519 빛무리 미러', () => {
     expect(coronaGlowMirror(CORONA_OUTER_RHO)).toEqual([0, 0, 0]);
   });
 
-  it('금빛이고 더해도 흰색으로 넘치지 않는다 (R ≥ G ≥ B, R ≤ 1)', () => {
+  it('빛무리 세 겹의 합은 금빛이다 (R ≥ G ≥ B, R ≤ 1 — 불꽃 결과 빛줄기를 더하기 전)', () => {
     for (const rho of [1, 1.05, 1.3, 2]) {
       const [r, g, b] = coronaGlowMirror(rho);
       expect(r).toBeGreaterThanOrEqual(g);

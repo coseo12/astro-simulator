@@ -130,10 +130,10 @@ function glslFloat(n: number): string {
 const SHADER_NAME = 'sunSurface';
 
 /**
- * GLSL vertex shader — local position (granulation 기준) + world normal / world position
- * (limb darkening 기준) 을 fragment 로 전달.
+ * GLSL vertex shader — local position (무늬 기준) + world normal / world position
+ * (가장자리 밝기 기준) 을 fragment 로 전달.
  *
- * **vLocalPos = local 구면 좌표** — granulation 패턴의 기준 (painted-on — ADR §결정 3).
+ * **vLocalPos = local 구면 좌표** — 표면 무늬의 기준 (painted-on — ADR §결정 3).
  * tier scale / floating-origin shift 에 표면 패턴이 mesh 와 함께 움직인다. world 변환 금지.
  *
  * **vNormal = world normal (#782 옵션 e 규약 답습)** — `normalize((world * vec4(normal,0)).xyz)`.
@@ -169,7 +169,7 @@ varying vec3 vWorldPos;
 varying float vFragmentDepth;
 
 void main(void) {
-  // local 구면 좌표 — granulation 패턴의 기준 (painted-on, ADR §결정 3 — world 변환 금지).
+  // local 구면 좌표 — 표면 무늬의 기준 (painted-on, ADR §결정 3 — world 변환 금지).
   vLocalPos = normalize(position);
   // #782 옵션 e — world normal (limb darkening viewDir 와 동일 world 좌표계 dot 정합). w=0 으로
   // 변환해 translation 무시 (방향 벡터), uniform scale 이므로 normalize 로 스케일 정규화.
@@ -269,7 +269,7 @@ void main(void) {
       vec3 t = normalize(cross(sunAxis, c));
       vec3 b = cross(c, t);
       vec3 q = vec3(dot(dv, t), dot(dv, b), 0.0);
-      // 시드 = 위도 — 흑점 수명 동안 상수다 (배열 index 는 정렬로 바뀐다).
+      // 시드 = 위도. 배열 index 는 정렬로 바뀌어 쓰지 않는다. 쌍극 흑점은 벌어지며 위도가 조금 움직여 윤곽도 천천히 달라진다.
       float seed = dot(c, sunAxis) * 97.0;
       d *= 1.0 + 0.9 * (fbm(vec3(q.xy * ${glslFloat(SPOT_OUTLINE_SCALE)}, seed)) - 0.5)
         + 0.35 * (valueNoise(vec3(q.xy * ${glslFloat(SPOT_OUTLINE_FINE_SCALE)}, seed)) - 0.5);

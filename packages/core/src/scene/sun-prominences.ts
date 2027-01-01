@@ -537,17 +537,18 @@ void main(void) {
   }
   // 무늬 좌표는 태양 기준 위치다 — 세계 좌표는 값이 커서 가까이 볼 때 정밀도가 모자란다.
   vec3 q = vSunPos;
-  float hq = length(q);
+  float hq = max(length(q), 1e-6);
   float v = vCurtain.x;
   // 실 — 반경 방향으로 서고 살짝 흔들린다.
   vec3 tq = (q / hq + 0.03 * valueNoise3(q * 9.0)) * 70.0;
   float thread = 0.6 * valueNoise(tq + vec3(hq * 9.0)) + 0.4 * valueNoise(tq * 2.3 + vec3(hq * 14.0));
   float strand = smoothstep(0.34, 0.74, thread);
-  // 몸통은 아래가 짙고 위로 가며 성기다. 꼭대기 가까이에 밝은 아치가 걸린다.
-  float body = (1.0 - smoothstep(0.35, 0.92, v + 0.5 * (valueNoise(tq * 0.8) - 0.5)))
+  // 몸통은 아래가 짙고 위로 가며 성기다. 꼭대기 가까이에 밝은 아치가 걸린다. 둘 다 꼭대기에서 0 이라 커튼 끝이 잘려 보이지 않는다.
+  float topFade = 1.0 - smoothstep(0.80, 1.0, v);
+  float body = topFade * (1.0 - smoothstep(0.35, 0.92, v + 0.5 * (valueNoise(tq * 0.8) - 0.5)))
     * (0.25 + 0.75 * smoothstep(0.25, 0.7, valueNoise(q * 14.0 + 5.0)));
   float av = (v - 0.66 + 0.55 * (valueNoise(q * 17.0) - 0.5) + 0.2 * (valueNoise(q * 44.0) - 0.5)) / 0.10;
-  float arch = exp(-av * av) * (1.0 - smoothstep(0.80, 1.0, v));
+  float arch = exp(-av * av) * topFade;
   float glow = strand * body * (0.55 + 0.45 * (1.0 - v)) + 0.55 * arch * (0.35 + 0.65 * thread);
   gl_FragColor = vec4(uProminenceColor * (vCurtain.y * glow * uVisibility), 1.0);
   ${LOG_DEPTH_FRAGMENT_WRITE_GLSL}

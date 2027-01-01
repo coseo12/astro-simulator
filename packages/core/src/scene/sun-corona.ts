@@ -54,8 +54,8 @@ import { SUN_NOISE_GLSL } from './sun-noise.js';
 /** 코로나 바깥 반경 / disk 반경 (사용자 결정 Q2 — 금성 궤도 3.09~3.13 R 밖). */
 export const CORONA_OUTER_RHO = 3;
 /**
- * 고리 둘레 분절 수 (POC 값). 안쪽 테두리는 disk 실루엣의 내접 다각형이라 현의 안쪽 여유는 `1 − cos(π/N)` R 이고,
- * 그 안쪽은 fragment 의 `ρ < 1` 판정이 버린다 (결정 1).
+ * 고리 둘레 분절 수 (POC 값). 안쪽 테두리 (`CORONA_INNER_RHO`) 도 다각형이라 현이 살짝 더 안으로 들어가고, 그 안쪽은
+ * fragment 의 `ρ < RHO_IN` 판정이 버린다 (결정 1).
  */
 export const CORONA_SEGMENTS = 96;
 /**
@@ -195,7 +195,9 @@ void main(void) {
   // 옅은 빛줄기 — 방향에 따라 밝기가 다르고 멀어질수록 살짝 휜다.
   vec3 bend = e + 0.10 * x * valueNoise3(e * 5.0);
   float rays = 0.55 + 0.9 * (0.6 * valueNoise(bend * 3.2 + vec3(0.0, 0.0, x * 0.4)) + 0.4 * valueNoise(bend * 9.0 + vec3(x * 0.8, 0.0, 0.0)));
-  float spicule = exp(-x / (0.006 + 0.010 * valueNoise(e * 90.0) + 0.012 * valueNoise(e * 23.0)));
+  // 불꽃 결은 가장자리 바로 바깥에만 있다 — x = 0.25 에서 이미 1/7000 이하라 그 바깥은 계산하지 않는다.
+  float spicule = 0.0;
+  if (x < 0.25) spicule = exp(-x / (0.006 + 0.010 * valueNoise(e * 90.0) + 0.012 * valueNoise(e * 23.0)));
   // 각도 상한 페이드 (ADR Amendment 1) — 상한에서 기여 0 이라 펼침 다각형의 바깥 끝이 계단으로 보이지 않는다.
   float capFade = 1.0 - smoothstep(ANGLE_CAP - ANGLE_CAP_FADE, ANGLE_CAP, theta);
   vec3 col = ${glslVec3(CORONA_SPICULE_RGB)} * (${glslFloat(CORONA_SPICULE_STRENGTH)} * spicule)
