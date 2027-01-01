@@ -9,7 +9,7 @@
 
 /**
  * positions(3N f32), masses(N f32) → accelerations(3N f32).
- * GPU 셰이더와 동일 알고리즘: 모든 페어, self 제외, softening_sq 적용.
+ * GPU 셰이더와 같은 물리식 (중간 계산이 f64 라 f32 언더플로는 재현하지 않는다): 모든 페어, self 제외, softening_sq 적용.
  */
 export function computeForcesF32(
   positions: Float32Array,

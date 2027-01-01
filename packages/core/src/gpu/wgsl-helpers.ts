@@ -5,13 +5,17 @@
  * `_bh_` 접두사 (Barnes-Hut/Babylon 약자) 사용.
  */
 
-/** softening 적용 거리 제곱 + G/r³ 가중치 계산 헬퍼. */
+/**
+ * softening 적용 가속도 헬퍼.
+ *
+ * `1/r³` 을 따로 만들지 않는다 (#1515) — 해왕성 거리 (4.5e12 m) 에서 1.1e-38 이라 f32 정규수 최솟값 (1.18e-38) 아래로
+ * 내려가고, GPU 가 이를 0 으로 버려 태양의 중력이 사라진다. 방향과 크기로 나눠 곱하면 중간값이 모두 범위 안이다.
+ */
 export const WGSL_GRAVITY_PAIR = /* wgsl */ `
 fn _bh_pair_acc(target_pos: vec3<f32>, src_pos: vec3<f32>, src_mass: f32, softening_sq: f32, g: f32) -> vec3<f32> {
   let d = src_pos - target_pos;
   let r2 = dot(d, d) + softening_sq;
-  // r2.powf(-1.5) — WGSL은 pow(f, f) 사용
-  let inv_r3 = pow(r2, -1.5);
-  return d * (g * src_mass * inv_r3);
+  let direction = d * inverseSqrt(r2);
+  return direction * (g * src_mass / r2);
 }
 `;
