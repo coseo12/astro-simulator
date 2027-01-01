@@ -308,9 +308,10 @@ export class WhatIfExperiment {
       return [p[0] - s[0], p[1] - s[1], p[2] - s[2]];
     };
     const first = relative(start);
+    const firstVelocity = relative(startVelocities);
     const orbit = summarizeOrbit(
       first,
-      relative(startVelocities),
+      firstVelocity,
       GRAVITATIONAL_CONSTANT * (engine.state.masses[this.#sun]! + spec.massKg),
     );
     const path = first.map((v) => v / AU);
@@ -331,13 +332,14 @@ export class WhatIfExperiment {
     }
     // 한 바퀴를 다 그리지 못한 먼 궤도는 근일점으로 정한다 — 10 AU 에 가만히 놓으면 5년 넘게 떨어진다.
     const drawnInFull = days < PREDICT_MAX_DAYS;
-    if (!drawnInFull) falls ||= this.#hitsSun(orbit);
+    if (!drawnInFull) falls ||= this.#hitsSun(orbit, first, firstVelocity);
     return { orbit, falls, path };
   }
 
-  /** 묶인 궤도의 근일점이 태양 안이다. */
-  #hitsSun({ semiMajorAxisAu, eccentricity }: OrbitSummary): boolean {
-    return semiMajorAxisAu > 0 && semiMajorAxisAu * (1 - eccentricity) * AU < this.#sunRadius;
+  /** 근일점이 태양 안이고, 아직 그리로 간다. 묶이지 않은 천체는 한 번 지나가면 돌아오지 않는다. */
+  #hitsSun({ semiMajorAxisAu, eccentricity }: OrbitSummary, p: Vec3Double, v: Vec3Double): boolean {
+    const comesBack = semiMajorAxisAu > 0 || p[0] * v[0] + p[1] * v[1] + p[2] * v[2] < 0;
+    return comesBack && semiMajorAxisAu * (1 - eccentricity) * AU < this.#sunRadius;
   }
 
   #read(): EngineState {
@@ -460,12 +462,14 @@ export class WhatIfExperiment {
         read(i, 1) - read(host, 1),
         read(i, 2) - read(host, 2),
       ];
+      const position = difference((body, axis) => this.bodies[body]!.position[axis]!);
+      const velocity = difference((body, axis) => flat[3 * body + axis]!);
       const orbit = summarizeOrbit(
-        difference((body, axis) => this.bodies[body]!.position[axis]!),
-        difference((body, axis) => flat[3 * body + axis]!),
+        position,
+        velocity,
         GRAVITATIONAL_CONSTANT * (masses[host]! + masses[i]!),
       );
-      return { orbit, pull: masses[host]! / orbit.distanceAu ** 2 };
+      return { orbit, position, velocity, pull: masses[host]! / orbit.distanceAu ** 2 };
     };
     const sun = around(this.#sun);
     // 묶여 있고 (장반경 > 0) 태양보다 세게 당기는 천체. 가벼운 쪽이 무거운 쪽에 붙잡힌다.
@@ -479,7 +483,7 @@ export class WhatIfExperiment {
       before: this.#before.get(id) ?? null,
       now: sun.orbit,
       capturedBy: this.bodies[host]?.id ?? null,
-      hitsSun: this.#hitsSun(sun.orbit),
+      hitsSun: this.#hitsSun(sun.orbit, sun.position, sun.velocity),
     };
   }
 }

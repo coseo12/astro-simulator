@@ -175,6 +175,9 @@ describe('던진 천체', () => {
     const e = start({ kind: 'throw' });
     expect(e.predict(spec(10, 0)).falls).toBe(true);
     expect(e.predict(spec(10, 1)).falls).toBe(false);
+    // 묶이지 않아도 태양을 겨눠 던지면 떨어지고, 반대로 던지면 떠난다.
+    expect(e.predict({ ...spec(30, 0), velocity: [30_000, 0, 0] }).falls).toBe(true);
+    expect(e.predict({ ...spec(30, 0), velocity: [-30_000, 0, 0] }).falls).toBe(false);
     e.throwBody(spec(10, 0));
     expect(e.orbitOf('thrown-1')!.hitsSun).toBe(true);
   });
