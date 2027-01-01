@@ -1,7 +1,7 @@
 /**
  * #1335 — 태양 코로나 순수 함수 · GLSL 정적 계약 (ADR `20261014-1335` 결정 1 · 3 · 7 · §교차검증 합의 1 · 이견 2, DoD D6 · D9).
  *
- *  1. 반경 프로파일 미러 — ρ = 1 최대 (= 1) · 단조 감소 · ρ_out 에서 0 · 범위 밖 0 (discard 경계).
+ *  1. 빛무리 미러 (#1519) — 가장자리에서 가장 밝고 단조 감소 · ρ_out 에서 0 · 범위 밖 0 (discard 경계) · 금빛.
  *  2. 반경식 · 각반경 · 펼침 — `lowerRadiusLimit` 근접 (d/R ≈ 1.05) 과 태양 안 (d ≤ R) 에서 유한 (D7 의 정적 짝).
  *  3. 각도 상한 — 화면 대각 반시야각 (기본 fov · 1280×800 ≈ 38.6°) 보다 크고 π/2 보다 작다 (§교차검증 이견 2 구현 계약).
  *     상한 페이드 (ADR Amendment 1) — 시작각이 대각 반시야각보다 크고, 상한에서 기여 0.
@@ -11,22 +11,19 @@
 import { describe, expect, it } from 'vitest';
 import { ArcRotateCamera, Constants, Mesh, NullEngine, Scene, Vector3 } from '@babylonjs/core';
 import {
-  baumbachProfile,
   buildSunCoronaGeometry,
   coronaAngleCapFadeMirror,
   coronaAngularRadius,
-  coronaEquatorMirror,
-  coronaProfileMirror,
+  coronaGlowMirror,
   coronaSpreadRadius,
-  coronaStreamerMirror,
   createSunCorona,
   sunCoronaFrame,
   CORONA_ANGLE_CAP_FADE_RAD,
   CORONA_ANGLE_CAP_RAD,
-  CORONA_DISPLAY_GAMMA,
+  CORONA_GLOW_LAYERS,
+  CORONA_INNER_RHO,
   CORONA_OUTER_RHO,
   CORONA_SEGMENTS,
-  CORONA_STREAMER_AMPLITUDE,
   SUN_CORONA_FRAGMENT_SHADER,
   SUN_CORONA_MESH_NAME,
   SUN_CORONA_VERTEX_SHADER,
@@ -36,54 +33,31 @@ import {
 const VIEW_W = 1280;
 const VIEW_H = 800;
 
-describe('#1335 반경 프로파일 미러 (결정 3, D9)', () => {
-  it('Baumbach 형태는 ρ = 1 에서 1 로 정규화된다', () => {
-    expect(baumbachProfile(1)).toBeCloseTo(1, 12);
-  });
-
-  it('ADR 계산값 재현 — f(1.5) ≈ 0.026 · f(2) ≈ 0.0051 · f(2)^γ ≈ 0.205 · f(3)^γ ≈ 0.126', () => {
-    expect(baumbachProfile(1.5)).toBeCloseTo(0.026, 3);
-    expect(baumbachProfile(2)).toBeCloseTo(0.0051, 4);
-    expect(Math.pow(baumbachProfile(2), CORONA_DISPLAY_GAMMA)).toBeCloseTo(0.205, 3);
-    expect(Math.pow(baumbachProfile(3), CORONA_DISPLAY_GAMMA)).toBeCloseTo(0.126, 3);
-  });
-
-  it('ρ = 1 최대 (= 1) · [1, ρ_out] 에서 strict 단조 감소 · ρ_out 에서 0', () => {
-    expect(coronaProfileMirror(1)).toBeCloseTo(1, 12);
+describe('#1519 빛무리 미러', () => {
+  it('가장자리에서 가장 밝고 바깥으로 계속 어두워져 ρ_out 에서 0 이다', () => {
     const N = 200;
-    let prev = coronaProfileMirror(1);
+    let prev = coronaGlowMirror(1)[0];
     for (let i = 1; i <= N; i += 1) {
-      const rho = 1 + ((CORONA_OUTER_RHO - 1) * i) / N;
-      const cur = coronaProfileMirror(rho);
-      expect(cur, `ρ=${rho}`).toBeLessThan(prev);
+      const cur = coronaGlowMirror(1 + ((CORONA_OUTER_RHO - 1) * i) / N)[0];
+      expect(cur).toBeLessThan(prev);
       prev = cur;
     }
-    expect(coronaProfileMirror(CORONA_OUTER_RHO)).toBe(0);
+    expect(coronaGlowMirror(CORONA_OUTER_RHO)).toEqual([0, 0, 0]);
   });
 
-  it('범위 밖 (disk 안쪽 · ρ_out 바깥 · NaN) 은 0 — fragment discard 경계와 같다', () => {
-    for (const rho of [0, 0.5, 0.999, CORONA_OUTER_RHO + 1e-9, 10, Number.NaN]) {
-      expect(coronaProfileMirror(rho), `ρ=${rho}`).toBe(0);
+  it('금빛이고 더해도 흰색으로 넘치지 않는다 (R ≥ G ≥ B, R ≤ 1)', () => {
+    for (const rho of [1, 1.05, 1.3, 2]) {
+      const [r, g, b] = coronaGlowMirror(rho);
+      expect(r).toBeGreaterThanOrEqual(g);
+      expect(g).toBeGreaterThanOrEqual(b);
+      expect(r).toBeLessThanOrEqual(1);
     }
   });
 
-  it('스트리머 배율은 1 ± 진폭 안 · 방향에 따라 실제로 변한다 (등방 아님)', () => {
-    const vals: number[] = [];
-    for (let i = 0; i < 64; i += 1) {
-      const phi = (i / 64) * 2 * Math.PI;
-      vals.push(coronaStreamerMirror([Math.cos(phi), Math.sin(phi), 0]));
+  it('범위 밖 (안쪽 경계 안 · ρ_out 바깥 · NaN) 은 0 — fragment discard 경계와 같다', () => {
+    for (const rho of [0, CORONA_INNER_RHO - 1e-9, CORONA_OUTER_RHO + 1e-9, 10, Number.NaN]) {
+      expect(coronaGlowMirror(rho), `ρ=${rho}`).toEqual([0, 0, 0]);
     }
-    for (const v of vals) {
-      expect(v).toBeGreaterThanOrEqual(1 - CORONA_STREAMER_AMPLITUDE);
-      expect(v).toBeLessThanOrEqual(1 + CORONA_STREAMER_AMPLITUDE);
-    }
-    expect(Math.max(...vals) - Math.min(...vals)).toBeGreaterThan(0.05);
-  });
-
-  it('적도 집중 — 적도 (e_z = 0) 가 극 (|e_z| = 1) 보다 밝거나 같다 (Q1 (c))', () => {
-    expect(coronaEquatorMirror([1, 0, 0])).toBe(1);
-    expect(coronaEquatorMirror([0, 0, 1])).toBeLessThanOrEqual(coronaEquatorMirror([1, 0, 0]));
-    expect(coronaEquatorMirror([0, 0, -1])).toBe(coronaEquatorMirror([0, 0, 1]));
   });
 });
 
@@ -168,7 +142,7 @@ describe('#1335 각도 상한 페이드 (ADR Amendment 1 — D-T2)', () => {
     expect(SUN_CORONA_FRAGMENT_SHADER).toContain(
       'float capFade = 1.0 - smoothstep(ANGLE_CAP - ANGLE_CAP_FADE, ANGLE_CAP, theta);',
     );
-    expect(SUN_CORONA_FRAGMENT_SHADER).toMatch(/equator \* capFade\)/);
+    expect(SUN_CORONA_FRAGMENT_SHADER).toMatch(/col \*= .*capFade;/);
   });
 });
 
@@ -217,8 +191,8 @@ describe('#1335 GLSL 정적 계약 (D6 · 합의 1)', () => {
     expect(SUN_CORONA_FRAGMENT_SHADER).not.toMatch(/acos\((?!clamp)/);
   });
 
-  it('ρ 판정은 fragment 에서 · disk 안쪽 (ρ < 1) 과 ρ_out 바깥을 discard', () => {
-    expect(SUN_CORONA_FRAGMENT_SHADER).toContain('if (rho < 1.0 || rho > RHO_OUT)');
+  it('ρ 판정은 fragment 에서 · 안쪽 경계 안과 ρ_out 바깥을 discard', () => {
+    expect(SUN_CORONA_FRAGMENT_SHADER).toContain('if (rho < RHO_IN || rho > RHO_OUT)');
     expect(SUN_CORONA_FRAGMENT_SHADER).toContain('discard;');
   });
 
@@ -237,9 +211,12 @@ describe('#1335 GLSL 정적 계약 (D6 · 합의 1)', () => {
     expect(SUN_CORONA_VERTEX_SHADER).toContain(
       `const float ANGLE_CAP = ${CORONA_ANGLE_CAP_RAD.toFixed(6)};`,
     );
-    expect(SUN_CORONA_FRAGMENT_SHADER).toContain(
-      `const float DISPLAY_GAMMA = ${CORONA_DISPLAY_GAMMA.toFixed(6)};`,
-    );
+    for (const src of [SUN_CORONA_VERTEX_SHADER, SUN_CORONA_FRAGMENT_SHADER])
+      expect(src).toContain(`const float RHO_IN = ${CORONA_INNER_RHO.toFixed(6)};`);
+    for (const { strength, falloffR } of CORONA_GLOW_LAYERS)
+      expect(SUN_CORONA_FRAGMENT_SHADER).toContain(
+        `(${strength.toFixed(6)} * exp(-x / ${falloffR.toFixed(6)}))`,
+      );
   });
 
   it('펼침 평면은 코로나 구 뒷면 (d + ρ_out·R — 결정 2 · 축 2 (ii))', () => {
