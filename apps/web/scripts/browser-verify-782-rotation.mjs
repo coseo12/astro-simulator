@@ -41,7 +41,8 @@ const J2000_JD = 2451545.0;
 // 측정 시점 2개 — Δjd 는 body 별 자전이 육안/수치로 유의미하도록 body 별 조정 (아래 계산).
 const JD0 = J2000_JD;
 
-// 검증 대상 — major body 전체 + moon. type 은 순행/역행 라벨 (DoD 3).
+// 검증 대상 — 자전식을 쓰는 major body 전체. 달 · 명왕성 · 카론은 자전식이 아니라 장면 속 상대 위치로 방향을 정하므로
+// (#1512 · #1517 `TIDAL_LOCKS`) 단위 테스트 (`mapped-surfaces.test.ts` · `pluto-surface.test.ts`) 가 맡는다. type 은 순행/역행 라벨 (DoD 3).
 // `textureNorth` — local `+Y` (마스크 북극) 와 각속도 축의 관계. 지구만 'anti' (#1362), 나머지 'along'.
 const ROTATING = [
   { id: 'earth', tiltDeg: 23.44, periodH: 23.9345, dir: 'prograde', textureNorth: 'anti' },
@@ -52,7 +53,6 @@ const ROTATING = [
   { id: 'neptune', tiltDeg: 28.32, periodH: 16.11, dir: 'prograde', hasRing: true },
   { id: 'mercury', tiltDeg: 0.034, periodH: 1407.6, dir: 'prograde' },
   { id: 'venus', tiltDeg: 177.36, periodH: 5832.5, dir: 'retrograde' },
-  { id: 'moon', tiltDeg: 6.68, periodH: 655.7, dir: 'prograde' },
 ];
 
 async function setupPage(browser, query) {

@@ -141,8 +141,8 @@ import {
   computeMutualLockQuaternion,
   computeRotationState,
   computeSpinQuaternion,
-  MUTUAL_LOCK_PAIR,
   orbitNormalInScene,
+  TIDAL_LOCKS,
   type RotationState,
 } from './self-rotation.js';
 import { sampleOrbitPoints, isSatelliteOrbit } from './orbit-sampling.js';
@@ -953,7 +953,7 @@ export interface SolarSystemSceneOptions {
    * `?rotate=off` 가 옵트아웃 (ADR §A2.3 결정 7). false 면 자전 정지 — 자전 도입 전 픽셀과 100% 동일
    * (snapshot 가드 격리).
    *
-   * 동작 (true 일 때): `rotationPeriodHours` 데이터를 가진 body (major 9 + moon) 의 host mesh 에
+   * 동작 (true 일 때): `rotationPeriodHours` 데이터를 가진 body (조석 고정 천체 제외 — `TIDAL_LOCKS`) 의 host mesh 에
    * `rotationQuaternion = tilt(axialTilt) ∘ spin(spinAngle(jd))` 를 매 프레임 설정. 자전각은 jd 순수
    * 함수 (`(jd − epoch) × ω mod 2π`, 누적 금지 — frame-rate 독립·결정적). ring 있는 body 4개는
    * ring-anchor (비회전 tilt-only 노드) 로 ring disc 를 격리해 wobble 0 (ADR §A2.3 결정 1).
@@ -1284,6 +1284,8 @@ export function createSolarSystemScene(
   const rotationEpoch = system.epoch;
   if (selfRotation) {
     for (const body of system.bodies) {
+      // 조석 고정 천체는 아래 `tidalLocks` 가 방향을 정한다.
+      if (TIDAL_LOCKS.some((lock) => lock.bodyId === body.id)) continue;
       const state = computeRotationState(body);
       if (state) {
         rotationStates.set(body.id, state);
@@ -1294,34 +1296,31 @@ export function createSolarSystemScene(
       }
     }
   }
-  // #1512 — 명왕성 · 카론은 서로 같은 면을 마주 본다. 자전을 끄면 (`?rotate=off`) 다른 천체처럼 회전하지 않는다.
-  const lockPrimary = meshes.get(MUTUAL_LOCK_PAIR.primaryId);
-  const lockSatellite = meshes.get(MUTUAL_LOCK_PAIR.satelliteId);
-  const lockOrbit = system.bodies.find((b) => b.id === MUTUAL_LOCK_PAIR.satelliteId)?.orbit;
-  const mutualLock =
-    selfRotation && lockPrimary && lockSatellite && lockOrbit
-      ? {
-          primary: (lockPrimary.rotationQuaternion = Quaternion.Identity()),
-          satellite: (lockSatellite.rotationQuaternion = Quaternion.Identity()),
-          pole: orbitNormalInScene(lockOrbit, new Vector3()),
-          toPartner: new Vector3(),
-          tmpPrime: new Vector3(),
-          tmpEast: new Vector3(),
-        }
-      : null;
-  /** 이번 시각의 두 천체 위치로 마주 보는 방향을 다시 잡는다. 방향만 쓰므로 기준계 · 배율과 무관하다. */
-  const syncMutualLock = (): void => {
-    if (!mutualLock) return;
-    const from = worldPositions.get(MUTUAL_LOCK_PAIR.primaryId);
-    const to = worldPositions.get(MUTUAL_LOCK_PAIR.satelliteId);
-    if (!from || !to) return;
-    const { primary, satellite, pole, toPartner, tmpPrime, tmpEast } = mutualLock;
-    toPartner.set(to[0] - from[0], to[1] - from[1], toSceneZ(to[2] - from[2]));
-    computeMutualLockQuaternion(toPartner, pole, tmpPrime, tmpEast, primary);
-    toPartner.scaleInPlace(-1);
-    computeMutualLockQuaternion(toPartner, pole, tmpPrime, tmpEast, satellite);
+  // #1512 · #1517 — 늘 같은 면을 상대로 향하는 천체. 자전을 끄면 (`?rotate=off`) 다른 천체처럼 회전하지 않는다.
+  const tidalLocks = !selfRotation
+    ? []
+    : TIDAL_LOCKS.flatMap(({ bodyId, towardId, poleOrbitOf }) => {
+        const host = meshes.get(bodyId);
+        const orbit = poleOrbitOf && system.bodies.find((b) => b.id === poleOrbitOf)?.orbit;
+        if (!host || !meshes.has(towardId) || (poleOrbitOf && !orbit)) return [];
+        const pole = orbit
+          ? orbitNormalInScene(orbit, new Vector3())
+          : new Vector3(0, 0, toSceneZ(1));
+        return [{ bodyId, towardId, pole, out: (host.rotationQuaternion = Quaternion.Identity()) }];
+      });
+  const tmpLockVectors = [new Vector3(), new Vector3(), new Vector3()] as const;
+  /** 이번 시각의 위치로 상대를 향하는 방향을 다시 잡는다. 방향만 쓰므로 기준계 · 배율과 무관하다. */
+  const syncTidalLocks = (): void => {
+    const [toPartner, tmpPrime, tmpEast] = tmpLockVectors;
+    for (const { bodyId, towardId, pole, out } of tidalLocks) {
+      const from = worldPositions.get(bodyId);
+      const to = worldPositions.get(towardId);
+      if (!from || !to) continue;
+      toPartner.set(to[0] - from[0], to[1] - from[1], toSceneZ(to[2] - from[2]));
+      computeMutualLockQuaternion(toPartner, pole, tmpPrime, tmpEast, out);
+    }
   };
-  // 자전 상태 계산 (rotationPeriodHours 보유 body 한정 + 마주 보는 쌍).
+  // 자전 상태 계산 (rotationPeriodHours 보유 body 한정 + 조석 고정 천체).
   phase('scene:self-rotation');
 
   // #1215 §A10.3 · §A10.6 · §A10.9 — 지구 구름 레이어. 유효 조건 `clouds && surfaceDetail` (결정 8).
@@ -3134,7 +3133,7 @@ export function createSolarSystemScene(
       }
     }
 
-    syncMutualLock();
+    syncTidalLocks();
 
     // Floating Origin primary follow (ADR §1-B 확장) — **mesh.position 갱신 후 발동**.
     //

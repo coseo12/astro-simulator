@@ -244,15 +244,45 @@ describe('#1445 단색 변형 — 무늬 구간을 컴파일하지 않고 광원
 
   const PATTERN_ONLY = /\b(fbm|valueNoise|hash33|hash13)\s*\(|uSurfaceType\s*==|texture(2D)?\s*\(/;
 
-  it('단색은 노이즈 · 타입 분기 · 마스크 샘플이 없고, 무늬 타입은 그대로 갖는다', async () => {
+  /** 컴파일에 넘어가는 소스에 남은 `uSurfaceType == N` 의 N (중복 제거 · 오름차순). */
+  const compiledBranches = (lines: string[]): number[] =>
+    [
+      ...new Set(
+        lines.flatMap((l) => [...l.matchAll(/uSurfaceType == (\d+)/g)].map(([, n]) => Number(n))),
+      ),
+    ].sort((a, b) => a - b);
+
+  it('단색은 노이즈 · 타입 분기 · 마스크 샘플이 없고, 공용 타입은 공용 분기만 갖는다', async () => {
     const scene = makePreprocessingScene();
     expect((await compiledLines(scene, 'ceres')).filter((l) => PATTERN_ONLY.test(l))).toEqual([]);
-    for (const id of ['earth', 'saturn', 'moon']) {
-      const patterned = await compiledLines(scene, id);
-      for (const type of Object.values(SurfaceType).filter((v) => typeof v === 'number')) {
-        const branch = patterned.some((l) => l.includes(`uSurfaceType == ${type}`));
-        expect(branch, `${id} 분기 ${type}`).toBe(type !== SurfaceType.Plain);
-      }
+    const shared = [
+      SurfaceType.Rocky,
+      SurfaceType.Cratered,
+      SurfaceType.IceGiant,
+      SurfaceType.Volcanic,
+      SurfaceType.Icy,
+    ];
+    for (const id of ['earth', 'saturn', 'mercury']) {
+      expect(compiledBranches(await compiledLines(scene, id)), id).toEqual(shared);
+    }
+  });
+
+  // #1517 — 한 프로그램에 모두 넣으면 처음 보는 프레임의 멈춤이 지형을 더할 때마다 길어진다.
+  it('고유 지형은 자기 분기 하나만 컴파일한다', async () => {
+    const scene = makePreprocessingScene();
+    for (const [id, type] of [
+      ['mars', SurfaceType.Mars],
+      ['jupiter', SurfaceType.Jupiter],
+      ['moon', SurfaceType.Moon],
+      ['pluto', SurfaceType.Pluto],
+      ['charon', SurfaceType.Charon],
+    ] as const) {
+      const lines = await compiledLines(scene, id);
+      expect(compiledBranches(lines), id).toEqual([type]);
+      expect(
+        lines.some((l) => /texture(2D)?\s*\(/.test(l)),
+        id,
+      ).toBe(false);
     }
   });
 

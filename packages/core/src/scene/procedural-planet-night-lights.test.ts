@@ -112,11 +112,11 @@ describe('#1226 N3 — GLSL 배치 (§A11.3)', () => {
     expect(CODE).not.toContain('hash13(floor(p * nightLightFrequency))');
   });
 
-  it('연산은 rocky 분기 안 (iceMask mix 뒤 · desert dispatch 앞), 초기화는 분기 앞', () => {
+  it('연산은 rocky 분기 안 (iceMask mix 뒤 · 다음 dispatch 앞), 초기화는 분기 앞', () => {
     const rockyIdx = CODE.lastIndexOf('if (uSurfaceType == 0) {');
     const iceIdx = CODE.indexOf('col = mix(col, iceColor, iceMask)');
     const calcIdx = CODE.indexOf('lights = nightLightStrength');
-    const dispatchIdx = CODE.indexOf('} else if (uSurfaceType == 1)');
+    const dispatchIdx = CODE.indexOf('} else if (uSurfaceType == 4)');
     // #1274 리뷰 B1 라운드 2 — 우변까지 완전 일치 (접두 indexOf 는 `= 0.05` 를 초기화로 인정했다).
     const initIdx = CODE.search(/\bfloat\s+lights\s*=\s*0\.0\s*;/);
     expect(initIdx).toBeGreaterThan(0);
@@ -132,7 +132,7 @@ describe('#1226 N3 — GLSL 배치 (§A11.3)', () => {
     const lightsIdx = CODE.indexOf(
       'col = clamp(bodyTone(col) + nightLightColor * lights, 0.0, 1.0);',
     );
-    const dispatchIdx = CODE.indexOf('} else if (uSurfaceType == 1)');
+    const dispatchIdx = CODE.indexOf('} else if (uSurfaceType == 4)');
     expect(lightsIdx).toBeGreaterThan(dispatchIdx);
     expect(lightsIdx).toBeGreaterThan(shadeIdx);
     expect(lightsIdx).toBeGreaterThan(rimIdx);

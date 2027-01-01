@@ -68,7 +68,7 @@ describe('#1512 명왕성 지형 위치 — NASA PIA11707 에서 읽은 지점',
       [SurfaceType.Pluto, PLUTO_BRANCH_GLSL],
       [SurfaceType.Charon, CHARON_BRANCH_GLSL],
     ] as const) {
-      expect(PLANET_FRAGMENT_SHADER).toContain(`} else if (uSurfaceType == ${type}) {${body}`);
+      expect(PLANET_FRAGMENT_SHADER).toContain(`  if (uSurfaceType == ${type}) {${body}`);
     }
     expect(PLUTO_BRANCH_GLSL).toContain('vec2(176.0, 25.0), vec2(18.0, 22.0)');
     // GLSL 은 `smoothstep` 의 첫 인자가 둘째보다 크면 결과가 정해지지 않는다.

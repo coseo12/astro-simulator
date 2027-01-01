@@ -17,6 +17,7 @@ import { getSolarSystem } from '../ephemeris/solar-system-loader.js';
 import { BODY_TONE_GLSL } from './body-tone.js';
 import {
   BAND_SURFACE_TYPES,
+  LANDFORM_SURFACE_TYPES,
   PATTERN_SURFACE_TYPES,
   SurfaceType,
   SURFACE_TYPE_BY_BODY,
@@ -24,11 +25,6 @@ import {
   resolveSurfaceBandParams,
   resolveSurfaceType,
   ROCKY_CONTRAST,
-  DESERT_DETAIL,
-  DESERT_RUST_TINT,
-  GAS_BAND_AMPLITUDE,
-  GAS_BAND_COUNT,
-  GAS_TURBULENCE,
   CRATER_DEPTH,
   CRATER_DENSITY,
   SOFT_TERMINATOR_WIDTH,
@@ -89,10 +85,10 @@ describe('#756 procedural-planet — surfaceType enum ↔ uniform int 매핑 SSo
   // #719 교훈 + cross-validate 이견 수용 2 — JS enum 정수가 곧 GLSL `uniform int surfaceType` 값.
   // drift 시 셰이더 분기가 엉뚱한 표면을 그린다 (조용한 회귀). enum 값 고정 + GLSL 분기 정수 정합.
 
-  it('enum 정수 값 고정 (rocky=0 / desert=1 / gas-bands=2 / cratered=3 / ice-giant=4 / volcanic=5 / icy=6 / plain=7)', () => {
+  it('enum 정수 값 고정 (rocky=0 / mars=1 / jupiter=2 / cratered=3 / ice-giant=4 / volcanic=5 / icy=6 / plain=7)', () => {
     expect(SurfaceType.Rocky).toBe(0);
-    expect(SurfaceType.Desert).toBe(1);
-    expect(SurfaceType.GasBands).toBe(2);
+    expect(SurfaceType.Mars).toBe(1);
+    expect(SurfaceType.Jupiter).toBe(2);
     expect(SurfaceType.Cratered).toBe(3);
     // Amendment 12 (#1274) §A12.5 — 별도 enum 값 + 별도 GLSL 분기.
     expect(SurfaceType.IceGiant).toBe(4);
@@ -104,6 +100,8 @@ describe('#756 procedural-planet — surfaceType enum ↔ uniform int 매핑 SSo
     // #1512 — 명왕성 · 카론 (`pluto-surface.ts`).
     expect(SurfaceType.Pluto).toBe(8);
     expect(SurfaceType.Charon).toBe(9);
+    // #1517 — 화성 (1) · 목성 (2) · 달은 `mapped-surfaces.ts` 의 고유 지형이다.
+    expect(SurfaceType.Moon).toBe(10);
   });
 
   it('GLSL fragment 분기 정수가 enum 값과 정합 (uSurfaceType == 0~6 모두 존재)', () => {
@@ -130,7 +128,7 @@ describe('#756 procedural-planet — surfaceType enum ↔ uniform int 매핑 SSo
     // 횟수 술어는 그 정당한 반복을 회귀로 오판하므로 **집합 술어**로 교체했다 — 가드의 원래 의도
     // (enum 을 늘렸는데 GLSL 분기를 안 늘림 / 그 반대) 는 집합 비교로 그대로 잡힌다.
     const glslValues = new Set(
-      (PLANET_FRAGMENT_SHADER.match(/uSurfaceType\s*==\s*\d/g) ?? []).map((m) =>
+      (PLANET_FRAGMENT_SHADER.match(/uSurfaceType\s*==\s*\d+/g) ?? []).map((m) =>
         Number(m.replace(/\D/g, '')),
       ),
     );
@@ -148,9 +146,10 @@ describe('#756 procedural-planet — SURFACE_TYPE_BY_BODY 테이블 (ADR §결�
   it('등록 집합 정확 단언 (#756 4 body + #1274 IceGiant 2 body + #1419 6 body)', () => {
     expect(SURFACE_TYPE_BY_BODY).toEqual({
       earth: SurfaceType.Rocky,
-      mars: SurfaceType.Desert,
-      jupiter: SurfaceType.GasBands,
-      moon: SurfaceType.Cratered,
+      // #1517 — 경위도로 놓은 고유 지형.
+      mars: SurfaceType.Mars,
+      jupiter: SurfaceType.Jupiter,
+      moon: SurfaceType.Moon,
       uranus: SurfaceType.IceGiant,
       neptune: SurfaceType.IceGiant,
       // #1419 ADR `20261030-1419` §5-1.
@@ -255,14 +254,13 @@ describe('#756 procedural-planet — 보라/마젠타 부재 (디자인 루브�
   // starfield starColorMirror 패턴 — 변조 후 출력 RGB 가 기괴 색역 (R+B 동시 우세 & G 결핍) 미진입.
   // 실측 자연색 baseColor 위 단조 변조이므로 구조적 보장 — 4 타입 × 다수 표면점으로 전수 확인.
 
-  // 실측 자연색 base (지구 청록 / 화성 적갈 / 목성 담갈 / 달 회색 근사).
+  // 실측 자연색 base (지구 청록 / 수성 회색 / 토성 담황 근사).
   // #1274 — 밴드 타입은 미러에 파라미터를 넘겨야 한다. body 의 런타임 바인딩과 같은 값을 쓰도록
   // `resolveSurfaceBandParams(bodyId, type)` 로 해석한다 (비-밴드 타입은 0 — 미러가 읽지 않는다).
   const BASES: Array<[string, SurfaceType, [number, number, number]]> = [
     ['earth/rocky', SurfaceType.Rocky, [0.23, 0.45, 0.6]],
-    ['mars/desert', SurfaceType.Desert, [0.7, 0.4, 0.28]],
-    ['jupiter/gas-bands', SurfaceType.GasBands, [0.78, 0.68, 0.55]],
-    ['moon/cratered', SurfaceType.Cratered, [0.55, 0.55, 0.52]],
+    ['mercury/cratered', SurfaceType.Cratered, [0.55, 0.55, 0.52]],
+    ['saturn/ice-giant', SurfaceType.IceGiant, [0.82, 0.72, 0.53]],
     // #1274 — IceGiant (colorHint #B5E3EC / #3F6DA8 근사).
     ['uranus/ice-giant', SurfaceType.IceGiant, [0.71, 0.89, 0.925]],
     ['neptune/ice-giant', SurfaceType.IceGiant, [0.247, 0.427, 0.659]],
@@ -324,11 +322,6 @@ describe('#756 procedural-planet — 보라/마젠타 부재 (디자인 루브�
 describe('#756 procedural-planet — 변조 강도 미학 상수 SSoT (#69 drift 가드)', () => {
   it('변조 강도 상수 박제값 (measurement-first — drift 시 시각 회귀)', () => {
     expect(ROCKY_CONTRAST).toBe(0.35);
-    expect(DESERT_DETAIL).toBe(0.3);
-    expect(DESERT_RUST_TINT).toBe(0.18);
-    expect(GAS_BAND_AMPLITUDE).toBe(0.28);
-    expect(GAS_BAND_COUNT).toBe(9);
-    expect(GAS_TURBULENCE).toBe(0.12);
     expect(CRATER_DEPTH).toBe(0.4);
     expect(CRATER_DENSITY).toBe(14);
   });
@@ -337,14 +330,11 @@ describe('#756 procedural-planet — 변조 강도 미학 상수 SSoT (#69 drift
     // 변조가 1.0 이상이면 base 색이 완전히 묻힘. 디테일 ↔ base 보존 균형 (Visual Fidelity).
     expect(ROCKY_CONTRAST).toBeGreaterThan(0);
     expect(ROCKY_CONTRAST).toBeLessThan(0.5);
-    expect(DESERT_DETAIL).toBeLessThan(0.5);
-    expect(GAS_BAND_AMPLITUDE).toBeLessThan(0.5);
     expect(CRATER_DEPTH).toBeLessThan(0.6);
   });
 
   it('GLSL fragment 에 변조 강도 uniform 선언 존재 (미러와 동기)', () => {
     expect(PLANET_FRAGMENT_SHADER).toContain('uniform float rockyContrast');
-    expect(PLANET_FRAGMENT_SHADER).toContain('uniform float desertDetail');
     expect(PLANET_FRAGMENT_SHADER).toContain('uniform float gasBandAmplitude');
     expect(PLANET_FRAGMENT_SHADER).toContain('uniform float craterDepth');
   });
@@ -359,13 +349,13 @@ describe('#756 procedural-planet — baseColor 데이터 SSoT (ADR §결정 5)',
   it('surfaceColorMirror: 변조 0 근처 입력에서 base 색에 근접 (base 보존 확인)', () => {
     // fbm 이 0.5 근처면 변조 ≈ 0 → base 색 유지 (변조는 base 위 합성, 대체 아님).
     const base: [number, number, number] = [0.4, 0.5, 0.6];
-    // gas-bands 는 sin 밴드라 base 근처 지점이 명확 (latitude=0 + turb 작은 지점).
+    // ice-giant 는 sin 밴드라 base 근처 지점이 명확 (latitude=0 + turb 작은 지점).
     const out = surfaceColorMirror(
       base,
-      SurfaceType.GasBands,
+      SurfaceType.IceGiant,
       [1, 0, 0],
       undefined,
-      SURFACE_BAND_PARAMS_BY_BODY.jupiter,
+      SURFACE_BAND_PARAMS_BY_BODY.saturn,
     );
     // latitude(y)=0 이면 sin(turb*count*π) ≈ 작음 → base 에 근접 (shade 미적용 미러).
     expect(Math.abs(out[0] - base[0])).toBeLessThan(0.35);
@@ -782,7 +772,7 @@ describe('#783 상수 SSoT drift 가드 (#69 — 4중 SSoT: 상수/uniforms/바�
     // 핵심 예측 "noise +0" — rocky 분기의 fbm 호출은 continents 1회뿐 (결정 3-c 위반 가드).
     const rockyBranch = PLANET_FRAGMENT_SHADER.slice(
       PLANET_FRAGMENT_SHADER.indexOf('uSurfaceType == 0'),
-      PLANET_FRAGMENT_SHADER.indexOf('uSurfaceType == 1'),
+      PLANET_FRAGMENT_SHADER.indexOf('uSurfaceType == 4'),
     );
     expect((rockyBranch.match(/fbm\(/g) ?? []).length).toBe(1);
   });
@@ -858,7 +848,7 @@ describe('Amendment 4 (#1119) — GLSL 마스크 배선 계약 (§A4.3 결정 3�
     // 샘플은 정확히 1회.
     expect((PLANET_FRAGMENT_SHADER.match(/texture2D\(/g) ?? []).length).toBe(1);
     // 샘플 지점이 표면 타입 dispatch 체인(`else if`) 보다 **앞**에 있어야 한다.
-    const dispatchIndex = PLANET_FRAGMENT_SHADER.indexOf('} else if (uSurfaceType == 1)');
+    const dispatchIndex = PLANET_FRAGMENT_SHADER.indexOf('} else if (uSurfaceType == 4)');
     expect(dispatchIndex).toBeGreaterThan(0);
     expect(sampleIndex).toBeLessThan(dispatchIndex);
     // 샘플이 uMaskEnabled 분기 안에 들어가면 안 된다 (소스 전체에 그런 if 자체가 없어야 함).
@@ -874,13 +864,26 @@ describe('Amendment 4 (#1119) — GLSL 마스크 배선 계약 (§A4.3 결정 3�
     );
   });
 
-  it('fbm 총 호출 수 — 소스 전체에서 15회 (rocky 1 + desert 1 + gas 1 + ice-giant 1 + cratered 1 + volcanic 1 + icy 2 + pluto 3 + charon 3 + 정의부 1)', () => {
-    // §결정 5 "noise 샘플 ±0" 불변식. 마스크 도입이 fbm 을 새로 부르면 이 수가 늘어난다.
-    // #1274 §A12.6 — ice-giant 분기 (4) 가 gas-bands 식 사본으로 1회를 더한다 (5 → 6). 한 draw 는
-    // 한 분기만 진입하므로 draw 당 호출 수는 불변이다 (U9 가 인자 문자열까지 박제).
-    // #1419 §5-4 — volcanic (5) 1회 · icy (6) 2회를 더한다 (6 → 9). 기존 분기의 draw 당 호출 수는 불변이다.
-    // #1512 — 명왕성 (8) · 카론 (9) 분기가 3회씩 더한다 (9 → 15).
-    expect((PLANET_FRAGMENT_SHADER.match(/fbm\(/g) ?? []).length).toBe(15);
+  it('fbm 총 호출 수 — 소스 전체에서 23회 (정의부 1 포함)', () => {
+    // §결정 5 "noise 샘플 ±0" 불변식. 마스크 도입이 fbm 을 새로 부르면 이 수가 늘어난다. 한 draw 는 한 분기만
+    // 진입하므로 다른 타입의 draw 당 비용은 그대로다 (U9 가 공유 분기의 인자 문자열까지 박제).
+    const calls = {
+      definition: 1,
+      rocky: 1,
+      cratered: 1,
+      iceGiant: 1,
+      volcanic: 1,
+      icy: 2,
+      pluto: 3,
+      charon: 3,
+      // #1517
+      mars: 3,
+      jupiter: 4,
+      moon: 3,
+    };
+    const expected = Object.values(calls).reduce((a, b) => a + b, 0);
+    expect(expected).toBe(23);
+    expect((PLANET_FRAGMENT_SHADER.match(/fbm\(/g) ?? []).length).toBe(expected);
   });
 
   it('continents 는 rocky 전용 분기 안에서만 계산 (mars/jupiter/moon fragment 비용 불변)', () => {
@@ -942,8 +945,8 @@ describe('Amendment 4 (#1119) — JS 미러 마스크 경로 (§A4.4 핵심 예�
 
   it('비-rocky 타입은 mask 인자를 무시한다 (분기 격리 — 비-rocky body 픽셀 불변)', () => {
     // #1274 §A12.9 — 타입 목록을 하드코딩하지 않고 enum 에서 Rocky 를 뺀 집합으로 (drift 0).
-    // #1419 — 패턴 타입 (volcanic · icy) 은 미러 범위 밖이라 throw 한다 (아래 별도 단언) — 여기서 뺀다.
-    const outOfMirror = new Set([...PATTERN_SURFACE_TYPES, SurfaceType.Pluto, SurfaceType.Charon]);
+    // #1419 — 패턴 타입 (volcanic · icy) 과 고유 지형 타입은 미러 범위 밖이라 throw 한다 (아래 별도 단언) — 여기서 뺀다.
+    const outOfMirror = new Set([...PATTERN_SURFACE_TYPES, ...LANDFORM_SURFACE_TYPES]);
     const nonRocky = Object.values(SurfaceType).filter(
       (v): v is SurfaceType =>
         typeof v === 'number' && v !== SurfaceType.Rocky && !outOfMirror.has(v),
@@ -1116,8 +1119,8 @@ describe('Amendment 7 (#1197) — GLSL 배선 계약 (U7/U8/U9 구조 변이 차
     ]) {
       expect(FRAGMENT_CODE_ONLY.indexOf(marker)).toBeLessThan(iceIdx);
     }
-    // rocky 분기 종료 (desert dispatch) 까지 남은 구간에 col 재대입이 없어야 한다.
-    const dispatchIdx = FRAGMENT_CODE_ONLY.indexOf('} else if (uSurfaceType == 1)');
+    // rocky 분기 종료 (다음 dispatch) 까지 남은 구간에 col 재대입이 없어야 한다.
+    const dispatchIdx = FRAGMENT_CODE_ONLY.indexOf('} else if (uSurfaceType == 4)');
     expect(dispatchIdx).toBeGreaterThan(iceIdx);
     const tail = FRAGMENT_CODE_ONLY.slice(
       iceIdx + 'col = mix(col, iceColor, iceMask)'.length,
@@ -1128,17 +1131,10 @@ describe('Amendment 7 (#1197) — GLSL 배선 계약 (U7/U8/U9 구조 변이 차
 
   it('U9 — 신규 noise/텍스처 샘플 0: fbm 인자 문자열까지 박제 + texture2D 1회 (D11)', () => {
     // 계수가 아니라 **호출 인자 문자열까지** 박제한다 (계수만 세면 인자 교체를 못 잡는다).
-    for (const call of ['fbm(p * 2.4)', 'fbm(p * 3.6)', 'fbm(p * 5.0)']) {
+    for (const call of ['fbm(p * 2.4)', 'fbm(p * 4.0)', 'fbm(p * 5.0)']) {
       const hits = PLANET_FRAGMENT_SHADER.split(call).length - 1;
       expect(hits).toBe(1);
     }
-    // #1274 §A12.6 — `fbm(p * 4.0)` 은 gas-bands (2) · ice-giant (4) 두 분기에 1회씩 = 2. 한 draw 는
-    // 한 분기만 진입하므로 draw 당 fbm 호출은 그대로 1회다 (분기 4 = 분기 2 식의 사본, §A12.5).
-    expect(PLANET_FRAGMENT_SHADER.split('fbm(p * 4.0)').length - 1).toBe(2);
-    // 정의부 1 + 호출 5 = 6 (Amendment 4 의 5 + ice-giant 분기 1) + #1419 volcanic 1 · icy 2 = 9.
-    // 신규 3회는 패턴 분기 안에만 있다 — 인자 문자열은 #1419 테스트 (procedural-planet-surface-catalog) 가 박제.
-    // #1512 — 명왕성 (8) · 카론 (9) 분기가 3회씩 더한다 (9 → 15).
-    expect((PLANET_FRAGMENT_SHADER.match(/fbm\(/g) ?? []).length).toBe(15);
     expect((PLANET_FRAGMENT_SHADER.match(/texture2D\(/g) ?? []).length).toBe(1);
     expect(PLANET_FRAGMENT_SHADER).toContain('texture2D(uSurfaceMask, vec2(maskU, maskV))');
   });
@@ -1186,7 +1182,7 @@ describe('Amendment 8 (#1202) — rim GLSL 배선 계약 (D1/D5, ADR §A8.4·A8.
     const rockyOccurrences = FRAGMENT_CODE_ONLY.split('if (uSurfaceType == 0) {').length - 1;
     expect(rockyOccurrences).toBe(2);
     const rockyIdx = FRAGMENT_CODE_ONLY.lastIndexOf('if (uSurfaceType == 0) {');
-    const dispatchIdx = FRAGMENT_CODE_ONLY.indexOf('} else if (uSurfaceType == 1)');
+    const dispatchIdx = FRAGMENT_CODE_ONLY.indexOf('} else if (uSurfaceType == 4)');
     const rimCalcIdx = FRAGMENT_CODE_ONLY.indexOf('rim = rimStrength * rimFall * rimLight');
     const compositeIdx = FRAGMENT_CODE_ONLY.indexOf('col += rimColor * rim');
     expect(rockyIdx).toBeGreaterThan(0);
@@ -1231,7 +1227,7 @@ describe('Amendment 8 (#1202) — rim GLSL 배선 계약 (D1/D5, ADR §A8.4·A8.
     const rockyStart = FRAGMENT_CODE_ONLY.indexOf('vec3 viewDir = normalize(cameraPosition');
     const rimBlock = FRAGMENT_CODE_ONLY.slice(
       rockyStart,
-      FRAGMENT_CODE_ONLY.indexOf('} else if (uSurfaceType == 1)'),
+      FRAGMENT_CODE_ONLY.indexOf('} else if (uSurfaceType == 4)'),
     );
     expect(rimBlock.length).toBeGreaterThan(0);
     expect(rimBlock).not.toContain('fbm(');
