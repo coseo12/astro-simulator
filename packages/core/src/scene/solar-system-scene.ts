@@ -138,8 +138,11 @@ import {
 } from './billboard-alpha-mask.js';
 import { disposeSurfaceMaskTextures } from './surface-mask-texture.js';
 import {
+  computeMutualLockQuaternion,
   computeRotationState,
   computeSpinQuaternion,
+  MUTUAL_LOCK_PAIR,
+  orbitNormalInScene,
   type RotationState,
 } from './self-rotation.js';
 import { sampleOrbitPoints, isSatelliteOrbit } from './orbit-sampling.js';
@@ -1291,7 +1294,34 @@ export function createSolarSystemScene(
       }
     }
   }
-  // 자전 상태 계산 (rotationPeriodHours 보유 body 한정).
+  // #1512 — 명왕성 · 카론은 서로 같은 면을 마주 본다. 자전을 끄면 (`?rotate=off`) 다른 천체처럼 회전하지 않는다.
+  const lockPrimary = meshes.get(MUTUAL_LOCK_PAIR.primaryId);
+  const lockSatellite = meshes.get(MUTUAL_LOCK_PAIR.satelliteId);
+  const lockOrbit = system.bodies.find((b) => b.id === MUTUAL_LOCK_PAIR.satelliteId)?.orbit;
+  const mutualLock =
+    selfRotation && lockPrimary && lockSatellite && lockOrbit
+      ? {
+          primary: (lockPrimary.rotationQuaternion = Quaternion.Identity()),
+          satellite: (lockSatellite.rotationQuaternion = Quaternion.Identity()),
+          pole: orbitNormalInScene(lockOrbit, new Vector3()),
+          toPartner: new Vector3(),
+          tmpPrime: new Vector3(),
+          tmpEast: new Vector3(),
+        }
+      : null;
+  /** 이번 시각의 두 천체 위치로 마주 보는 방향을 다시 잡는다. 방향만 쓰므로 기준계 · 배율과 무관하다. */
+  const syncMutualLock = (): void => {
+    if (!mutualLock) return;
+    const from = worldPositions.get(MUTUAL_LOCK_PAIR.primaryId);
+    const to = worldPositions.get(MUTUAL_LOCK_PAIR.satelliteId);
+    if (!from || !to) return;
+    const { primary, satellite, pole, toPartner, tmpPrime, tmpEast } = mutualLock;
+    toPartner.set(to[0] - from[0], to[1] - from[1], toSceneZ(to[2] - from[2]));
+    computeMutualLockQuaternion(toPartner, pole, tmpPrime, tmpEast, primary);
+    toPartner.scaleInPlace(-1);
+    computeMutualLockQuaternion(toPartner, pole, tmpPrime, tmpEast, satellite);
+  };
+  // 자전 상태 계산 (rotationPeriodHours 보유 body 한정 + 마주 보는 쌍).
   phase('scene:self-rotation');
 
   // #1215 §A10.3 · §A10.6 · §A10.9 — 지구 구름 레이어. 유효 조건 `clouds && surfaceDetail` (결정 8).
@@ -3106,6 +3136,8 @@ export function createSolarSystemScene(
         anchor.scaling.copyFrom(host.scaling);
       }
     }
+
+    syncMutualLock();
 
     // Floating Origin primary follow (ADR §1-B 확장) — **mesh.position 갱신 후 발동**.
     //

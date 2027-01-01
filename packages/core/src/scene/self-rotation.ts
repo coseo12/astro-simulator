@@ -15,6 +15,7 @@ import {
   EARTH_ROTATION_ANGLE_RATE_TURNS_PER_DAY,
   J2000_JD,
 } from '@astro-simulator/shared';
+import { toSceneZ } from '../coords/scene-handedness.js';
 import type { LoadedCelestialBody } from '../ephemeris/solar-system-loader.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -237,4 +238,53 @@ export function computeEarthOrientationQuaternion(
     tmpTilt,
   );
   tmpTilt.multiplyToRef(tmpSpin, out);
+}
+
+/**
+ * #1512 — 서로 같은 면을 마주 보는 두 천체. 명왕성과 카론은 자전 주기가 공전 주기와 같다 (둘 다 6.387일).
+ *
+ * 자전각을 시각의 함수로 따로 두지 않고 **장면 속 상대 위치에서** 구한다. 두 주기를 따로 계산하면 장면의 카론 공전과
+ * 조금씩 어긋나 (연 약 3.6°) 하트가 카론 쪽으로 돌아가 버린다.
+ */
+export const MUTUAL_LOCK_PAIR = { primaryId: 'pluto', satelliteId: 'charon' } as const;
+
+/** 위성 궤도면의 법선 (공전의 오른손 방향) 을 장면 좌표로. 마주 보는 두 천체의 북극이 이 방향이다. */
+export function orbitNormalInScene(
+  orbit: NonNullable<LoadedCelestialBody['orbit']>,
+  out: Vector3,
+): Vector3 {
+  const { inclination: i, longitudeOfAscendingNode: node } = orbit;
+  return out.set(
+    Math.sin(i) * Math.sin(node),
+    -Math.sin(i) * Math.cos(node),
+    toSceneZ(Math.cos(i)),
+  );
+}
+
+/** 상대 방향이 극축과 이보다 나란하면 (적도 성분이 이 비율 미만) 경도를 정할 수 없다. */
+const LOCK_MIN_EQUATORIAL_RATIO = 1e-3;
+
+/**
+ * #1512 — 경도 0° 가 상대 천체를 향하는 방향 quaternion. 규약은 표면 셰이더와 같다 (local `+X` = 경도 0°,
+ * `+Y` = 북극, `+Z` = 동경 90°). 상대가 궤도면을 벗어나면 적도에 내린 방향을 쓴다.
+ *
+ * @param toPartner 상대 천체 쪽 벡터 (장면 좌표, 길이 무관)
+ * @param pole 북극 단위벡터 (장면 좌표)
+ * @returns 방향을 정할 수 없으면 `false` — `out` 은 그대로다
+ */
+export function computeMutualLockQuaternion(
+  toPartner: Vector3,
+  pole: Vector3,
+  tmpPrime: Vector3,
+  tmpEast: Vector3,
+  out: Quaternion,
+): boolean {
+  pole.scaleToRef(-Vector3.Dot(toPartner, pole), tmpPrime);
+  tmpPrime.addInPlace(toPartner);
+  const equatorial = tmpPrime.length();
+  if (!(equatorial > toPartner.length() * LOCK_MIN_EQUATORIAL_RATIO)) return false;
+  tmpPrime.scaleInPlace(1 / equatorial);
+  Vector3.CrossToRef(tmpPrime, pole, tmpEast);
+  Quaternion.RotationQuaternionFromAxisToRef(tmpPrime, pole, tmpEast, out);
+  return true;
 }

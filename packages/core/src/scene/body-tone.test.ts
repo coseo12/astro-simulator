@@ -7,6 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { getSolarSystem } from '../ephemeris/solar-system-loader.js';
+import { PLUTO_TINTS } from './pluto-surface.js';
 import {
   BODY_SUN_LAMBERT_MIX,
   BODY_TONE_GLSL,
@@ -205,6 +206,22 @@ describe('#1445 §4-1 포화 상한의 전제 — 표면 색 최댓값 ≤ 1.15'
           maxima[body.id] = Math.max(...[base, rgb(p.accentA), rgb(p.accentB)].map(maxChannel));
           break;
         }
+        case SurfaceType.Pluto: {
+          // 결 노이즈는 색마다 진폭이 다르다 — 모든 색에 가장 큰 밝은 쪽 진폭 (0.35) 을 걸어 위로 어림한다.
+          // 어두운 지대는 진폭이 크지만 (1.85 배) 색 배율이 0.36 이라 여기 들지 않는다.
+          const tinted = (t: Rgb): number =>
+            maxChannel([base[0] * t[0], base[1] * t[1], base[2] * t[2]]);
+          const { midLatitude, north, pale, sputnik } = PLUTO_TINTS;
+          maxima[body.id] = Math.max(
+            ...[midLatitude, north, pale].map((t) => tinted(t) * 1.35),
+            tinted(sputnik) * 1.04,
+          );
+          break;
+        }
+        case SurfaceType.Charon:
+          // 결 진폭 최대 `1 + (0.5 + 0.5) × 0.6`. 붉은 얼룩은 모든 채널이 base 보다 어둡다.
+          maxima[body.id] = maxChannel(base) * 1.6;
+          break;
         case SurfaceType.Plain:
           maxima[body.id] = maxChannel(base);
           break;

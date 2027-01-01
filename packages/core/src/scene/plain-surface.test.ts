@@ -27,6 +27,7 @@ import { enableLogarithmicDepth } from './log-depth.js';
 import { createSolarSystemScene, type SolarSystemSceneHandles } from './solar-system-scene.js';
 import {
   createProceduralPlanetMaterial,
+  FADING_SURFACE_TYPES,
   resolveSurfaceType,
   SurfaceType,
 } from './procedural-planet-shader.js';
@@ -116,7 +117,7 @@ describe('#1445 단색 천체 — material.alpha 가 셰이더 출력 불투명�
     const scene = makeEngineScene();
     createProceduralPlanetMaterial(
       scene,
-      getSolarSystem().bodies.find((b) => b.id === 'pluto')!,
+      getSolarSystem().bodies.find((b) => b.id === 'ceres')!,
       'm',
     );
     const source = Object.entries(Effect.ShadersStore)
@@ -130,26 +131,29 @@ describe('#1445 단색 천체 — material.alpha 가 셰이더 출력 불투명�
     ]);
   });
 
-  it('전 body — alpha 를 바꾼 바로 그 bind 에서 단색은 alpha, 나머지 타입은 1 이 올라간다', () => {
+  it('전 body — alpha 를 바꾼 바로 그 bind 에서 단색 · 명왕성 · 카론은 alpha, 나머지 타입은 1 이 올라간다', () => {
     const scene = makeEngineScene();
     const handles = createSolarSystemScene(scene, { initialJulianDate: T_JD, surfaceDetail: true });
     disposers.unshift(() => handles.dispose());
-    let plain = 0;
-    let patterned = 0;
+    expect(FADING_SURFACE_TYPES).toEqual(
+      new Set([SurfaceType.Plain, SurfaceType.Pluto, SurfaceType.Charon]),
+    );
+    let fading = 0;
+    let opaque = 0;
     for (const body of getSolarSystem().bodies) {
       const type = resolveSurfaceType(body);
       if (type === null) continue;
       const mesh = handles.meshes.get(body.id)!;
-      const isPlain = type === SurfaceType.Plain;
-      if (isPlain) plain += 1;
-      else patterned += 1;
+      const fades = FADING_SURFACE_TYPES.has(type);
+      if (fades) fading += 1;
+      else opaque += 1;
       for (const alpha of [0, 0.25, 1]) {
         (mesh.material as ShaderMaterial).alpha = alpha;
-        expect(uploadedOpacity(mesh), `${body.id} alpha ${alpha}`).toBe(isPlain ? alpha : 1);
+        expect(uploadedOpacity(mesh), `${body.id} alpha ${alpha}`).toBe(fades ? alpha : 1);
       }
     }
-    expect(plain).toBeGreaterThan(0);
-    expect(patterned).toBeGreaterThan(0);
+    expect(fading).toBeGreaterThan(0);
+    expect(opaque).toBeGreaterThan(0);
   });
 });
 
@@ -242,7 +246,7 @@ describe('#1445 단색 변형 — 무늬 구간을 컴파일하지 않고 광원
 
   it('단색은 노이즈 · 타입 분기 · 마스크 샘플이 없고, 무늬 타입은 그대로 갖는다', async () => {
     const scene = makePreprocessingScene();
-    expect((await compiledLines(scene, 'pluto')).filter((l) => PATTERN_ONLY.test(l))).toEqual([]);
+    expect((await compiledLines(scene, 'ceres')).filter((l) => PATTERN_ONLY.test(l))).toEqual([]);
     for (const id of ['earth', 'saturn', 'moon']) {
       const patterned = await compiledLines(scene, id);
       for (const type of Object.values(SurfaceType).filter((v) => typeof v === 'number')) {
@@ -254,7 +258,7 @@ describe('#1445 단색 변형 — 무늬 구간을 컴파일하지 않고 광원
 
   it('단색 소스는 무늬 소스에서 줄을 뺀 것뿐이다 — 광원 · 식 그림자 · 곡선 · 출력 · depth 를 따로 쓰지 않는다', async () => {
     const scene = makePreprocessingScene();
-    const plain = await compiledLines(scene, 'pluto');
+    const plain = await compiledLines(scene, 'ceres');
     const patterned = await compiledLines(scene, 'earth');
     // 부분 수열 판정 — 단색에만 있는 줄 (식 복제 · 별도 분기) 이나 순서가 바뀐 줄이 있으면 남는다.
     let at = 0;
@@ -296,8 +300,8 @@ describe('#1445 단색 변형 — 무늬 구간을 컴파일하지 않고 광원
       expect(mesh.material!.isReadyForSubMesh(mesh, subMesh), name).toBe(true);
       return subMesh.effect;
     };
-    expect(effectOf('pluto-lod-mid')).toBe(effectOf('pluto'));
+    expect(effectOf('ceres-lod-mid')).toBe(effectOf('ceres'));
     expect(effectOf('earth-lod-mid')).toBe(effectOf('earth'));
-    expect(effectOf('pluto')).not.toBe(effectOf('earth'));
+    expect(effectOf('ceres')).not.toBe(effectOf('earth'));
   });
 });
