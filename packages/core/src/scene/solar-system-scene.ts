@@ -2486,7 +2486,7 @@ export function createSolarSystemScene(
   });
 
   // Newton / Barnes-Hut / WebGPU 경로 — 세 엔진 모두 동일 advance/positions 인터페이스 (positions는
-  // WebGPU의 경우 마지막 readback 캐시 — 1-frame 지연 허용).
+  // WebGPU의 경우 마지막 readback 캐시 — 몇 프레임 지연 허용).
   let activeEngine: PhysicsEngineKind = physicsEngine;
   let newtonEngine: MoonSafeNBodyEngine | WebGpuNBodyEngine | null = null;
   // #1370 척도 불변식 (ADR `20261023-1370` §결정 P 진입점 1): `currentJd` · `newtonLastJd` 는 **TT**, `currentClockJd` 는

@@ -7,6 +7,7 @@
  * 한계
  * ----
  * - WGSL f32 정밀도. 행성 SI 좌표(~1e11 m)에서 ~10km 단위 손실. 시각화 충분.
+ *   한 프레임의 이동이 그보다 짧으면 반올림으로 사라진다 — 실시간 (1초에 1초) 재생에서는 행성이 움직이지 않는다.
  * - `positions()`는 **마지막 readback 캐시**를 반환 (몇 프레임 지연 가능).
  *   GPU readback이 비동기라 sync API와 호환을 위함. 마지막 `advance` 의 결과가 도착하면 `onSettled` 로 알린다.
  * - 위성은 적분하지 않는다 — 모행성 둘레 2체 궤도를 따른다 (`MoonRails`, #1515).
@@ -33,8 +34,10 @@ import { MoonRails } from './moon-rails.js';
 import type { NBodyEngineOptions, NBodyState } from './nbody-engine.js';
 
 const DEFAULT_MAX_SUB_DT_SECONDS = 86_400; // 1일
-/** 셰이더 컴파일이 끝났는지 다시 보는 간격. */
-const SHADER_READY_POLL_MS = 16;
+/** 셰이더 컴파일이 끝났는지 다시 보거나, 남은 걸음을 이어 가는 간격. */
+const RESUME_DELAY_MS = 16;
+/** 한 번에 넣는 걸음 수의 상한 (하루 간격으로 10년). 수백 년을 한꺼번에 넣으면 GPU 가 화면까지 붙든다. */
+const MAX_SUBSTEPS_PER_BATCH = 3_650;
 
 export interface WebGpuEngineOptions extends NBodyEngineOptions {
   /** softening (m). 기본 1km. */
@@ -77,8 +80,9 @@ export class WebGpuNBodyEngine {
   /** `positions()` 의 결과. 위치나 시각이 바뀌면 `null`. */
   private composed: Float64Array | null = null;
   private elapsedSeconds = 0;
-  /** 셰이더가 준비되기 전에 요청된 시간. Babylon 은 준비 전의 dispatch 를 조용히 버린다. */
+  /** 요청받고 아직 적분하지 않은 시간. Babylon 은 셰이더가 준비되기 전의 dispatch 를 조용히 버린다. */
   private waitingSeconds = 0;
+  private resumeScheduled = false;
   private started = false;
   private reading = false;
   private readStale = false;
@@ -154,11 +158,12 @@ export class WebGpuNBodyEngine {
   private integrateWaiting(): void {
     if (this.disposed || this.waitingSeconds === 0) return;
     if (!this.shadersReady()) {
-      setTimeout(() => this.integrateWaiting(), SHADER_READY_POLL_MS);
+      this.scheduleResume();
       return;
     }
-    const dtSeconds = this.waitingSeconds;
-    this.waitingSeconds = 0;
+    const batchLimit = MAX_SUBSTEPS_PER_BATCH * this.maxSubDt;
+    const dtSeconds = Math.max(-batchLimit, Math.min(batchLimit, this.waitingSeconds));
+    this.waitingSeconds -= dtSeconds;
     if (!this.started) {
       this.started = true;
       // 첫 PRE 가 읽을 초기 가속도.
@@ -172,6 +177,16 @@ export class WebGpuNBodyEngine {
       this.dispatchVv(this.vvPost, subDt);
     }
     void this.readBack();
+    if (this.waitingSeconds !== 0) this.scheduleResume();
+  }
+
+  private scheduleResume(): void {
+    if (this.resumeScheduled) return;
+    this.resumeScheduled = true;
+    setTimeout(() => {
+      this.resumeScheduled = false;
+      this.integrateWaiting();
+    }, RESUME_DELAY_MS);
   }
 
   private shadersReady(): boolean {
