@@ -222,7 +222,7 @@ uniform float flareCount;
 uniform float flareVisibility;
 
 ${SUN_NOISE_GLSL}
-// 3-옥타브 fbm (planet 셰이더와 동일 텍스트 — fbmMirror 계약).
+// 3-옥타브 fbm (planet 셰이더와 같은 식).
 float fbm(vec3 p) {
   return 0.55 * valueNoise(p) + 0.30 * valueNoise(p * 2.3) + 0.15 * valueNoise(p * 4.7);
 }
