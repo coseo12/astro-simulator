@@ -1100,6 +1100,7 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
               holdView: () => {
                 camera.inertialAlphaOffset = 0;
                 camera.inertialBetaOffset = 0;
+                camera.inertialRadiusOffset = 0;
               },
             },
           });

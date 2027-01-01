@@ -204,6 +204,12 @@ export function ThrowAim() {
       if (pointers.size === 0) rotating = false;
     };
     const onMenu = (e: Event) => e.preventDefault();
+    // 맞추는 동안 화면이 움직이면 화살표가 천체에서 떨어진다.
+    const onWheel = (e: WheelEvent) => {
+      if (!drag) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
 
     const capture = { capture: true };
     canvas.addEventListener('pointerdown', onDown, capture);
@@ -211,12 +217,14 @@ export function ThrowAim() {
     canvas.addEventListener('pointerup', onUp, capture);
     canvas.addEventListener('pointercancel', onUp, capture);
     canvas.addEventListener('contextmenu', onMenu);
+    canvas.addEventListener('wheel', onWheel, { capture: true, passive: false });
     return () => {
       canvas.removeEventListener('pointerdown', onDown, capture);
       canvas.removeEventListener('pointermove', onMove, capture);
       canvas.removeEventListener('pointerup', onUp, capture);
       canvas.removeEventListener('pointercancel', onUp, capture);
       canvas.removeEventListener('contextmenu', onMenu);
+      canvas.removeEventListener('wheel', onWheel, capture);
       cancelAnimationFrame(frame);
       if (drag) {
         whatIf.throw.aim(null);

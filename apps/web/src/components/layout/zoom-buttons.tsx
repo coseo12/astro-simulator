@@ -69,8 +69,8 @@ export function ZoomButtons() {
     targetRef.current = null;
   }, []);
 
-  // 다른 천체로 떠나는 이동을 남은 걸음이 끊지 않게 한다.
-  useEffect(() => stop, [selected, freeFly, stop]);
+  // 다른 천체로 떠나는 이동을 남은 걸음이 끊지 않게 한다. 던질 쪽을 맞추기 시작할 때도 멈춘다.
+  useEffect(() => stop, [selected, freeFly, aiming, stop]);
 
   const step = (factor: number) => {
     const range = getCameraDistanceRange?.();
