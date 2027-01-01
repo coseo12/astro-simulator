@@ -15,6 +15,7 @@ import {
   EARTH_ROTATION_ANGLE_RATE_TURNS_PER_DAY,
   J2000_JD,
 } from '@astro-simulator/shared';
+import { toSceneZ } from '../coords/scene-handedness.js';
 import type { LoadedCelestialBody } from '../ephemeris/solar-system-loader.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -172,7 +173,8 @@ export const ORBITAL_NORMAL_OFFSET = Math.PI / 2;
 // (실제 `−15°/h` — 태양이 서쪽에서 뜬다). Phase 0 실측 (#1362 코멘트 6245464331): 현재 방향 =
 // 올바른 방향 ∘ `RotX(π)`. 그래서 지구는 `tilt(ε − π/2) ∘ spin(−ERA)` 를 쓴다.
 //
-// ⚠️ **지구만 local `+Y` (표면 마스크의 북극) 가 실제 북극이다.** 장면 좌표는 데이터 (오른손 황도) 의 z 반전
+// ⚠️ **자전식을 쓰는 천체 중 지구만 local `+Y` (표면 마스크의 북극) 가 실제 북극이다.** (명왕성 · 카론은 아래 #1512 의
+// 마주 보기 식을 쓰고, 둘 다 local `+Y` 가 북극이다.) 장면 좌표는 데이터 (오른손 황도) 의 z 반전
 // `S_z` 다 (#1366 — `coords/scene-handedness.ts`, ADR `20261018-1366`). 지구의 local `+Y` 는 장면 좌표
 // `(0, sin ε, −cos ε)` = 데이터 `(0, sin ε, cos ε)` (실제 천구 북극) 를 가리킨다. 각속도 벡터는 일반 식과 같은
 // 쪽 (장면 `+Z` 쪽) 이라 공전 · 자전 감기 방향은 다른 행성과 같다. 이 quaternion 은 장면 공간 값이라 #1366
@@ -237,4 +239,53 @@ export function computeEarthOrientationQuaternion(
     tmpTilt,
   );
   tmpTilt.multiplyToRef(tmpSpin, out);
+}
+
+/**
+ * #1512 — 서로 같은 면을 마주 보는 두 천체. 명왕성과 카론은 자전 주기가 공전 주기와 같다 (둘 다 6.387일).
+ *
+ * 자전각을 시각의 함수로 따로 두지 않고 **장면 속 상대 위치에서** 구한다. 두 주기를 따로 계산하면 장면의 카론 공전과
+ * 조금씩 어긋나 (연 약 3.4°) 하트가 카론 쪽으로 돌아가 버린다.
+ */
+export const MUTUAL_LOCK_PAIR = { primaryId: 'pluto', satelliteId: 'charon' } as const;
+
+/** 위성 궤도면의 법선 (공전의 오른손 방향) 을 장면 좌표로. 마주 보는 두 천체의 북극이 이 방향이다. */
+export function orbitNormalInScene(
+  orbit: NonNullable<LoadedCelestialBody['orbit']>,
+  out: Vector3,
+): Vector3 {
+  const { inclination: i, longitudeOfAscendingNode: node } = orbit;
+  return out.set(
+    Math.sin(i) * Math.sin(node),
+    -Math.sin(i) * Math.cos(node),
+    toSceneZ(Math.cos(i)),
+  );
+}
+
+/** 상대 방향이 극축과 이보다 나란하면 (적도 성분이 이 비율 미만) 경도를 정할 수 없다. */
+const LOCK_MIN_EQUATORIAL_RATIO = 1e-3;
+
+/**
+ * #1512 — 경도 0° 가 상대 천체를 향하는 방향 quaternion. 규약은 표면 셰이더와 같다 (local `+X` = 경도 0°,
+ * `+Y` = 북극, `+Z` = 동경 90°). 상대가 궤도면을 벗어나면 적도에 내린 방향을 쓴다.
+ *
+ * @param toPartner 상대 천체 쪽 벡터 (장면 좌표, 길이 무관)
+ * @param pole 북극 단위벡터 (장면 좌표)
+ * @returns 방향을 정할 수 없으면 `false` — `out` 은 그대로다
+ */
+export function computeMutualLockQuaternion(
+  toPartner: Vector3,
+  pole: Vector3,
+  tmpPrime: Vector3,
+  tmpEast: Vector3,
+  out: Quaternion,
+): boolean {
+  pole.scaleToRef(-Vector3.Dot(toPartner, pole), tmpPrime);
+  tmpPrime.addInPlace(toPartner);
+  const equatorial = tmpPrime.length();
+  if (!(equatorial > toPartner.length() * LOCK_MIN_EQUATORIAL_RATIO)) return false;
+  tmpPrime.scaleInPlace(1 / equatorial);
+  Vector3.CrossToRef(tmpPrime, pole, tmpEast);
+  Quaternion.RotationQuaternionFromAxisToRef(tmpPrime, pole, tmpEast, out);
+  return true;
 }

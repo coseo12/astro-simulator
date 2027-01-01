@@ -137,6 +137,11 @@ import { resolveMeshWorldVisualRadius } from './camera-controller.js';
 import { hexToColor3 } from './color-utils.js';
 import { LOG_DEPTH_FRAGMENT_WRITE_GLSL, LOG_DEPTH_VERTEX_Z_GLSL } from './log-depth.js';
 import {
+  CHARON_BRANCH_GLSL,
+  PLUTO_BRANCH_GLSL,
+  PLUTO_SURFACE_FUNCTIONS_GLSL,
+} from './pluto-surface.js';
+import {
   getOrCreateSurfaceMaskPlaceholder,
   getOrCreateSurfaceMaskTexture,
 } from './surface-mask-texture.js';
@@ -181,6 +186,10 @@ export enum SurfaceType {
    * 같은 소스를 쓰고, 무늬 구간만 `PLAIN_SURFACE_DEFINE` 으로 컴파일에서 뺀다.
    */
   Plain = 7,
+  /** 명왕성 — 경위도로 놓은 하트 · 적갈색 띠 · 누런 북극. #1512 (`pluto-surface.ts`). */
+  Pluto = 8,
+  /** 카론 — 잿빛 표면 + 북극의 붉은 얼룩. #1512 (`pluto-surface.ts`). */
+  Charon = 9,
 }
 
 /**
@@ -192,7 +201,7 @@ export enum SurfaceType {
  * 무늬는 테이블에 등록한 body 만 갖는다 (명시적 opt-in).
  *
  * 등록 집합 = 아래 테이블의 키 (#756 의 earth · mars · jupiter · moon + #1274 의 uranus · neptune +
- * #1419 의 mercury · callisto · ganymede · io · europa · saturn).
+ * #1419 의 mercury · callisto · ganymede · io · europa · saturn + #1512 의 pluto · charon).
  * 확장 = 데이터 추가가 아닌 **상수 1줄 추가** (R-Phase). 밴드 타입 (`BAND_SURFACE_TYPES`) 으로
  * 등록하면 `SURFACE_BAND_PARAMS_BY_BODY` 행도 함께 있어야 한다 (불변식 — 없으면 throw).
  */
@@ -212,6 +221,9 @@ export const SURFACE_TYPE_BY_BODY: Readonly<Record<string, SurfaceType>> = {
   io: SurfaceType.Volcanic,
   europa: SurfaceType.Icy,
   saturn: SurfaceType.IceGiant,
+  // #1512 (ADR `20270101-1512`) — 지형 위치는 `pluto-surface.ts` 의 경위도 표가 정한다.
+  pluto: SurfaceType.Pluto,
+  charon: SurfaceType.Charon,
 };
 
 /**
@@ -1012,6 +1024,16 @@ const SHADER_NAME = 'proceduralPlanet';
 const PLAIN_SURFACE_DEFINE = 'SURFACE_PLAIN';
 
 /**
+ * LOD 전환의 투명도를 화면에 반영하는 타입. 명왕성 · 카론은 단색이던 때 (#1445) 의 동작을 그대로 잇는다 — 빼면 포커스
+ * 직후 화면 전체가 천체 색으로 번쩍이던 결함이 돌아온다.
+ */
+export const FADING_SURFACE_TYPES: ReadonlySet<SurfaceType> = new Set([
+  SurfaceType.Plain,
+  SurfaceType.Pluto,
+  SurfaceType.Charon,
+]);
+
+/**
  * GLSL vertex shader — local position (절차 생성 기준) + world normal (광원 기준) 을 fragment 로 전달.
  *
  * **vLocalPos = local 구면 좌표** — 절차 패턴(대륙/밴드/크레이터)의 기준. tier scale / floating-origin
@@ -1159,7 +1181,7 @@ varying float vFragmentDepth;
 
 uniform vec3 baseColor;
 uniform int uSurfaceType;
-// #1445 — LOD 전환 불투명도. 단색 (plain) 만 material.alpha 를 받고 나머지 타입은 항상 1 이다 (배선부 주석).
+// #1445 — LOD 전환 불투명도. FADING_SURFACE_TYPES 만 material.alpha 를 받고 나머지 타입은 항상 1 이다 (배선부 주석).
 uniform float fadeOpacity;
 uniform float rockyContrast;
 uniform float desertDetail;
@@ -1316,6 +1338,7 @@ float valueNoise(vec3 p) {
 float fbm(vec3 p) {
   return 0.55 * valueNoise(p) + 0.30 * valueNoise(p * 2.3) + 0.15 * valueNoise(p * 4.7);
 }
+${PLUTO_SURFACE_FUNCTIONS_GLSL}
 #endif
 
 void main(void) {
@@ -1529,6 +1552,8 @@ void main(void) {
     }
     ic = mix(ic, patternAccentB, lineae * 0.85);
     col = ic;
+  } else if (uSurfaceType == 8) {${PLUTO_BRANCH_GLSL}
+  } else if (uSurfaceType == 9) {${CHARON_BRANCH_GLSL}
   }
 #endif
   // plain (7) 은 분기가 없다 — col = baseColor 가 그대로 남는다 (#1445 결정 6). 위 구간 전체를 컴파일에서 뺀다.
@@ -1865,12 +1890,12 @@ export function createProceduralPlanetMaterial(
   const c = hexToColor3(hex);
   material.setColor3('baseColor', c);
   material.setInt('uSurfaceType', surfaceType);
-  // #1445 — LOD 전환 200 ms 의 `material.alpha` 를 단색 천체에만 반영한다. 포커스를 옮긴 직후 카메라는 천체
+  // #1445 — LOD 전환 200 ms 의 `material.alpha` 를 `FADING_SURFACE_TYPES` 에만 반영한다. 포커스를 옮긴 직후 카메라는 천체
   // 표면 바로 앞 (반경의 1.05 배) 이라, 불투명하게 시작하면 화면 전체가 천체 색으로 번쩍인다. 무늬 있는 타입은
   // 종전대로 1 이다 — 지구는 전환 중 구름과 같은 투명 큐에서 정렬된다 (`cloud-layer.ts` HOST_FAMILY_RANK).
   // 정착 상태는 alpha 1 이라 `needAlphaBlending()` 이 false 인 불투명 경로 그대로다.
   material.setFloat('fadeOpacity', 1);
-  if (surfaceType === SurfaceType.Plain) {
+  if (FADING_SURFACE_TYPES.has(surfaceType)) {
     // effect 에 직접 쓴다 — `material.setFloat` 은 bind 때 이미 올라간 뒤라 한 프레임 늦고, 막으려는 것이 첫 프레임이다.
     material.onBindObservable.add(() => {
       material.getEffect()?.setFloat('fadeOpacity', material.alpha);
@@ -2319,10 +2344,14 @@ export function surfaceColorMirror(
     r = bx * scale;
     g = by * scale;
     b = bz * scale;
-  } else if (PATTERN_SURFACE_TYPES.has(surfaceType)) {
+  } else if (
+    PATTERN_SURFACE_TYPES.has(surfaceType) ||
+    surfaceType === SurfaceType.Pluto ||
+    surfaceType === SurfaceType.Charon
+  ) {
     // 조용히 baseColor 를 돌려주면 「미러 = GLSL」 로 오독된다 — 범위 밖임을 명시한다.
     throw new Error(
-      `[surfaceColorMirror] 패턴 타입 (${surfaceType}) 은 미러 범위 밖이다 (#1419 — GLSL 분기 5 · 6 미러 없음)`,
+      `[surfaceColorMirror] 표면 타입 (${surfaceType}) 은 미러 범위 밖이다 (#1419 · #1512 — GLSL 분기 5 · 6 · 8 · 9 미러 없음)`,
     );
   }
 
