@@ -178,14 +178,16 @@ describe('#1428 PR2 — 태양 플레어 장면 통합', () => {
     expect(sunUniforms(f)._floats.activityVisibility).toBe(1);
   });
 
-  it('#1519 — 정지한 채 시점을 한 바퀴 돌리면 보이는 흑점과 개수가 따라 바뀐다', () => {
+  it('#1519 — 정지한 채 위 · 아래에서 시점을 한 바퀴씩 돌리면 보이는 흑점과 개수가 따라 바뀐다', () => {
     const f = makeScene({ sunspots: true });
     f.handles.updateAt(JD_FLARES);
     const camera = f.scene.activeCamera as ArcRotateCamera;
     const seen = new Set<string>();
     const counts = new Set<number>();
-    for (let k = 0; k < 8; k++) {
+    for (let k = 0; k < 16; k++) {
       camera.alpha = (k * Math.PI) / 4;
+      // 한 높이에서만 돌면 반대쪽 극 가까이의 흑점은 지평선 너머에 남는다.
+      camera.beta = k < 8 ? Math.PI / 3 : (2 * Math.PI) / 3;
       camera.getViewMatrix(true);
       f.handles.runFramePass();
       const u = sunUniforms(f);
