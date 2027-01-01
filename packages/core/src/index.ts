@@ -96,6 +96,10 @@ export type { OrbitPositionBody } from './physics/orbit-elements-at.js';
 // 가져 모듈 그래프 영향이 위 `kepler.ts` 와 같다. exports field 불변.
 export { clockJdToTt, ttJdToClock, ttMinusClockSeconds } from './time/delta-t.js';
 
+// #1509 — 던진 천체의 자리 · 색. 샌드박스 상태 저장소가 SSR 평가 대상이라 위 #402 와 같은 이유로 직접 내보낸다.
+export { THROWN_BODY_COLORS, THROWN_BODY_IDS } from './physics/thrown-bodies.js';
+export type { ThrownBodyId } from './physics/thrown-bodies.js';
+
 // #845 — GpuTier / LodLevel 루트 type re-export.
 //
 // `./render` 는 package.json exports sub-path 미등재 (#402 exports 불변 가드 — 신규 sub-path

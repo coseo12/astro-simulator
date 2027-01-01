@@ -1090,6 +1090,17 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
               orbitOf: solar.getWhatIfOrbit,
               elapsedDays: solar.getWhatIfElapsedDays,
               isViewResetting: () => controller.isResetting,
+              throw: solar.whatIfThrow,
+              canvas,
+              // Babylon 의 마우스 · 터치 회전과 같은 식 (관성 포함) 이다.
+              rotateView: (dx, dy) => {
+                camera.inertialAlphaOffset -= dx / camera.angularSensibilityX;
+                camera.inertialBetaOffset -= dy / camera.angularSensibilityY;
+              },
+              holdView: () => {
+                camera.inertialAlphaOffset = 0;
+                camera.inertialBetaOffset = 0;
+              },
             },
           });
         }

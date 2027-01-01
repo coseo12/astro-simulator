@@ -34,11 +34,13 @@ import {
   rescaleMoonVelocities,
 } from '../physics/moon-safe-engine.js';
 import {
-  PASSING_STAR_ID,
   WhatIfExperiment,
   type WhatIfOrbit,
+  type ThrowPrediction,
+  type ThrowSpec,
   type WhatIfSetup,
 } from '../physics/what-if-experiment.js';
+import type { ThrownBodyId } from '../physics/thrown-bodies.js';
 import { createWhatIfView, type WhatIfViewHandles } from './what-if-view.js';
 import { WebGpuNBodyEngine } from '../physics/webgpu-nbody-engine.js';
 import { isWebGpuEngine, WebGpuUnavailableError } from '../gpu/index.js';
@@ -297,6 +299,19 @@ export const SUN_DIFFUSE_RGB = { r: 1, g: 1, b: 1 } as const;
 export const AMBIENT_SKY_COLOR_RGB = { r: 1, g: 1, b: 1 } as const;
 export const AMBIENT_UP_DIR = { x: 0, y: 1, z: 0 } as const;
 
+/** #1509 — 샌드박스 「행성 던지기」 의 장면 조작. 위치 · 속도는 태양 기준 [m · m/s]. */
+export interface WhatIfThrowHandles {
+  /** 캔버스의 한 점 [CSS px] 이 가리키는 황도면 위의 위치. 황도면을 보고 있지 않으면 `null`. */
+  pointAt: (xPx: number, yPx: number) => Vec3Double | null;
+  /** 던지면 어떻게 될지 계산해 점선으로 그린다 (`null` = 지운다). */
+  aim: (spec: ThrowSpec | null) => ThrowPrediction | null;
+  launch: (spec: ThrowSpec, radiusPx: number) => void;
+  /** 던진 천체와 그 길을 지운다. */
+  remove: (id: ThrownBodyId) => void;
+  /** 던진 천체가 태양에 떨어졌다. */
+  hasFallen: (id: ThrownBodyId) => boolean;
+}
+
 export interface SolarSystemSceneHandles {
   /** id → 메쉬 */
   meshes: Map<string, Mesh>;
@@ -321,6 +336,8 @@ export interface SolarSystemSceneHandles {
   getWhatIfOrbit: (bodyId: string) => WhatIfOrbit | null;
   /** 실험을 건 뒤 지난 날수. 실험이 없으면 `null`. */
   getWhatIfElapsedDays: () => number | null;
+  /** #1509 — 「행성 던지기」. 실험이 걸려 있지 않으면 아무 일도 하지 않는다. */
+  whatIfThrow: WhatIfThrowHandles;
   /** 궤도선 가시성 토글 */
   setOrbitLinesVisible: (visible: boolean) => void;
   /**
@@ -3716,24 +3733,25 @@ export function createSolarSystemScene(
       }
       n += 1;
     }
-    if (whatIf?.view.star && cam) {
-      const star = whatIf.view.star;
-      const p = star.position;
-      projectToScreen(p.x, p.y, p.z, vpArr, cssWidth, cssHeight, screenPointScratch);
-      const { x, y, inFront } = screenPointScratch;
-      const cameraDistance = Vector3.Distance(cam, p);
+    if (whatIf && cam) {
       const perPx = (2 * Math.tan((scene.activeCamera?.fov ?? 0.8) / 2)) / cssHeight;
-      bodyScreenInfo[n] = {
-        id: PASSING_STAR_ID,
-        x,
-        y,
-        radius: star.scaling.x / Math.max(cameraDistance * perPx, Number.MIN_VALUE),
-        inFront,
-        onScreen: inFront && isInsideViewport(x, y, cssWidth, cssHeight),
-        cameraDistance,
-        embeddedInParent: false,
-      };
-      n += 1;
+      for (const { id, mesh } of whatIf.view.markers) {
+        const p = mesh.position;
+        projectToScreen(p.x, p.y, p.z, vpArr, cssWidth, cssHeight, screenPointScratch);
+        const { x, y, inFront } = screenPointScratch;
+        const cameraDistance = Vector3.Distance(cam, p);
+        bodyScreenInfo[n] = {
+          id,
+          x,
+          y,
+          radius: mesh.scaling.x / Math.max(cameraDistance * perPx, Number.MIN_VALUE),
+          inFront,
+          onScreen: inFront && isInsideViewport(x, y, cssWidth, cssHeight),
+          cameraDistance,
+          embeddedInParent: false,
+        };
+        n += 1;
+      }
     }
     if (bodyScreenInfo.length > n) bodyScreenInfo.length = n;
     return bodyScreenInfo;
@@ -3850,7 +3868,11 @@ export function createSolarSystemScene(
    */
   const placeByExperiment = (ttJd: number, { experiment, view }: NonNullable<typeof whatIf>) => {
     updateAtKepler(ttJd);
+    const thrown = experiment.thrownIds;
     experiment.advanceTo(ttJd, view.sample);
+    for (const id of thrown) {
+      if (experiment.hasFallen(id)) view.removeThrown(id, true);
+    }
     const shift = new Map<string, MutVec3>();
     for (const { id, position } of experiment.bodies) {
       const world = worldPositions.get(id);
@@ -4133,6 +4155,7 @@ export function createSolarSystemScene(
           system,
           experiment,
           highlightId: request.highlightId,
+          highlightPath: request.setup.kind !== 'throw',
           starRadiusMeters: sun.radius * bodyScale('sun'),
           frameProvider: () => bodyFrame,
         }),
@@ -4149,6 +4172,44 @@ export function createSolarSystemScene(
   const getWhatIfOrbit: SolarSystemSceneHandles['getWhatIfOrbit'] = (bodyId) =>
     whatIf?.experiment.orbitOf(bodyId) ?? null;
   const getWhatIfElapsedDays = () => whatIf?.experiment.elapsedDays ?? null;
+  const whatIfThrow: WhatIfThrowHandles = {
+    pointAt: (xPx, yPx) => {
+      const camera = scene.activeCamera;
+      const engine = scene.getEngine();
+      if (!camera) return null;
+      const scaling = engine.getHardwareScalingLevel();
+      const height = engine.getRenderHeight() * scaling;
+      const perPx = (2 * Math.tan(camera.fov / 2)) / height;
+      const right = (xPx - (engine.getRenderWidth() * scaling) / 2) * perPx;
+      const up = (height / 2 - yPx) * perPx;
+      const ray = camera
+        .getDirection(Vector3.Forward())
+        .add(camera.getDirection(Vector3.Right()).scale(right))
+        .add(camera.getDirection(Vector3.Up()).scale(up));
+      const { originX, originY, originZ, scale } = bodyFrame;
+      const from = camera.globalPosition;
+      const t = (toSceneZ(-originZ * scale) - from.z) / ray.z;
+      if (!(t > 0) || !Number.isFinite(t)) return null;
+      return [(from.x + ray.x * t) / scale + originX, (from.y + ray.y * t) / scale + originY, 0];
+    },
+    aim: (spec) => {
+      if (!whatIf) return null;
+      const prediction = spec && whatIf.experiment.predict(spec);
+      whatIf.view.showAim(spec && prediction && { id: spec.id, path: prediction.path });
+      return prediction;
+    },
+    launch: (spec, radiusPx) => {
+      if (!whatIf) return;
+      whatIf.view.showAim(null);
+      whatIf.experiment.throwBody(spec);
+      whatIf.view.addThrown(spec.id, radiusPx);
+    },
+    remove: (id) => {
+      whatIf?.experiment.remove(id);
+      whatIf?.view.removeThrown(id, false);
+    },
+    hasFallen: (id) => whatIf?.experiment.hasFallen(id) ?? false,
+  };
   disposables.push({ dispose: endWhatIf });
 
   /**
@@ -4207,6 +4268,7 @@ export function createSolarSystemScene(
     setWhatIfExperiment,
     getWhatIfOrbit,
     getWhatIfElapsedDays,
+    whatIfThrow,
     setStarfieldVisible,
     setCloudsVisible,
     setNightLightsVisible,

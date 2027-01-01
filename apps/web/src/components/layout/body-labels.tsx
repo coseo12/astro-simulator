@@ -18,6 +18,7 @@ import {
 } from '@/core/sim-context';
 import { CONSTELLATION_LABEL_KIND, layoutLabels, type LabelCandidate } from '@/lib/label-layout';
 import { getExperiment } from '@/lib/sandbox/experiments';
+import { THROW_ID } from '@/lib/sandbox/throw';
 import { useSandboxStore } from '@/store/sandbox-store';
 import { useSimStore } from '@/store/sim-store';
 
@@ -72,12 +73,14 @@ interface LabelBody {
   parentId: string | null;
 }
 
-/** 겹칠 때 먼저 보일 천체 — 선택한 천체, 샌드박스에서는 실험의 주인공 (#1501). */
+/** 겹칠 때 먼저 보일 천체 — 선택한 천체, 샌드박스에서는 실험의 주인공 (#1501) 이나 마지막에 던진 천체 (#1509). */
 const priorityLabelId = () => {
   const { mode, selectedBodyId } = useSimStore.getState();
-  return mode === 'sandbox'
-    ? getExperiment(useSandboxStore.getState().experimentId).subject.id
-    : selectedBodyId;
+  if (mode !== 'sandbox') return selectedBodyId;
+  const { experimentId, thrown } = useSandboxStore.getState();
+  return experimentId === THROW_ID
+    ? (thrown.at(-1)?.id ?? 'earth')
+    : getExperiment(experimentId).subject.id;
 };
 
 /** #1501 — 샌드박스의 떠돌이별 이름표. */
@@ -149,10 +152,18 @@ export function BodyLabels({
         .map((b) => ({ id: b.id, nameKo: b.nameKo, kind: b.kind, parentId: b.parentId ?? null })),
     [],
   );
-  // #1501 — 샌드박스는 태양 · 행성 · 떠돌이별만 다룬다.
+  const thrown = useSandboxStore((s) => s.thrown);
+  // #1501 — 샌드박스는 태양 · 행성 · 떠돌이별 · 던진 천체 (#1509) 만 다룬다.
   const bodies = useMemo(
-    () => (sandbox ? [...allBodies.filter(isSunOrPlanet), PASSING_STAR_LABEL] : allBodies),
-    [allBodies, sandbox],
+    () =>
+      sandbox
+        ? [
+            ...allBodies.filter(isSunOrPlanet),
+            PASSING_STAR_LABEL,
+            ...thrown.map((t) => ({ id: t.id, nameKo: t.name, kind: 'planet', parentId: null })),
+          ]
+        : allBodies,
+    [allBodies, sandbox, thrown],
   );
 
   if (!visible || getScreenInfo === null) return null;
@@ -374,6 +385,10 @@ function BodyLabelsLayer({
             // #1501 — 샌드박스는 전체 보기에서만 실험한다.
             if (useSimStore.getState().mode === 'sandbox') return;
             sendCommand({ type: 'focusOn', bodyId: b.id });
+          }}
+          // #1509 — 「행성 던지기」 는 오른쪽 버튼으로 시점을 돌린다.
+          onContextMenu={(e) => {
+            if (useSimStore.getState().mode === 'sandbox') e.preventDefault();
           }}
           // 휠은 캔버스로 — 같은 좌표 · 델타로 재발행한다 (Babylon 은 캔버스의 `wheel` 을 듣는다).
           onWheel={(e) =>

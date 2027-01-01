@@ -3,7 +3,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { AU, GRAVITATIONAL_CONSTANT } from '@astro-simulator/shared';
 import { getSolarSystem } from '../ephemeris/solar-system-loader.js';
 import { sampleOrbitEllipseAu } from './orbit-summary.js';
-import { PASSING_STAR_ID, WhatIfExperiment, type WhatIfSetup } from './what-if-experiment.js';
+import {
+  PASSING_STAR_ID,
+  WhatIfExperiment,
+  type ThrowSpec,
+  type WhatIfSetup,
+} from './what-if-experiment.js';
 
 const system = getSolarSystem();
 const JD = 2_461_405;
@@ -110,5 +115,92 @@ describe('sampleOrbitEllipseAu', () => {
       );
       expect(nearest).toBeLessThan(r * 0.01);
     }
+  });
+});
+
+/** #1509 — 「행성 던지기」. */
+describe('던진 천체', () => {
+  const EARTH_KG = 5.97e24;
+  const STAR_KG = 0.2 * 1.98892e30;
+  const mu = GRAVITATIONAL_CONSTANT * system.bodies.find((b) => b.id === 'sun')!.mass;
+  /** 태양에서 `au` 떨어진 곳에서 둥근 궤도 빠르기의 `factor` 배로 옆으로 던진다. */
+  const spec = (au: number, factor: number, massKg = EARTH_KG): ThrowSpec => ({
+    id: 'thrown-1',
+    massKg,
+    position: [-au * AU, 0, 0],
+    velocity: [0, -Math.sqrt(mu / (au * AU)) * factor, 0],
+  });
+
+  it.each([
+    [1.3, 1.1, EARTH_KG],
+    [0.6, 0.8, EARTH_KG],
+    [2, 0.5, EARTH_KG],
+    [1.3, 0.3, EARTH_KG],
+    [1.3, 1, STAR_KG],
+  ])('점선과 실제로 날아간 길이 0.01 AU 안에서 같다 — %d AU · %d배 · %d kg', (au, factor, kg) => {
+    const e = start({ kind: 'throw' });
+    const s = spec(au, factor, kg);
+    const { path, orbit, falls } = e.predict(s);
+    expect(falls).toBe(false);
+    e.throwBody(s);
+    const days = Math.min(1_100, orbit.periodYears * 365.25);
+    let worst = 0;
+    for (let k = 1; k <= 220; k += 1) {
+      e.advanceTo(JD + (days * k) / 220);
+      const p = e.bodies.find((b) => b.id === 'thrown-1')!.position;
+      worst = Math.max(worst, Math.hypot(...p.map((v, c) => v / AU - path[3 * k + c]!)));
+    }
+    expect(worst).toBeLessThan(0.01);
+  });
+
+  it('계산해 보기만 해서는 실험이 바뀌지 않는다', () => {
+    const e = start({ kind: 'throw' });
+    const before = structuredClone(e.bodies);
+    e.predict(spec(1.3, 1, STAR_KG));
+    expect(e.bodies).toEqual(before);
+    expect(e.thrownIds).toEqual([]);
+  });
+
+  it('멈춘 채 놓으면 태양에 떨어져 사라진다', () => {
+    const e = start({ kind: 'throw' });
+    const s = spec(1, 0);
+    expect(e.predict(s).falls).toBe(true);
+    e.throwBody(s);
+    // 자유낙하 시간 = 원궤도 주기 / (4√2) ≈ 64.6일.
+    e.advanceTo(JD + 64);
+    expect(e.thrownIds).toEqual(['thrown-1']);
+    e.advanceTo(JD + 66);
+    expect(e.thrownIds).toEqual([]);
+    expect(e.orbitOf('thrown-1')).toBeNull();
+    expect(e.hasFallen('thrown-1')).toBe(true);
+    expect(e.orbitOf('earth')!.now.semiMajorAxisAu).toBeCloseTo(1, 1);
+  });
+
+  it('빼면 사라지고, 다시 던지면 같은 자리에서 시작한다', () => {
+    const e = start({ kind: 'throw' });
+    e.throwBody(spec(1.3, 1));
+    e.throwBody({ ...spec(2, 1), id: 'thrown-2' });
+    e.advanceTo(JD + 30);
+    e.remove('thrown-1');
+    expect(e.thrownIds).toEqual(['thrown-2']);
+    e.remove('earth');
+    expect(e.orbitOf('earth')).not.toBeNull();
+    e.throwBody(spec(1.3, 1));
+    expect(e.orbitOf('thrown-1')!.now.distanceAu).toBeCloseTo(1.3);
+  });
+
+  it('작은 별을 지구 곁에 던지면 지구가 크게 흐트러지고, 지구만 한 행성은 지구를 흔들지 않는다', () => {
+    const shift = (massKg: number) => {
+      const e = start({ kind: 'throw' });
+      e.throwBody(spec(1.5, 1, massKg));
+      e.advanceTo(JD + 2 * 365.25);
+      const { before, now } = e.orbitOf('earth')!;
+      return (
+        Math.abs(now.semiMajorAxisAu / before!.semiMajorAxisAu - 1) +
+        Math.abs(now.eccentricity - before!.eccentricity)
+      );
+    };
+    expect(shift(EARTH_KG)).toBeLessThan(0.02);
+    expect(shift(STAR_KG)).toBeGreaterThan(0.1);
   });
 });

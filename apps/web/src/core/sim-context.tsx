@@ -7,6 +7,7 @@ import type {
   Tier,
   WhatIfOrbit,
   WhatIfSetup,
+  WhatIfThrowHandles,
 } from '@astro-simulator/core/scene';
 import type { CoreCommand } from '@astro-simulator/shared';
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
@@ -73,6 +74,14 @@ export interface WhatIfApi {
   elapsedDays: () => number | null;
   /** 카메라가 전체 보기로 돌아가는 중인가. */
   isViewResetting: () => boolean;
+  /** #1509 — 「행성 던지기」 의 장면 조작. */
+  throw: WhatIfThrowHandles;
+  /** 장면을 그리는 캔버스. */
+  canvas: HTMLCanvasElement;
+  /** 화면을 끈 만큼 [CSS px] 시점을 돌린다. 던지기에서는 끌기가 던지기라 카메라가 직접 받지 않는다. */
+  rotateView: (dx: number, dy: number) => void;
+  /** 돌던 시점을 그 자리에 세운다. */
+  holdView: () => void;
 }
 
 /**

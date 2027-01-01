@@ -78,12 +78,16 @@ export interface RibbonTrack {
 
 export interface PixelRibbonHandles {
   mesh: Mesh;
-  /** `track` 번째 선의 점을 쓴다. `alphaAt(0)` 이 첫 점, `alphaAt(1)` 이 끝 점의 불투명도다. */
+  /**
+   * `track` 번째 선의 점을 쓴다. `alphaAt(0)` 이 첫 점, `alphaAt(1)` 이 끝 점의 불투명도다. `dashPeriodAu` 를 주면 개수 대신 이
+   * 길이마다 점선 하나를 놓는다 — 길이가 제각각인 선도 점선이 고르다.
+   */
   writeTrack(
     track: number,
     points: ArrayLike<number>,
     count: number,
     alphaAt: (t: number) => number,
+    dashPeriodAu?: number,
   ): void;
   /** 쓴 점을 그래픽 메모리로 올린다. */
   commit(): void;
@@ -129,7 +133,7 @@ export function createPixelRibbon(
   const mesh = new Mesh(name, scene);
   mesh.setVerticesData('position', positions, true, 3);
   mesh.setVerticesData(TANGENT_FADE_KIND, tangents, true, 4);
-  mesh.setVerticesData(STYLE_KIND, styles, false, 3);
+  mesh.setVerticesData(STYLE_KIND, styles, true, 3);
   mesh.setVerticesData(COLOR_KIND, colors, false, 3);
   mesh.setIndices(indices);
   mesh.isPickable = false;
@@ -169,18 +173,28 @@ export function createPixelRibbon(
   applyFrame();
   const observer = scene.onBeforeRenderObservable.add(applyFrame);
 
+  let stylesChanged = false;
   return {
     mesh,
-    writeTrack: (track, points, count, alphaAt) => {
+    writeTrack: (track, points, count, alphaAt, dashPeriodAu) => {
       const first = starts[track]!;
       const { capacity } = tracks[track]!;
       const last = count - 1;
+      let length = 0;
+      if (dashPeriodAu) stylesChanged = true;
       for (let i = 0; i < capacity; i += 1) {
         // 남는 칸은 끝 점에 겹쳐 두어 그려지지 않게 한다.
         const at = Math.max(0, Math.min(i, last));
         const prev = Math.max(0, at - 1);
         const next = Math.max(0, Math.min(at + 1, last));
         const alpha = count < 2 ? 0 : alphaAt(at / last);
+        if (dashPeriodAu && i > 0 && i <= last) {
+          length += Math.hypot(
+            points[3 * i]! - points[3 * prev]!,
+            points[3 * i + 1]! - points[3 * prev + 1]!,
+            points[3 * i + 2]! - points[3 * prev + 2]!,
+          );
+        }
         for (let side = 0; side < 2; side += 1) {
           const v = (first + i) * 2 + side;
           for (let c = 0; c < 3; c += 1) {
@@ -188,12 +202,15 @@ export function createPixelRibbon(
             tangents[4 * v + c] = (points[3 * next + c] ?? 0) - (points[3 * prev + c] ?? 0);
           }
           tangents[4 * v + 3] = alpha;
+          if (dashPeriodAu) styles[3 * v + 2] = length / dashPeriodAu;
         }
       }
     },
     commit: () => {
       mesh.updateVerticesData('position', positions, false, false);
       mesh.updateVerticesData(TANGENT_FADE_KIND, tangents, false, false);
+      if (stylesChanged) mesh.updateVerticesData(STYLE_KIND, styles, false, false);
+      stylesChanged = false;
     },
     dispose: () => {
       scene.onBeforeRenderObservable.remove(observer);
