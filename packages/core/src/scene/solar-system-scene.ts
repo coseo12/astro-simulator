@@ -70,6 +70,8 @@ import {
   isSunSurfaceMaterial,
   writeSunFlareUniforms,
   writeSunspotUniformsFromSpots,
+  collectVisibleSpots,
+  SUN_ACTIVITY_CYCLES_PER_DAY,
 } from './sun-shader.js';
 import {
   SUNSPOT_MAX,
@@ -179,6 +181,7 @@ import {
 import {
   GLOW_MARKER_DEFAULT_SATELLITE_RATIO,
   resolveGlowMarker,
+  resolveGlowMarkerEmissiveScaleForColor,
   resolveGlowMarkerRestoreEmissiveScale,
 } from './glow-marker.js';
 import {
@@ -2241,21 +2244,48 @@ export function createSolarSystemScene(
   let sunspotCount = 0;
   let flareCount = 0;
   const sunspotUniforms = new Array<number>(4 * SUNSPOT_MAX).fill(0);
+  // #1519 — 그중 카메라에 보이는 것만 모은 목록. 셰이더에는 이것을 묶는다 (프레임 위상이 쓴다).
+  const visibleSpotUniforms = new Array<number>(4 * SUNSPOT_MAX).fill(0);
+  let visibleSpotCount = 0;
+  const sunViewScratch = new Vector3();
   const flareUniforms = new Array<number>(4 * MAX_SUN_FLARES).fill(0);
   const flareParamUniforms = new Array<number>(4 * MAX_SUN_FLARES).fill(0);
   const sceneSpots = createHeliographicSpots();
   const sunspotBoundMaterials = new WeakSet<object>();
   const sunspotVisibility = createSunspotVisibilityState();
   const flareVisibility = createActivityVisibilityState();
+  const sunActivityVisibility = createActivityVisibilityState();
+  /** 보이는 흑점만 모은다 — 시간 위상 (목록이 바뀜) 과 프레임 위상 (카메라가 움직임) 이 부른다. */
+  const collectVisibleSunspots = (): void => {
+    const sunMesh = meshes.get('sun');
+    const camera = scene.activeCamera;
+    let radiusOverDistance = 1;
+    if (sunMesh && camera) {
+      camera.globalPosition.subtractToRef(sunMesh.position, sunViewScratch);
+      const distance = sunViewScratch.length();
+      const radius = (bodiesById.get('sun')?.radius ?? 0) * bodyScale('sun') * bodyFrame.scale;
+      if (distance > 0 && radius > 0) {
+        radiusOverDistance = radius / distance;
+        sunViewScratch.scaleInPlace(1 / distance);
+      }
+    }
+    visibleSpotCount = collectVisibleSpots(
+      sunspotUniforms,
+      sunspotCount,
+      sunViewScratch,
+      radiusOverDistance,
+      visibleSpotUniforms,
+    );
+  };
   const bindSunspotMaterial = (material: unknown): void => {
     if (!isSunSurfaceMaterial(material)) return;
     if (!sunspotBoundMaterials.has(material)) {
-      material.setArray4('spots', sunspotUniforms);
+      material.setArray4('spots', visibleSpotUniforms);
       material.setArray4('flares', flareUniforms);
       material.setArray4('flareParams', flareParamUniforms);
       sunspotBoundMaterials.add(material);
     }
-    material.setFloat('spotCount', sunspotCount);
+    material.setFloat('spotCount', visibleSpotCount);
     material.setFloat('flareCount', flareCount);
   };
   /**
@@ -2272,17 +2302,21 @@ export function createSolarSystemScene(
     flareCount = flaresEnabled
       ? writeSunFlareUniforms(clockJd, sceneSpots, spotTotal, flareUniforms, flareParamUniforms)
       : 0;
+    collectVisibleSunspots();
     bindSunspotMaterial(meshes.get('sun')?.material);
     bindSunspotMaterial(midVariants.get('sun')?.material);
   };
   const syncSunspotMaterialFrame = (
     material: unknown,
     visibility: number,
+    activityFade: number,
     flareFade: number,
   ): void => {
     if (!isSunSurfaceMaterial(material)) return;
     if (!sunspotBoundMaterials.has(material)) bindSunspotMaterial(material);
+    material.setFloat('spotCount', visibleSpotCount);
     material.setFloat('spotVisibility', visibility);
+    material.setFloat('activityVisibility', activityFade);
     material.setFloat('flareVisibility', flareFade);
   };
 
@@ -2339,6 +2373,13 @@ export function createSolarSystemScene(
 
     if (!surfaceDetail) return;
     const visibility = stepSunspotVisibility(sunspotVisibility, currentClockJd, nowMs);
+    const activityFade = stepActivityVisibility(
+      sunActivityVisibility,
+      SUN_ACTIVITY_CYCLES_PER_DAY,
+      currentClockJd,
+      nowMs,
+    );
+    collectVisibleSunspots();
     // 플레어 계수 `c = 1/(2 · 15 분)` = 48 /일 (ADR 1428 결정 3 · 축 4) — `1h` 보임 · `1d` 감쇠.
     const flareFade = stepActivityVisibility(
       flareVisibility,
@@ -2346,8 +2387,8 @@ export function createSolarSystemScene(
       currentClockJd,
       nowMs,
     );
-    syncSunspotMaterialFrame(meshes.get('sun')?.material, visibility, flareFade);
-    syncSunspotMaterialFrame(midVariants.get('sun')?.material, visibility, flareFade);
+    syncSunspotMaterialFrame(meshes.get('sun')?.material, visibility, activityFade, flareFade);
+    syncSunspotMaterialFrame(midVariants.get('sun')?.material, visibility, activityFade, flareFade);
   };
 
   // #1341 — 궤적 trail (ADR 20261015-1341 결정 T1 ~ T10). 기본 꺼짐 — 로드 시 아무것도 만들지 않는다 (결정 T10).
@@ -3473,7 +3514,9 @@ export function createSolarSystemScene(
               // createBodyBillboard 의 non-star emissive (c×0.3) 대비 boost — "빛나는" 인상.
               // 계층값 (parent 1.6 / satellite 2.0) 은 glow-marker.ts PM 확정값 SSoT.
               const c = hexToColor3(body.colorHint?.hex ?? '#888888');
-              mat.emissiveColor = c.scale(glow.emissiveScale);
+              mat.emissiveColor = c.scale(
+                resolveGlowMarkerEmissiveScaleForColor(body.kind, glow.emissiveScale, c),
+              );
             }
           }
         } else if (wasGlow) {

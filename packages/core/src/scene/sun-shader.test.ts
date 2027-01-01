@@ -15,6 +15,8 @@ import {
   SUNSPOT_SIZE_EXAGGERATION,
   SUN_RAMP_EDGES,
   writeSunspotUniforms,
+  SUN_ACTIVITY_CYCLES_PER_DAY,
+  collectVisibleSpots,
 } from './sun-shader.js';
 import {
   SUNSPOT_MAX,
@@ -41,9 +43,10 @@ import {
   writeSunspotUniformsFromSpots,
 } from './sun-shader.js';
 import { getSolarSystem } from '../ephemeris/solar-system-loader.js';
+import { ACTIVITY_MAX_FLICKER_HZ, activityEffectiveHz } from './activity-visibility.js';
 import { hexToColor3 } from './color-utils.js';
 import { MAX_SUN_FLARES, createSunFlareList, generateSunFlares } from './sun-flares.js';
-import { heliographicToScene } from './sunspots.js';
+import { SUNSPOT_CYCLES_PER_DAY, heliographicToScene } from './sunspots.js';
 
 describe('#1519 sun-shader — 금빛 색 띠', () => {
   const HEIGHTS = Array.from({ length: 41 }, (_, i) => -0.2 + i * 0.05);
@@ -201,8 +204,10 @@ describe('#1412 sun-shader 흑점 — GLSL 정적 계약 (D10)', () => {
   });
 
   it('감쇠 가시도가 반영 · 본영 · 활동 영역 모두에 곱해진다 (가시도 0 = 흑점 없음)', () => {
-    for (const name of ['penMask', 'umbMask', 'actv'])
+    for (const name of ['penMask', 'umbMask'])
       expect(SUN_FRAGMENT_SHADER).toContain(`${name} *= spotVisibility;`);
+    // #1519 — 활동 영역은 넓어서 따로, 더 느린 재생에서 먼저 꺼진다.
+    expect(SUN_FRAGMENT_SHADER).toContain('actv *= activityVisibility;');
   });
 
   it('흑점 윤곽은 자전축에 고정한 접선 좌표로 흔든다 — 흑점이 돌아도 윤곽이 들끓지 않는다', () => {
@@ -236,6 +241,61 @@ describe('#1412 sun-shader 흑점 — 기록기 writeSunspotUniforms (결정 1 �
     const buf = new Array<number>(4 * SUNSPOT_MAX).fill(3);
     expect(writeSunspotUniforms(Number.NaN, buf)).toBe(0);
     expect(buf.every((v) => v === 0)).toBe(true);
+  });
+});
+
+describe('#1519 sun-shader — 활동 영역 감쇠 · 보이는 흑점 고르기', () => {
+  it('활동 영역은 1초에 5일까지 보이고 1초에 1달이면 꺼진다 (흑점은 둘 다 보인다)', () => {
+    const hz = (daysPerSec: number, c: number) => activityEffectiveHz(daysPerSec, 1, c);
+    expect(hz(5, SUN_ACTIVITY_CYCLES_PER_DAY)).toBeLessThan(ACTIVITY_MAX_FLICKER_HZ);
+    expect(hz(30, SUN_ACTIVITY_CYCLES_PER_DAY)).toBeGreaterThan(ACTIVITY_MAX_FLICKER_HZ);
+    expect(hz(30, SUNSPOT_CYCLES_PER_DAY)).toBeLessThan(ACTIVITY_MAX_FLICKER_HZ);
+  });
+
+  // 단위 구 위에 고르게 뿌린 점 (황금각 나선).
+  const sphere = (n: number) =>
+    Array.from({ length: n }, (_, k) => {
+      const y = 1 - (2 * (k + 0.5)) / n;
+      const r = Math.sqrt(1 - y * y);
+      const a = k * Math.PI * (3 - Math.sqrt(5));
+      return { x: r * Math.cos(a), y, z: r * Math.sin(a) };
+    });
+  const dot = (
+    a: { x: number; y: number; z: number },
+    b: { x: number; y: number; z: number },
+  ): number => a.x * b.x + a.y * b.y + a.z * b.z;
+
+  it('보이는 표면에 닿는 흑점은 하나도 버리지 않고, 뒷면 흑점은 버린다', () => {
+    const spots = new Array<number>(4 * SUNSPOT_MAX).fill(0);
+    const count = writeSunspotUniforms(2468500.5, spots);
+    expect(count).toBeGreaterThan(20);
+    const points = sphere(4000);
+    const out = new Array<number>(4 * SUNSPOT_MAX).fill(0);
+    let dropped = 0;
+    for (const view of sphere(60))
+      for (const radiusOverDistance of [1 / 1.05, 1 / 1.3, 1 / 3, 1 / 50]) {
+        const n = collectVisibleSpots(spots, count, view, radiusOverDistance, out);
+        dropped += count - n;
+        const kept = new Set<string>();
+        for (let i = 0; i < n; i++) kept.add(out.slice(4 * i, 4 * i + 4).join());
+        const visible = points.filter((q) => dot(q, view) >= radiusOverDistance);
+        for (let i = 0; i < count; i++) {
+          const s = spots.slice(4 * i, 4 * i + 4);
+          if (kept.has(s.join())) continue;
+          // 셰이더가 이 흑점을 건너뛰는 거리와 같은 식 (활동 영역 꼬리 0.02 에서 자름).
+          const reach = (3.2 * s[3]! + 0.05) * Math.sqrt(-Math.log(0.02));
+          const c = { x: s[0]!, y: s[1]!, z: s[2]! };
+          expect(visible.some((q) => 2 - 2 * dot(q, c) <= reach * reach)).toBe(false);
+        }
+      }
+    expect(dropped / (60 * 4 * count)).toBeGreaterThan(0.25);
+  });
+
+  it('카메라가 태양 안이면 거르지 않는다', () => {
+    const spots = new Array<number>(4 * SUNSPOT_MAX).fill(0);
+    const count = writeSunspotUniforms(2468500.5, spots);
+    const out = new Array<number>(4 * SUNSPOT_MAX).fill(0);
+    expect(collectVisibleSpots(spots, count, { x: 1, y: 0, z: 0 }, 1.2, out)).toBe(count);
   });
 });
 

@@ -157,3 +157,16 @@ export function resolveGlowMarker(input: GlowMarkerInput): GlowMarkerResult {
 export function resolveGlowMarkerRestoreEmissiveScale(kind: string): number {
   return kind === 'star' ? 1 : GLOW_MARKER_RESTORE_EMISSIVE_SCALE_NON_STAR;
 }
+
+/**
+ * #1519 — 색이 잘리지 않는 밝기 배율. 태양은 가까이의 원판과 점이 같은 색이어야 한다: 배율 1.6 을 그대로 곱하면 빨강 · 초록이 1 에서
+ * 잘려 금색이 레몬색으로 바뀐다. 다른 천체는 반사광이라 원판보다 점이 밝은 지금의 모습을 그대로 둔다.
+ */
+export function resolveGlowMarkerEmissiveScaleForColor(
+  kind: string,
+  scale: number,
+  color: Readonly<{ r: number; g: number; b: number }>,
+): number {
+  if (kind !== 'star') return scale;
+  return Math.min(scale, 1 / Math.max(color.r, color.g, color.b, Number.EPSILON));
+}

@@ -100,6 +100,20 @@ export const UMBRA_TINT = [0.42, 0.22, 0.1] as const;
 /** 흑점 윤곽을 흔드는 noise 의 격자 배율 (흑점 중심 접선 좌표 × 배율). */
 const SPOT_OUTLINE_SCALE = 34;
 const SPOT_OUTLINE_FINE_SCALE = 120;
+/**
+ * 흑점 둘레의 활동 영역 `exp(−(d / (3.2·w + 0.05))²)` 의 꼬리를 자르는 높이와 그 거리 (`d` 의 배수). 꼬리를 빼서 경계에서 0 이 된다 —
+ * 그 바깥은 화소마다 건너뛸 수 있다.
+ */
+const ACTIVITY_TAIL = 0.02;
+const ACTIVITY_REACH = Math.sqrt(-Math.log(ACTIVITY_TAIL));
+/** 보이는 흑점을 고를 때 지평선에 더하는 여유 [rad] — 카메라가 한 프레임 움직이는 만큼과 구의 다각형 오차. */
+const VISIBLE_SPOT_MARGIN_RAD = 0.05;
+/**
+ * 활동 영역의 실효 주파수 계수 [cycles/일] — ADR 1428 축 4 의 `1 / (2T)`. 태양이 하루 약 14° 돌아 영역 하나가 지나가며 한 자리가
+ * 밝아지는 데 약 하루 (`T = 1`) 걸린다. 1 초에 6 일보다 빠른 재생에서 꺼진다.
+ */
+export const SUN_ACTIVITY_CYCLES_PER_DAY = 0.5;
+
 /** 윤곽 배율 `1 + 0.9(n − 0.5) + 0.35(n′ − 0.5)` 의 최솟값 0.375 의 역수보다 큰 탐색 반경 — 이 밖은 흑점일 수 없다. */
 const SPOT_OUTLINE_REACH = 2.7;
 
@@ -212,6 +226,8 @@ uniform vec4 spots[${SUNSPOT_MAX}];
 uniform float spotCount;
 // 결정 3 — 광과민성 감쇠 가시도 0~1 (프레임 위상이 매 프레임 쓴다).
 uniform float spotVisibility;
+// #1519 — 흑점 둘레 활동 영역의 감쇠 가시도. 넓어서 흑점보다 느린 재생에서 먼저 꺼진다.
+uniform float activityVisibility;
 // 흑점 · 플레어의 접선 기저, 활동 영역의 위도 띠의 기준 (태양 자전축, 장면 좌표 상수).
 uniform vec3 sunAxis;
 // #1428 플레어 (ADR 20261107-1428 결정 4). xyz = 장면 단위벡터 중심 · w = 반경 (단위 구 현 거리). flareParams.x = 세기 0~1.
@@ -256,13 +272,14 @@ void main(void) {
     vec3 c = spot.xyz;
     float rP = spot.w;
     // 이 흑점의 활동 영역 밖이면 건너뛴다 (표면의 대부분은 어느 흑점에서도 멀다). 가까운 거리는 아래에서 다시 정확히 잰다.
-    float reach = rP * 8.0 + 0.125;
+    float ar0 = rP * 3.2 + 0.05;
+    float reach = ar0 * ${glslFloat(ACTIVITY_REACH)};
     if (2.0 - 2.0 * dot(p, c) > reach * reach) continue;
     vec3 dv = p - c;
     float d = length(dv);
     // 흑점 둘레의 밝은 활동 영역 — 작은 흑점일수록 약하다.
-    float ar = d / (rP * 3.2 + 0.05);
-    actv = max(actv, exp(-ar * ar) * clamp(rP * 30.0, 0.35, 1.0));
+    float ar = d / ar0;
+    actv = max(actv, max(exp(-ar * ar) - ${glslFloat(ACTIVITY_TAIL)}, 0.0) * clamp(rP * 30.0, 0.35, 1.0));
     if (d < rP * ${glslFloat(SPOT_OUTLINE_REACH)}) {
       // 접선 기저는 자전축에 고정한다 (t = 동서, b = 남북) — 흑점이 자전축 둘레로 돌면 윤곽도 같이 돈다. 표면 좌표로 흔들면
       // 재생 중에 흑점이 무늬 위를 지나가며 윤곽이 들끓는다. 생성기는 극에 흑점을 만들지 않아 cross 가 0 이 되지 않는다.
@@ -278,32 +295,31 @@ void main(void) {
       umbMask = max(umbMask, 1.0 - smoothstep(rU * ${glslFloat(UMBRA_EDGE_INNER)}, rU, d));
     }
   }
-  // 결정 3 — 광과민성 감쇠. 활동 영역도 흑점과 같이 사라진다.
+  // 결정 3 — 광과민성 감쇠. 재생이 빨라지면 활동 영역이 먼저, 흑점이 나중에 사라진다.
   penMask *= spotVisibility;
   umbMask *= spotVisibility;
-  actv *= spotVisibility;
+  actv *= activityVisibility;
 
   // 큰 규모의 noise 두 겹 — 세 성분을 얼룩 · 활동 영역 · 필라멘트가 나눠 쓴다 (따로 계산하면 표면 전체가 그만큼 느려진다).
   vec3 broadA = valueNoise3(p * 5.0);
   vec3 broadB = valueNoise3(p * 11.5);
+  // 그물의 좌표를 비트는 noise 두 겹 — 활동 영역의 너덜너덜한 가장자리도 이것을 쓴다.
+  vec3 warpA = valueNoise3(p * 9.0);
+  vec3 warpB = valueNoise3(p * 48.0);
 
   // ── 활동 영역 — 흑점 둘레 + 중위도 띠의 불규칙한 조각 ──
   float lat = abs(dot(p, sunAxis));
   float belt = smoothstep(0.02, 0.2, lat) * (1.0 - smoothstep(0.45, 0.7, lat));
-  if (belt > 0.0 || actv > 0.0) {
-    vec3 aq = p + 0.22 * (0.65 * broadA + 0.35 * broadB);
-    float coarse = 0.65 * valueNoise(aq * 3.4 + 5.0) + 0.35 * valueNoise(aq * 7.8 + 11.5);
-    // 잔무늬는 밝아질 수 있는 자리에서만 계산한다 (표면의 대부분은 활동 영역이 아니다).
-    if (actv > 0.0 || coarse > 0.45) {
-      float ragged = 0.65 * valueNoise(aq * 14.0) + 0.35 * valueNoise(aq * 34.0) - 0.5;
-      actv *= smoothstep(0.15, 0.6, 0.35 + actv + 0.9 * ragged);
-      actv = max(actv, belt * smoothstep(0.60, 0.80, coarse + 0.30 * ragged) * 0.85);
-    }
-  }
+  // 조건문으로 감싸지 않는다 — 감싸면 밝아질 자리가 아닌 화소를 건너뛰어도 전체가 더 느리다 (실측 5.4 → 8.2 ms, Apple GPU · Metal).
+  vec3 aq = p + 0.22 * (0.65 * broadA + 0.35 * broadB);
+  float coarse = 0.65 * valueNoise(aq * 3.4 + 5.0) + 0.35 * valueNoise(aq * 7.8 + 11.5);
+  float ragged = 0.5 * (warpA.y + warpB.y);
+  actv *= smoothstep(0.15, 0.6, 0.35 + actv + 0.9 * ragged);
+  actv = max(actv, belt * smoothstep(0.60, 0.80, coarse + 0.30 * ragged) * 0.85);
 
   // ── 그물 무늬 — 비튼 좌표의 능선 두 겹과 결. 화면에서 너무 작은 겹은 평균값으로 바꾼다 ──
-  vec3 wq = p + 0.05 * valueNoise3(p * 9.0);
-  vec3 nq = wq + 0.016 * valueNoise3(p * 48.0);
+  vec3 wq = p + 0.05 * warpA;
+  vec3 nq = wq + 0.016 * warpB;
   float dCoarse = detail(${glslFloat(NET_COARSE)}, px);
   float dFine = detail(${glslFloat(NET_FINE)}, px);
   float dGrain = detail(${glslFloat(NET_GRAIN)}, px);
@@ -321,11 +337,14 @@ void main(void) {
   // ── 어두운 필라멘트 — 드문드문 끊긴 긴 능선 ──
   float gate = 0.5 + broadA.z;
   if (gate > 0.40) {
-    gate += 0.25 * (valueNoise(p * 38.0) - 0.5);
     vec3 fq = wq + 0.16 * valueNoise3(p * 3.0 + 3.3);
-    float filament = smoothstep(0.90, 0.99, ridge(fq * 2.6 + 9.0) + 0.10 * (valueNoise(p * 60.0) - 0.5))
-      * smoothstep(0.52, 0.72, gate);
-    h *= 1.0 - 0.45 * filament * (1.0 - actv);
+    float spine = ridge(fq * 2.6 + 9.0);
+    // 아래 흔들림을 더해도 능선이 될 수 없는 자리는 더 계산하지 않는다 (표면의 대부분).
+    if (spine > 0.85) {
+      gate += 0.25 * (valueNoise(p * 38.0) - 0.5);
+      float filament = smoothstep(0.90, 0.99, spine + 0.10 * (valueNoise(p * 60.0) - 0.5)) * smoothstep(0.52, 0.72, gate);
+      h *= 1.0 - 0.45 * filament * (1.0 - actv);
+    }
   }
 
   // 가장자리는 어두워지다가 맨 끝에서 얇게 밝아진다 (채층의 밝은 테두리).
@@ -417,6 +436,7 @@ export function createSunSurfaceMaterial(scene: Scene, name: string): ShaderMate
         'spots',
         'spotCount',
         'spotVisibility',
+        'activityVisibility',
         'sunAxis',
         // #1428 플레어 (ADR 20261107-1428 결정 4).
         'flares',
@@ -439,6 +459,7 @@ export function createSunSurfaceMaterial(scene: Scene, name: string): ShaderMate
   material.setArray4('spots', new Array<number>(4 * SUNSPOT_MAX).fill(0));
   material.setFloat('spotCount', 0);
   material.setFloat('spotVisibility', 1);
+  material.setFloat('activityVisibility', 1);
   material.setVector3(
     'sunAxis',
     new Vector3(SUN_AXIS_SCENE[0], SUN_AXIS_SCENE[1], SUN_AXIS_SCENE[2]),
@@ -487,6 +508,35 @@ export function writeSunspotUniformsFromSpots(
     out[4 * i + 3] = SUNSPOT_SIZE_EXAGGERATION * spots.radiusRad[i]!;
   }
   for (let k = 4 * n; k < 4 * SUNSPOT_MAX; k++) out[k] = 0;
+  return n;
+}
+
+/**
+ * #1519 — `spots` (`vec4` × `count`) 에서 카메라가 볼 수 있는 것만 `out` 앞쪽에 모아 쓰고 개수를 반환한다 (할당 0, 매 프레임).
+ * 셰이더는 화소마다 목록 전체를 돌므로 뒷면 흑점도 시간을 쓴다. 활동 영역이 조금이라도 보이는 흑점은 남긴다 — 그림은 같다.
+ *
+ * @param view 태양 중심 → 카메라 단위벡터
+ * @param radiusOverDistance 태양 반지름 / 카메라 거리. 1 이상 (태양 안) 이면 거르지 않는다
+ */
+export function collectVisibleSpots(
+  spots: readonly number[],
+  count: number,
+  view: Readonly<{ x: number; y: number; z: number }>,
+  radiusOverDistance: number,
+  out: number[],
+): number {
+  const horizon = Math.acos(Math.min(1, radiusOverDistance)) + VISIBLE_SPOT_MARGIN_RAD;
+  let n = 0;
+  for (let i = 0; i < count; i++) {
+    const o = 4 * i;
+    const reach = (3.2 * spots[o + 3]! + 0.05) * ACTIVITY_REACH;
+    const limit = horizon + 2 * Math.asin(Math.min(1, reach / 2));
+    const cosAngle = spots[o]! * view.x + spots[o + 1]! * view.y + spots[o + 2]! * view.z;
+    if (radiusOverDistance < 1 && limit < Math.PI && cosAngle < Math.cos(limit)) continue;
+    for (let k = 0; k < 4; k++) out[4 * n + k] = spots[o + k]!;
+    n++;
+  }
+  for (let k = 4 * n; k < 4 * count; k++) out[k] = 0;
   return n;
 }
 
