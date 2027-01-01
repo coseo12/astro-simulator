@@ -184,6 +184,27 @@ describe('던진 천체', () => {
     expect(e.orbitOf('thrown-1')!.hitsSun).toBe(true);
   });
 
+  it('별에 끌려 태양을 비껴가면 태양을 겨눠 던졌어도 떨어진다고 말하지 않는다', () => {
+    const e = start({ kind: 'throw' });
+    const angle = (Math.PI * 5) / 6;
+    const speedAt1Au = Math.sqrt(mu / AU);
+    e.throwBody({
+      ...spec(1, 1, STAR_KG),
+      position: [Math.cos(angle) * AU, Math.sin(angle) * AU, 0],
+      velocity: [-Math.sin(angle) * speedAt1Au, Math.cos(angle) * speedAt1Au, 0],
+    });
+    const aimed: ThrowSpec = {
+      ...spec(5, 0),
+      id: 'thrown-2',
+      position: [5 * AU, 0, 0],
+      velocity: [-30_000, 0, 0],
+    };
+    expect(e.predict(aimed).falls).toBe(false);
+    e.throwBody(aimed);
+    e.advanceTo(JD + 1_500);
+    expect(e.hasFallen('thrown-2')).toBe(false);
+  });
+
   it('정면으로 스쳐도 있지도 않은 속도로 튕겨 나가지 않는다', () => {
     const fastest = (e: WhatIfExperiment, ids: string[], days: number) => {
       let worst = 0;

@@ -300,20 +300,14 @@ export class WhatIfExperiment {
   predict(spec: ThrowSpec): ThrowPrediction {
     const engine = this.#withThrown(spec, true);
     const i = engine.state.ids.length - 1;
-    const start = engine.positions;
-    const startVelocities = engine.velocities;
+    const mu = GRAVITATIONAL_CONSTANT * (engine.state.masses[this.#sun]! + spec.massKg);
     const relative = (flat: Float64Array): Vec3Double => {
       const p = triple(flat, i);
       const s = triple(flat, this.#sun);
       return [p[0] - s[0], p[1] - s[1], p[2] - s[2]];
     };
-    const first = relative(start);
-    const firstVelocity = relative(startVelocities);
-    const orbit = summarizeOrbit(
-      first,
-      firstVelocity,
-      GRAVITATIONAL_CONSTANT * (engine.state.masses[this.#sun]! + spec.massKg),
-    );
+    const first = relative(engine.positions);
+    const orbit = summarizeOrbit(first, relative(engine.velocities), mu);
     const path = first.map((v) => v / AU);
     const days = Math.min(PREDICT_MAX_DAYS, orbit.periodYears * 365.25);
     const sampleSeconds = (days * DAY_SECONDS) / PREDICT_SAMPLES;
@@ -331,8 +325,13 @@ export class WhatIfExperiment {
       path.push(p[0] / AU, p[1] / AU, p[2] / AU);
     }
     // 한 바퀴를 다 그리지 못한 먼 궤도는 근일점으로 정한다 — 10 AU 에 가만히 놓으면 5년 넘게 떨어진다.
+    // 던진 자리가 아니라 점선이 끝난 자리에서 본다. 그사이 별에 끌려 태양을 비껴갔을 수 있다.
     const drawnInFull = days < PREDICT_MAX_DAYS;
-    if (!drawnInFull) falls ||= this.#hitsSun(orbit, first, firstVelocity);
+    if (!falls && !drawnInFull) {
+      const p = relative(engine.positions);
+      const v = relative(engine.velocities);
+      falls = this.#hitsSun(summarizeOrbit(p, v, mu), p, v);
+    }
     return { orbit, falls, path };
   }
 
