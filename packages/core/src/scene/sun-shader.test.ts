@@ -198,7 +198,7 @@ describe('#1412 sun-shader 흑점 — GLSL 정적 계약 (D10)', () => {
   });
 
   it('루프 상수 상한 48 + spotCount 조기 탈출 (if-else 만, switch 없음)', () => {
-    expect(SUN_FRAGMENT_SHADER).toContain('for (int i = 0; i < 48; i++) {');
+    expect(SUN_FRAGMENT_SHADER).toContain('for (int i = 0; i < 48; i += 4) {');
     expect(SUN_FRAGMENT_SHADER).toContain('if (float(i) >= spotCount) break;');
     expect(SUN_FRAGMENT_SHADER).not.toMatch(/\bswitch\b/);
   });
@@ -214,7 +214,9 @@ describe('#1412 sun-shader 흑점 — GLSL 정적 계약 (D10)', () => {
     expect(SUN_FRAGMENT_SHADER).toContain('vec3 t = normalize(cross(sunAxis, c));');
     expect(SUN_FRAGMENT_SHADER).toContain('vec3 b = cross(c, t);');
     expect(SUN_FRAGMENT_SHADER).toContain('float seed = dot(c, sunAxis)');
-    expect(SUN_FRAGMENT_SHADER).toMatch(/d \*= 1\.0 \+ 0\.9 \* \(fbm\(vec3\(q\.xy/);
+    expect(SUN_FRAGMENT_SHADER).toMatch(
+      /float d = length\(dv\) \* \(1\.0 \+ 0\.5 \* \(valueNoise\(vec3\(q\.xy/,
+    );
   });
 });
 
@@ -289,6 +291,15 @@ describe('#1519 sun-shader — 활동 영역 감쇠 · 보이는 흑점 고르�
         }
       }
     expect(dropped / (60 * 4 * count)).toBeGreaterThan(0.25);
+  });
+
+  it('개수 뒤의 칸은 모두 비운다 — 셰이더가 네 개씩 읽는다', () => {
+    expect(SUNSPOT_MAX % 4).toBe(0);
+    const spots = new Array<number>(4 * SUNSPOT_MAX).fill(0);
+    const count = writeSunspotUniforms(2468500.5, spots);
+    const out = new Array<number>(4 * SUNSPOT_MAX).fill(1);
+    const n = collectVisibleSpots(spots, count, { x: 1, y: 0, z: 0 }, 1 / 3, out);
+    expect(out.slice(4 * n).every((v) => v === 0)).toBe(true);
   });
 
   it('카메라가 태양 안이면 거르지 않는다', () => {

@@ -114,8 +114,8 @@ const VISIBLE_SPOT_MARGIN_RAD = 0.05;
  */
 export const SUN_ACTIVITY_CYCLES_PER_DAY = 0.5;
 
-/** 윤곽 배율 `1 + 0.9(n − 0.5) + 0.35(n′ − 0.5)` 의 최솟값 0.375 의 역수보다 큰 탐색 반경 — 이 밖은 흑점일 수 없다. */
-const SPOT_OUTLINE_REACH = 2.7;
+/** 윤곽 배율 `1 + 0.5(n₁ − 0.5) + 0.27(n₂ − 0.5) + 0.35(n₃ − 0.5)` 의 최솟값 0.44 의 역수 — 이 밖은 흑점일 수 없다. */
+const SPOT_OUTLINE_REACH = 1 / 0.44;
 
 /**
  * #1428 플레어 화면 모양 (ADR 20261107-1428 결정 4 · 7 — 반경 · 리본 형태는 본 모듈 소유, 발생률 · 광도 곡선은 `sun-flares.ts`).
@@ -238,11 +238,6 @@ uniform float flareCount;
 uniform float flareVisibility;
 
 ${SUN_NOISE_GLSL}
-// 3-옥타브 fbm (planet 셰이더와 같은 식).
-float fbm(vec3 p) {
-  return 0.55 * valueNoise(p) + 0.30 * valueNoise(p * 2.3) + 0.15 * valueNoise(p * 4.7);
-}
-
 // 가는 능선 — noise 가 0.5 를 지나는 자리가 밝은 실이 된다.
 float ridge(vec3 q) {
   return 1.0 - abs(valueNoise(q) * 2.0 - 1.0);
@@ -266,33 +261,43 @@ void main(void) {
   float penMask = 0.0;
   float umbMask = 0.0;
   float actv = 0.0;
-  for (int i = 0; i < ${SUNSPOT_MAX}; i++) {
+  // 네 개씩 묶어 본다 — 하나씩 돌면 흑점이 많은 날 반복만으로 느려진다. 개수 뒤의 빈 칸은 크기 0 이라 아무것도 더하지 않는다.
+  for (int i = 0; i < ${SUNSPOT_MAX}; i += 4) {
     if (float(i) >= spotCount) break;
-    vec4 spot = spots[i];
-    vec3 c = spot.xyz;
-    float rP = spot.w;
-    // 이 흑점의 활동 영역 밖이면 건너뛴다 (표면의 대부분은 어느 흑점에서도 멀다). 가까운 거리는 아래에서 다시 정확히 잰다.
-    float ar0 = rP * 3.2 + 0.05;
-    float reach = ar0 * ${glslFloat(ACTIVITY_REACH)};
-    if (2.0 - 2.0 * dot(p, c) > reach * reach) continue;
-    vec3 dv = p - c;
-    float d = length(dv);
-    // 흑점 둘레의 밝은 활동 영역 — 작은 흑점일수록 약하다.
-    float ar = d / ar0;
-    actv = max(actv, max(exp(-ar * ar) - ${glslFloat(ACTIVITY_TAIL)}, 0.0) * clamp(rP * 30.0, 0.35, 1.0));
-    if (d < rP * ${glslFloat(SPOT_OUTLINE_REACH)}) {
-      // 접선 기저는 자전축에 고정한다 (t = 동서, b = 남북) — 흑점이 자전축 둘레로 돌면 윤곽도 같이 돈다. 표면 좌표로 흔들면
-      // 재생 중에 흑점이 무늬 위를 지나가며 윤곽이 들끓는다. 생성기는 극에 흑점을 만들지 않아 cross 가 0 이 되지 않는다.
-      vec3 t = normalize(cross(sunAxis, c));
-      vec3 b = cross(c, t);
-      vec3 q = vec3(dot(dv, t), dot(dv, b), 0.0);
-      // 시드 = 위도. 배열 index 는 정렬로 바뀌어 쓰지 않는다. 쌍극 흑점은 벌어지며 위도가 조금 움직여 윤곽도 천천히 달라진다.
-      float seed = dot(c, sunAxis) * 97.0;
-      d *= 1.0 + 0.9 * (fbm(vec3(q.xy * ${glslFloat(SPOT_OUTLINE_SCALE)}, seed)) - 0.5)
-        + 0.35 * (valueNoise(vec3(q.xy * ${glslFloat(SPOT_OUTLINE_FINE_SCALE)}, seed)) - 0.5);
-      float rU = rP * ${glslFloat(UMBRA_RADIUS_RATIO)};
-      penMask = max(penMask, 1.0 - smoothstep(rP * ${glslFloat(PENUMBRA_EDGE_INNER)}, rP, d));
-      umbMask = max(umbMask, 1.0 - smoothstep(rU * ${glslFloat(UMBRA_EDGE_INNER)}, rU, d));
+    vec4 s0 = spots[i];
+    vec4 s1 = spots[i + 1];
+    vec4 s2 = spots[i + 2];
+    vec4 s3 = spots[i + 3];
+    vec4 w = vec4(s0.w, s1.w, s2.w, s3.w);
+    vec4 d2 = 2.0 - 2.0 * vec4(dot(p, s0.xyz), dot(p, s1.xyz), dot(p, s2.xyz), dot(p, s3.xyz));
+    // 네 흑점의 활동 영역이 모두 멀면 건너뛴다 (표면의 대부분은 어느 흑점에서도 멀다).
+    vec4 ar = w * 3.2 + 0.05;
+    vec4 ar2 = ar * ar;
+    if (any(lessThan(d2, ${glslFloat(ACTIVITY_REACH * ACTIVITY_REACH)} * ar2))) {
+      // 흑점 둘레의 밝은 활동 영역 — 작은 흑점일수록 약하다.
+      vec4 a = (exp(-d2 / ar2) - ${glslFloat(ACTIVITY_TAIL)}) * clamp(w * 30.0, 0.35, 1.0);
+      actv = max(actv, max(max(a.x, a.y), max(a.z, a.w)));
+      // 흑점 자체는 활동 영역보다 훨씬 좁다 — 대부분의 화소는 여기서 끝난다.
+      bvec4 near = lessThan(d2, ${glslFloat(SPOT_OUTLINE_REACH * SPOT_OUTLINE_REACH)} * w * w);
+      if (any(near)) for (int k = 0; k < 4; k++) {
+        if (!near[k]) continue;
+        float rP = w[k];
+        vec3 c = spots[i + k].xyz;
+        vec3 dv = p - c;
+        // 접선 기저는 자전축에 고정한다 (t = 동서, b = 남북) — 흑점이 자전축 둘레로 돌면 윤곽도 같이 돈다. 표면 좌표로 흔들면
+        // 재생 중에 흑점이 무늬 위를 지나가며 윤곽이 들끓는다. 생성기는 극에 흑점을 만들지 않아 cross 가 0 이 되지 않는다.
+        vec3 t = normalize(cross(sunAxis, c));
+        vec3 b = cross(c, t);
+        vec3 q = vec3(dot(dv, t), dot(dv, b), 0.0);
+        // 시드 = 위도. 배열 index 는 정렬로 바뀌어 쓰지 않는다. 쌍극 흑점은 벌어지며 위도가 조금 움직여 윤곽도 천천히 달라진다.
+        float seed = dot(c, sunAxis) * 97.0;
+        float d = length(dv) * (1.0 + 0.5 * (valueNoise(vec3(q.xy * ${glslFloat(SPOT_OUTLINE_SCALE)}, seed)) - 0.5)
+          + 0.27 * (valueNoise(vec3(q.xy * ${glslFloat(SPOT_OUTLINE_SCALE * 2.3)}, seed * 2.3)) - 0.5)
+          + 0.35 * (valueNoise(vec3(q.xy * ${glslFloat(SPOT_OUTLINE_FINE_SCALE)}, seed)) - 0.5));
+        float rU = rP * ${glslFloat(UMBRA_RADIUS_RATIO)};
+        penMask = max(penMask, 1.0 - smoothstep(rP * ${glslFloat(PENUMBRA_EDGE_INNER)}, rP, d));
+        umbMask = max(umbMask, 1.0 - smoothstep(rU * ${glslFloat(UMBRA_EDGE_INNER)}, rU, d));
+      }
     }
   }
   // 결정 3 — 광과민성 감쇠. 재생이 빨라지면 활동 영역이 먼저, 흑점이 나중에 사라진다.
@@ -536,7 +541,8 @@ export function collectVisibleSpots(
     for (let k = 0; k < 4; k++) out[4 * n + k] = spots[o + k]!;
     n++;
   }
-  for (let k = 4 * n; k < 4 * count; k++) out[k] = 0;
+  // 셰이더가 네 개씩 읽어 개수 뒤의 칸도 본다 — 지난 프레임의 흑점이 남지 않게 끝까지 비운다.
+  for (let k = 4 * n; k < out.length; k++) out[k] = 0;
   return n;
 }
 
