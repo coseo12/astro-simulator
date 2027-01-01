@@ -2228,8 +2228,9 @@ export function createSolarSystemScene(
   phase('scene:sun-corona');
 
   // #1412 — 태양 흑점 (ADR 20261025-1412). 새 메시 · 새 옵저버 0 — 기록 대상은 sun high · mid 의 기존 절차 머티리얼이다.
-  //  - 목록 (`spots` · `spotCount`) 은 jd 의 함수라 시간 위상 (`updateAt`) 이 쓴다 (결정 2 갱신 위상).
-  //  - 가시도 (`spotVisibility`, 결정 3 감쇠) 는 시각이 멈춰도 갱신돼야 하므로 프레임 위상 (`runFramePass`) 이 쓴다.
+  //  - 전체 목록은 jd 의 함수라 시간 위상 (`updateAt`) 이 만든다 (결정 2 갱신 위상). 셰이더에 올리는 `spots` · `spotCount` 는
+  //    그중 카메라에 보이는 것이라 (#1519) 프레임 위상도 쓴다 — 시각이 멈춰도 시점은 움직인다.
+  //  - 가시도 (`spotVisibility` · `activityVisibility`, 결정 3 감쇠) 는 시각이 멈춰도 갱신돼야 하므로 프레임 위상 (`runFramePass`) 이 쓴다.
   //  - mid variant 는 LOD 첫 전환 때 지연 생성되므로 머티리얼을 저장하지 않고 쓸 때마다 찾는다. 처음 본 머티리얼은 프레임
   //    위상에서 장면 버퍼를 묶는다 (`setArray4` 는 참조 저장 — 이후 버퍼 제자리 갱신이 그대로 업로드된다).
   //  - 해제: 머티리얼 dispose 와 함께 사라진다. 버퍼 · 상태는 장면 클로저 소유.
@@ -3708,6 +3709,7 @@ export function createSolarSystemScene(
    * (카메라/뷰포트 종속 · 시간이 멈춰도 의미 있음 · 멱등) 을 전건 충족하는 것만 들어온다.
    * **멤버는 `runLodPass` 와 `syncSolarActivityFrame` (#1412 · #1428) 둘이다.** 늘리기 전에 그 3조건 판정을 ADR 에 박제할 것.
    * `syncSolarActivityFrame` 의 판정은 ADR 1205 Amendment 1 (조건 2 만 충족 — 조건 1 · 3 은 명시 예외, 근거는 ADR 1412 결정 2 · 3).
+   * 그 안의 보이는 흑점 고르기 (#1519, ADR 20270102-1519) 는 3조건을 모두 충족한다.
    * #1428 (ADR 20261107-1428 결정 3) 에서 `syncSunspotFrame` 을 개명하고 효과별 감쇠 (흑점 · 홍염, PR2 플레어) 를 함께 진행한다 —
    * 멤버 수는 그대로 2 다. 홍염 단계는 `surfaceDetail` 과 무관하게, 흑점 단계는 `surfaceDetail` 일 때만 돈다 (§교차검증 합의 5).
    *

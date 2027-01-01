@@ -178,6 +178,29 @@ describe('#1428 PR2 — 태양 플레어 장면 통합', () => {
     expect(sunUniforms(f)._floats.activityVisibility).toBe(1);
   });
 
+  it('#1519 — 정지한 채 시점을 한 바퀴 돌리면 보이는 흑점과 개수가 따라 바뀐다', () => {
+    const f = makeScene({ sunspots: true });
+    f.handles.updateAt(JD_FLARES);
+    const camera = f.scene.activeCamera as ArcRotateCamera;
+    const seen = new Set<string>();
+    const counts = new Set<number>();
+    for (let k = 0; k < 8; k++) {
+      camera.alpha = (k * Math.PI) / 4;
+      camera.getViewMatrix(true);
+      f.handles.runFramePass();
+      const u = sunUniforms(f);
+      const spots = Array.from({ length: SUNSPOT_MAX }, (_, i) =>
+        u._vectors4Arrays.spots!.slice(4 * i, 4 * i + 4),
+      ).filter((spot) => spot[3]! > 0);
+      expect(u._floats.spotCount).toBe(spots.length);
+      counts.add(spots.length);
+      for (const spot of spots) seen.add(spot.join());
+    }
+    expect(counts.size).toBeGreaterThan(1);
+    const all = new Array<number>(4 * SUNSPOT_MAX).fill(0);
+    expect(seen.size).toBe(writeSunspotUniforms(JD_FLARES, all));
+  });
+
   it('결정 3 — 플레어 감쇠: 1h 재생 가시도 1 · 1d 재생 0 · 일시정지 1 복귀 (흑점 가시도는 1d 에서 1)', () => {
     const f = makeScene({ flares: true, sunspots: true });
     const clock = { jd: JD_FLARES, ms: 1000 };
