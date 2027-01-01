@@ -17,6 +17,7 @@ import { getSolarSystem } from '../ephemeris/solar-system-loader.js';
 import { BODY_TONE_GLSL } from './body-tone.js';
 import {
   BAND_SURFACE_TYPES,
+  LANDFORM_SURFACE_TYPES,
   PATTERN_SURFACE_TYPES,
   SurfaceType,
   SURFACE_TYPE_BY_BODY,
@@ -945,14 +946,7 @@ describe('Amendment 4 (#1119) — JS 미러 마스크 경로 (§A4.4 핵심 예�
   it('비-rocky 타입은 mask 인자를 무시한다 (분기 격리 — 비-rocky body 픽셀 불변)', () => {
     // #1274 §A12.9 — 타입 목록을 하드코딩하지 않고 enum 에서 Rocky 를 뺀 집합으로 (drift 0).
     // #1419 — 패턴 타입 (volcanic · icy) 과 고유 지형 타입은 미러 범위 밖이라 throw 한다 (아래 별도 단언) — 여기서 뺀다.
-    const outOfMirror = new Set([
-      ...PATTERN_SURFACE_TYPES,
-      SurfaceType.Pluto,
-      SurfaceType.Charon,
-      SurfaceType.Mars,
-      SurfaceType.Jupiter,
-      SurfaceType.Moon,
-    ]);
+    const outOfMirror = new Set([...PATTERN_SURFACE_TYPES, ...LANDFORM_SURFACE_TYPES]);
     const nonRocky = Object.values(SurfaceType).filter(
       (v): v is SurfaceType =>
         typeof v === 'number' && v !== SurfaceType.Rocky && !outOfMirror.has(v),

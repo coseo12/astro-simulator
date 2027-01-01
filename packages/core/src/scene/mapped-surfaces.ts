@@ -20,7 +20,11 @@ export const MARS_CANYON_SOFT = 0.5;
 export const MOON_MARE_SOFT = 0.2;
 const JUPITER_OVAL_SOFT = 0.25;
 
-const f = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(+v.toFixed(5)));
+/** 반올림한 뒤에 정수인지 본다 — `31.999999…` 가 소수점 없는 `32` 로 나가지 않게. */
+const f = (v: number): string => {
+  const r = +v.toFixed(5);
+  return Number.isInteger(r) ? r.toFixed(1) : String(r);
+};
 /** 위도가 높을수록 같은 각이 더 많은 경도를 차지한다 — 구면 위의 반경을 경도 차로 바꾼다. */
 const lonRadius = ([, lat, rx]: Spot): number => rx / Math.cos((lat * Math.PI) / 180);
 
@@ -280,7 +284,11 @@ ${spots('oval', JUPITER_OVALS, 'lonLat', JUPITER_OVAL_SOFT)}
     col = mix(col, vec3(0.90, 0.88, 0.83), oval);
     // 대적점 — 옅은 테두리 안의 붉은 타원, 안쪽에 소용돌이 결
     col = mix(col, vec3(0.83, 0.79, 0.71), hollow * smoothstep(0.95, 1.25, spotR) * 0.85);
-    float swirl = fbm(vec3(spotR * 7.0, atan(d.y * 1.5, d.x) * 0.9 + spotR * 2.0, 2.0)) - 0.5;
+    // 결을 중심에서 멀수록 더 돌려 감는다. 방위각을 노이즈에 바로 넣으면 ±180° 자리에 이음선이 생긴다.
+    vec2 sd = d / vec2(${f(JUPITER_RED_SPOT.lonRadius)}, ${f(JUPITER_RED_SPOT.latRadius)});
+    float twist = spotR * 3.0;
+    vec2 wound = vec2(cos(twist) * sd.x - sin(twist) * sd.y, sin(twist) * sd.x + cos(twist) * sd.y);
+    float swirl = fbm(vec3(wound * 3.5, 2.0)) - 0.5;
     vec3 red = mix(vec3(0.60, 0.29, 0.20), vec3(0.72, 0.45, 0.32), smoothstep(0.35, 1.0, spotR));
     col = mix(col, red * (1.0 + swirl * 0.38), 1.0 - smoothstep(0.86, 1.06, spotR + curl * 0.14));
     // 결이 가장 밝은 곳이 곡선의 포화 구간에 들지 않게 한다 (ADR 20261223-1445 §4-1).
@@ -301,9 +309,13 @@ ${rays}
       vec3 q = p * k;
       vec3 r = hash33(floor(q));
       float size = 0.16 + r.y * 0.22;
-      float dist = length(fract(q) - (0.25 + 0.5 * r.zxy)) / size;
-      float on = step(0.42, r.x);
-      pits += on * (0.35 * exp(-pow((dist - 1.0) * 3.0, 2.0)) - 0.60 * (1.0 - smoothstep(0.45, 1.0, dist)));
+      vec3 cell = fract(q);
+      float dist = length(cell - (0.25 + 0.5 * r.zxy)) / size;
+      // 칸을 넘는 크레이터가 곧은 선으로 잘리지 않게 칸 경계에서 옅어진다.
+      vec3 wall = min(cell, 1.0 - cell);
+      float on = step(0.42, r.x) * smoothstep(0.0, 0.10, min(wall.x, min(wall.y, wall.z)));
+      float lip = (dist - 1.0) * 3.0;
+      pits += on * (0.35 * exp(-lip * lip) - 0.60 * (1.0 - smoothstep(0.45, 1.0, dist)));
     }
     vec3 high = vec3(0.625, 0.612, 0.590) * (1.0 + (medium + fine) * 0.34 + broad * 0.22);
     vec3 sea = mix(vec3(0.315, 0.315, 0.325), vec3(0.37, 0.345, 0.31), smoothstep(30.0, 52.0, lat + broad * 30.0))

@@ -8,7 +8,7 @@ Semantic Versioning을 따른다.
 ### Added
 
 - **[#1512] 명왕성 · 카론 표면** ([#1512](https://github.com/coseo12/astro-simulator/issues/1512)). 명왕성에 하트 · 적도의 적갈색 띠 · 누런 북극이, 카론에 북극의 붉은 얼룩이 생긴다. 지형의 위치는 NASA 뉴허라이즌스 지도에서 읽었고 윤곽은 단순하게 다듬었다. ADR [`20270101-1512`](docs/decisions/20270101-1512-pluto-surface.md).
-- **[#1517] 화성 · 목성 · 달 표면** ([#1517](https://github.com/coseo12/astro-simulator/issues/1517)). 화성에 어두운 지대 · 마리네리스 협곡 · 극관이, 목성에 위도별 띠와 대적점이, 달에 바다와 밝은 광조 크레이터가 실제 자리에 생긴다. 윤곽은 단순하게 다듬었다. 무늬 있는 천체로 처음 이동할 때의 순간 멈춤도 명왕성 표면을 더하기 전보다 짧게 유지했다. ADR [`20270101-1517`](docs/decisions/20270101-1517-mars-jupiter-moon-surface.md).
+- **[#1517] 화성 · 목성 · 달 표면** ([#1517](https://github.com/coseo12/astro-simulator/issues/1517)). 화성에 어두운 지대 · 마리네리스 협곡 · 극관이, 목성에 위도별 띠와 대적점이, 달에 바다와 밝은 광조 크레이터가 실제 자리에 생긴다. 윤곽은 단순하게 다듬었다. 화성으로 처음 이동할 때의 순간 멈춤은 67 ms 로 v0.118.0 (73 ms) 과 비슷하다. ADR [`20270101-1517`](docs/decisions/20270101-1517-mars-jupiter-moon-surface.md).
 
 ### Fixed
 

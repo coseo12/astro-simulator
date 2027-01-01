@@ -137,7 +137,7 @@
       "colorHint": { "hex": "#9C9A96", "colorSource": "observed" },
       "dataSource": "NASA/JPL Moon Fact Sheet",
       "lastVerified": "2026-04-21",
-      "$rotationComment": "#782 §A2 — NASA sidereal rotation period 655.7h (27.32일, 조석 고정 = 공전주기와 동일). obliquity 6.68° (궤도면 기준). 규약 (i). 자전 애니메이션은 표시하나 공전과 동기(조석 고정)는 rendering 근사 — 실 pole precession/libration 미구현.",
+      "$rotationComment": "#782 §A2 — NASA sidereal rotation period 655.7h (27.32일, 조석 고정 = 공전주기와 동일). obliquity 6.68° (궤도면 기준). 규약 (i). 장면은 이 두 값을 쓰지 않고 달의 경도 0° 를 늘 지구로 향하게 한다 (#1517, ADR 20270101-1517 결정 5).",
       "axialTiltDeg": 6.68,
       "rotationPeriodHours": 655.7,
       "orbit": {

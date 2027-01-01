@@ -1018,6 +1018,10 @@ const LANDFORM_BRANCH_GLSL: ReadonlyMap<SurfaceType, string> = new Map([
   [SurfaceType.Charon, CHARON_BRANCH_GLSL],
   [SurfaceType.Moon, MOON_BRANCH_GLSL],
 ]);
+/** 고유 지형 타입의 집합. */
+export const LANDFORM_SURFACE_TYPES: ReadonlySet<SurfaceType> = new Set(
+  LANDFORM_BRANCH_GLSL.keys(),
+);
 const LANDFORM_DEFINE = 'SURFACE_LANDFORM';
 const landformDefine = (type: SurfaceType): string => `${LANDFORM_DEFINE}_${type}`;
 const LANDFORM_DISPATCH_GLSL = [...LANDFORM_BRANCH_GLSL]
@@ -2327,14 +2331,7 @@ export function surfaceColorMirror(
     r = bx * scale;
     g = by * scale;
     b = bz * scale;
-  } else if (
-    PATTERN_SURFACE_TYPES.has(surfaceType) ||
-    surfaceType === SurfaceType.Pluto ||
-    surfaceType === SurfaceType.Charon ||
-    surfaceType === SurfaceType.Mars ||
-    surfaceType === SurfaceType.Jupiter ||
-    surfaceType === SurfaceType.Moon
-  ) {
+  } else if (PATTERN_SURFACE_TYPES.has(surfaceType) || LANDFORM_SURFACE_TYPES.has(surfaceType)) {
     // 조용히 baseColor 를 돌려주면 「미러 = GLSL」 로 오독된다 — 범위 밖임을 명시한다.
     throw new Error(
       `[surfaceColorMirror] 표면 타입 (${surfaceType}) 은 미러 범위 밖이다 (#1419 · #1512 · #1517 — 미러가 있는 분기는 0 · 3 · 4 뿐이다)`,

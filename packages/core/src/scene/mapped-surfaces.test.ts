@@ -93,6 +93,56 @@ describe('#1517 지형 위치 — 전구 지도에서 읽은 지점', () => {
   });
 });
 
+// 거울상 · 남북 반전은 표가 옳아도 좌표 식 한 줄로 생긴다.
+describe('#1517 셰이더 좌표 — 좌우와 남북', () => {
+  it('화성 · 목성은 X 축 반 바퀴 회전으로 북극을 세우고, 달은 local 좌표를 그대로 쓴다', () => {
+    for (const glsl of [MARS_BRANCH_GLSL, JUPITER_BRANCH_GLSL]) {
+      expect(glsl).toContain('vec3 g = vec3(p.x, -p.y, -p.z);');
+    }
+    expect(MOON_BRANCH_GLSL).toContain('vec3 g = p;');
+    for (const glsl of [MARS_BRANCH_GLSL, JUPITER_BRANCH_GLSL, MOON_BRANCH_GLSL]) {
+      expect(glsl).toContain('float lat = asin(clamp(g.y, -1.0, 1.0)) * 57.29578;');
+      expect(glsl).toContain('vec2 lonLat = vec2(atan(g.z, g.x) * 57.29578, lat);');
+    }
+  });
+
+  it('티코의 광조는 앞면 남서쪽에서 나온다', () => {
+    const [x, y, z] = /craterRay\(p, vec3\(([^)]+)\)/
+      .exec(MOON_BRANCH_GLSL)![1]!
+      .split(',')
+      .map(Number) as [number, number, number];
+    expect(Math.atan2(z, x) / DEG).toBeCloseTo(-11.4, 1);
+    expect(Math.asin(y) / DEG).toBeCloseTo(-43.3, 1);
+  });
+
+  it('목성의 색 표는 남에서 북으로 이어지고, 가장 짙은 띠는 북적도대다', () => {
+    const rows = [
+      ...JUPITER_BRANCH_GLSL.matchAll(
+        /mix\(col, vec3\(([^)]+)\), smoothstep\(([-\d.]+), ([-\d.]+), bandLat\)\)/g,
+      ),
+    ].map(([, rgb, from, to]) => ({
+      sum: rgb!.split(',').reduce((acc, v) => acc + Number(v), 0),
+      from: Number(from),
+      to: Number(to),
+    }));
+    expect(rows.length).toBeGreaterThan(30);
+    rows.forEach((row, i) => {
+      expect(row.from).toBeLessThan(row.to);
+      if (i > 0) expect(row.from).toBe(rows[i - 1]!.to);
+    });
+    const darkest = rows.reduce((a, b) => (b.sum < a.sum ? b : a));
+    expect(darkest.to).toBeGreaterThan(6);
+    expect(darkest.to).toBeLessThan(19);
+  });
+
+  it('정의되지 않는 연산을 쓰지 않는다 — 음수일 수 있는 밑의 pow · 정수 리터럴', () => {
+    for (const glsl of [MARS_BRANCH_GLSL, JUPITER_BRANCH_GLSL, MOON_BRANCH_GLSL]) {
+      for (const [, base] of glsl.matchAll(/pow\((.{0,12})/g)) expect(base).toMatch(/^length\(/);
+      expect(glsl).not.toMatch(/vec[23]\([^)]*(?<![\d.])\d+(?![\d.])[^)]*\)/);
+    }
+  });
+});
+
 // 절차 표면의 1×1 placeholder 가 `OffscreenCanvas` 를 쓴다 (`plain-surface.test.ts` 와 같은 처리).
 class StubOffscreenCanvas {
   constructor(
