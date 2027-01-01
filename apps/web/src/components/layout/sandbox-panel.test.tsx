@@ -19,12 +19,29 @@ const orbit = (distanceAu: number, semiMajorAxisAu: number) => ({
 
 const scene = vi.hoisted(() => ({
   sent: [] as unknown[],
-  whatIf: { setExperiment: vi.fn(), orbitOf: vi.fn(), elapsedDays: vi.fn() },
+  whatIf: {
+    setExperiment: vi.fn(),
+    orbitOf: vi.fn(),
+    elapsedDays: vi.fn(),
+    isViewResetting: () => false,
+    holdView: () => {},
+    rotateView: vi.fn(),
+    canvas: document.createElement('canvas'),
+    throw: {
+      // 화면 100px 이 1 AU 인 평면으로 흉내 낸다.
+      pointAt: (x: number, y: number) => [x * 1.496e9, y * 1.496e9, 0],
+      aim: vi.fn(),
+      launch: vi.fn(),
+      remove: vi.fn(),
+      hasFallen: vi.fn(),
+    },
+  },
   camera: null,
 }));
 vi.mock('@/core/sim-context', () => ({
   useSimCommand: () => sendCommand,
   useSimWhatIf: () => scene.whatIf,
+  useSimBodyScreenInfo: () => () => [{ x: 300, y: 300, radius: 20, inFront: true }],
   useSimCameraTier: () => ({ camera: null, getActiveTier: null, getCameraDistanceRange: null }),
 }));
 /** 엔진이 명령을 받아 store 를 바꾸는 것까지 흉내 낸다. */
@@ -50,6 +67,12 @@ beforeEach(() => {
   scene.whatIf.setExperiment.mockReset();
   scene.whatIf.orbitOf.mockReturnValue({ before: orbit(0.98, 1), now: orbit(4.82, -3) });
   scene.whatIf.elapsedDays.mockReturnValue(490);
+  for (const mock of [scene.whatIf.rotateView, ...Object.values(scene.whatIf.throw).slice(1)]) {
+    (mock as ReturnType<typeof vi.fn>).mockReset();
+  }
+  scene.whatIf.throw.aim.mockImplementation((spec: unknown) =>
+    spec ? { orbit: orbit(1, 1), falls: false, path: [] } : null,
+  );
   useSimStore.setState({ mode: 'sandbox', julianDate: START, timeScale: YEAR });
   useSandboxStore.setState(useSandboxStore.getInitialState());
 });
@@ -126,5 +149,100 @@ describe('SandboxPanel', () => {
     expect(useSimStore.getState().timeScale).toBe(YEAR);
     pick('1d');
     expect(useSimStore.getState().timeScale).toBe(86_400);
+  });
+});
+
+/** #1509 — 「행성 던지기」. */
+describe('행성 던지기', () => {
+  const pointer = (type: string, x: number, y: number, init: PointerEventInit = {}) =>
+    act(() => {
+      scene.whatIf.canvas.dispatchEvent(
+        new PointerEvent(type, {
+          pointerId: 1,
+          isPrimary: true,
+          clientX: x,
+          clientY: y,
+          ...init,
+        }),
+      );
+    });
+  const drag = (from: [number, number], to: [number, number], init: PointerEventInit = {}) => {
+    pointer('pointerdown', ...from, init);
+    pointer('pointermove', ...to, init);
+    pointer('pointerup', ...to, init);
+  };
+  const launched = () => scene.whatIf.throw.launch.mock.calls;
+  const start = () => {
+    renderSandbox();
+    click('sandbox-experiment-throw');
+  };
+
+  it('고르면 아무것도 바꾸지 않은 태양계를 걸고, 끌었다 놓으면 끈 쪽으로 던지며 시간이 흐른다', () => {
+    start();
+    expect(lastExperiment()?.[0]).toEqual({ setup: { kind: 'throw' }, highlightId: 'earth' });
+    pointer('pointerdown', 100, 0);
+    pointer('pointermove', 100, 128);
+    act(() => void vi.advanceTimersByTime(20));
+    expect(screen.getByTestId('throw-outcome')).toHaveTextContent('초속 30 km');
+    pointer('pointerup', 100, 128);
+    expect(screen.queryByTestId('throw-aim')).toBeNull();
+    const spec = launched()[0]![0];
+    expect(spec.id).toBe('thrown-1');
+    expect(spec.velocity[0]).toBeCloseTo(0);
+    expect(spec.velocity[1] / 1_000).toBeCloseTo(29.8, 1);
+    expect(useSimStore.getState().timeScale).toBeGreaterThan(0);
+  });
+
+  it('짧게 끌거나 천체 위에서 누르거나 오른쪽 버튼 · 두 손가락이면 던지지 않는다', () => {
+    start();
+    drag([100, 0], [104, 4]);
+    drag([305, 305], [400, 305]);
+    expect(scene.whatIf.rotateView).not.toHaveBeenCalled();
+    drag([100, 0], [160, 0], { button: 2 });
+    expect(scene.whatIf.rotateView).toHaveBeenCalledWith(60, 0);
+
+    const touch = { pointerType: 'touch' };
+    pointer('pointerdown', 100, 0, touch);
+    pointer('pointermove', 100, 60, touch);
+    pointer('pointerdown', 200, 0, { ...touch, pointerId: 2, isPrimary: false });
+    pointer('pointermove', 240, 0, { ...touch, pointerId: 2, isPrimary: false });
+    pointer('pointerup', 240, 0, { ...touch, pointerId: 2, isPrimary: false });
+    pointer('pointermove', 100, 160, touch);
+    pointer('pointerup', 100, 160, touch);
+    expect(scene.whatIf.rotateView).toHaveBeenCalledTimes(2);
+    expect(launched()).toHaveLength(0);
+    expect(useSandboxStore.getState().aiming).toBe(false);
+  });
+
+  it('다섯 개가 차면 이유를 알리고 더 던지지 않는다. 빼면 다시 던질 수 있다', () => {
+    start();
+    for (let i = 0; i < 5; i += 1) click('throw-ready');
+    expect(launched().map(([spec]) => spec.id)).toEqual([1, 2, 3, 4, 5].map((n) => `thrown-${n}`));
+    expect(screen.getByTestId('throw-guide')).toHaveTextContent('한 번에 5개까지입니다');
+    expect(screen.getByTestId('throw-ready')).toBeDisabled();
+    drag([100, 0], [100, 128]);
+    expect(launched()).toHaveLength(5);
+
+    click('throw-remove');
+    expect(scene.whatIf.throw.remove).toHaveBeenLastCalledWith('thrown-5');
+    drag([100, 0], [100, 128]);
+    expect(launched()).toHaveLength(6);
+
+    click('sandbox-restart');
+    expect(useSandboxStore.getState().thrown).toEqual([]);
+    expect(useSimStore.getState()).toMatchObject({ julianDate: START, timeScale: 0 });
+  });
+
+  it('마지막에 던진 천체와 지구가 어떻게 되는지 알리고, 떨어지면 떨어졌다고 알린다', () => {
+    start();
+    click('throw-ready');
+    act(() => void vi.advanceTimersByTime(300));
+    expect(screen.getByTestId('sandbox-result')).toHaveTextContent('새 행성 1이 태양계를 떠나고');
+    act(() => useSandboxStore.getState().markFallen('thrown-1'));
+    act(() => void vi.advanceTimersByTime(300));
+    expect(screen.getByTestId('sandbox-result')).toHaveTextContent(
+      '새 행성 1이 태양에 떨어졌습니다',
+    );
+    expect(screen.getByTestId('throw-ready')).toHaveTextContent('대신 던져 주기');
   });
 });

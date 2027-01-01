@@ -4,6 +4,8 @@ import { Minus, Plus } from 'lucide-react';
 import { useCallback, useEffect, useRef } from 'react';
 import { AU } from '@astro-simulator/shared';
 import { useSimCameraTier, useSimCommand } from '@/core/sim-context';
+import { THROW_ID } from '@/lib/sandbox/throw';
+import { useSandboxStore } from '@/store/sandbox-store';
 import { useSimStore } from '@/store/sim-store';
 import { useTourStore } from '@/store/tour-store';
 import { auToSceneUnit, sceneUnitToAU } from './scale-control-utils';
@@ -34,6 +36,8 @@ const BELOW_TOP_OBSERVE =
 
 /** #1501 — 샌드박스는 휴대폰에서 아래쪽 실험 카드와 위쪽 선 설명 사이에 둔다. */
 const BELOW_LEGEND = 'max-sm:top-[228px] max-sm:translate-y-0';
+/** #1509 — 「행성 던지기」 의 선 설명은 한 줄 더 길다. */
+const BELOW_THROW_LEGEND = 'max-sm:top-[252px] max-sm:translate-y-0';
 
 /**
  * #1488 — 관찰 · 교육 모드의 `+` `−`. 한 번 누르면 한 걸음, 누르고 있으면 계속 다가가거나 물러난다.
@@ -44,6 +48,9 @@ const BELOW_LEGEND = 'max-sm:top-[228px] max-sm:translate-y-0';
 export function ZoomButtons() {
   const observe = useSimStore((s) => s.mode === 'observe');
   const sandbox = useSimStore((s) => s.mode === 'sandbox');
+  // #1509 — 던질 쪽을 맞추는 동안에는 화살표와 겹친다.
+  const aiming = useSandboxStore((s) => s.aiming);
+  const throwing = useSandboxStore((s) => s.experimentId === THROW_ID);
   const inTour = useTourStore((s) => s.activeTourId !== null);
   const sendCommand = useSimCommand();
   const { camera, getActiveTier, getCameraDistanceRange } = useSimCameraTier();
@@ -62,8 +69,8 @@ export function ZoomButtons() {
     targetRef.current = null;
   }, []);
 
-  // 다른 천체로 떠나는 이동을 남은 걸음이 끊지 않게 한다.
-  useEffect(() => stop, [selected, freeFly, stop]);
+  // 다른 천체로 떠나는 이동을 남은 걸음이 끊지 않게 한다. 던질 쪽을 맞추기 시작할 때도 멈춘다.
+  useEffect(() => stop, [selected, freeFly, aiming, stop]);
 
   const step = (factor: number) => {
     const range = getCameraDistanceRange?.();
@@ -144,7 +151,7 @@ export function ZoomButtons() {
       role="group"
       aria-label="확대와 축소"
       data-testid="zoom-buttons"
-      className={`absolute right-2 top-1/2 z-[var(--z-hud)] flex -translate-y-1/2 flex-col rounded-lg border border-border-subtle bg-bg-surface/80 p-[3px] backdrop-blur md:right-3 ${observe ? `${ABOVE_DOCK} ${BELOW_TOP_OBSERVE}` : sandbox ? BELOW_LEGEND : inTour ? BELOW_TOP_TOUR : ''}`}
+      className={`absolute right-2 top-1/2 z-[var(--z-hud)] flex -translate-y-1/2 flex-col rounded-lg border border-border-subtle bg-bg-surface/80 p-[3px] backdrop-blur md:right-3 ${observe ? `${ABOVE_DOCK} ${BELOW_TOP_OBSERVE}` : sandbox ? (throwing ? BELOW_THROW_LEGEND : BELOW_LEGEND) : inTour ? BELOW_TOP_TOUR : ''} ${aiming ? 'invisible' : ''}`}
     >
       {button('가까이', 'zoom-in', 1 / STEP_FACTOR, <Plus size={18} aria-hidden="true" />)}
       {button('멀리', 'zoom-out', STEP_FACTOR, <Minus size={18} aria-hidden="true" />)}

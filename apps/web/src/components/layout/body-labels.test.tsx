@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CoreCommand } from '@astro-simulator/shared';
 import type { BodyScreenInfo, ConstellationScreenInfo } from '@astro-simulator/core/scene';
 import { LABEL_OFFSET_PX } from '@/lib/label-layout';
+import { useSandboxStore } from '@/store/sandbox-store';
 import { useSimStore } from '@/store/sim-store';
 import { BodyLabels } from './body-labels';
 
@@ -221,6 +222,38 @@ describe('BodyLabels', () => {
       fireEvent.pointerUp(label('jupiter'), { pointerId: 7, pointerType: 'touch' });
       fireEvent.click(label('jupiter'));
       expect(sentCommands).toEqual([{ type: 'focusOn', bodyId: 'jupiter' }]);
+    });
+
+    describe('두 손가락 (#1509 — 던지기에서는 던지지 않고 시점을 돌린다)', () => {
+      const second = (target: Element) =>
+        fireEvent.pointerDown(target, { pointerId: 8, pointerType: 'touch', isPrimary: false });
+      const throwing = (on: boolean) =>
+        useSandboxStore.setState({ startJd: on ? 1 : null, experimentId: 'throw' });
+      afterEach(() => throwing(false));
+
+      it('둘째 손가락이 이름표에 닿으면 캔버스에 알린다', () => {
+        throwing(true);
+        const received = setup();
+        second(label('jupiter'));
+        expect(received.map((e) => e.pointerId)).toEqual([8]);
+      });
+
+      it('첫 손가락이 이름표에 있으면 둘째가 어디에 닿든 첫째부터 캔버스로 넘긴다', () => {
+        throwing(true);
+        const received = setup();
+        down('touch', 410, 305);
+        second(document.body);
+        expect(received.map((e) => e.pointerId)).toEqual([7]);
+        second(label('jupiter'));
+        expect(received.map((e) => e.pointerId)).toEqual([7, 8]);
+      });
+
+      it('던지기가 아니면 전처럼 둘째 손가락을 다루지 않는다', () => {
+        const received = setup();
+        down('touch', 410, 305);
+        second(label('jupiter'));
+        expect(received).toHaveLength(0);
+      });
     });
 
     it('dragThresholdPx 없으면 재발행하지 않는다 (종전 동작)', () => {
