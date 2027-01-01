@@ -1181,7 +1181,7 @@ varying float vFragmentDepth;
 
 uniform vec3 baseColor;
 uniform int uSurfaceType;
-// #1445 — LOD 전환 불투명도. 단색 (plain) 만 material.alpha 를 받고 나머지 타입은 항상 1 이다 (배선부 주석).
+// #1445 — LOD 전환 불투명도. FADING_SURFACE_TYPES 만 material.alpha 를 받고 나머지 타입은 항상 1 이다 (배선부 주석).
 uniform float fadeOpacity;
 uniform float rockyContrast;
 uniform float desertDetail;

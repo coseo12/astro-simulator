@@ -16,12 +16,13 @@ import {
 } from '@babylonjs/core';
 import { getSolarSystem } from '../ephemeris/solar-system-loader.js';
 import {
+  CHARON_BRANCH_GLSL,
   PLUTO_BRANCH_GLSL,
   PLUTO_FEATURES,
   plutoRegionStrength,
   type PlutoRegion,
 } from './pluto-surface.js';
-import { PLANET_FRAGMENT_SHADER } from './procedural-planet-shader.js';
+import { PLANET_FRAGMENT_SHADER, SurfaceType } from './procedural-planet-shader.js';
 import { computeMutualLockQuaternion, orbitNormalInScene } from './self-rotation.js';
 import { createSolarSystemScene, type SolarSystemSceneHandles } from './solar-system-scene.js';
 
@@ -63,7 +64,12 @@ describe('#1512 명왕성 지형 위치 — NASA PIA11707 에서 읽은 지점',
 
   it('표의 지형이 빠짐없이 셰이더에 있다', () => {
     expect(PLUTO_BRANCH_GLSL.match(/regionEllipse\(/g)).toHaveLength(PLUTO_FEATURES.length);
-    expect(PLANET_FRAGMENT_SHADER).toContain(PLUTO_BRANCH_GLSL);
+    for (const [type, body] of [
+      [SurfaceType.Pluto, PLUTO_BRANCH_GLSL],
+      [SurfaceType.Charon, CHARON_BRANCH_GLSL],
+    ] as const) {
+      expect(PLANET_FRAGMENT_SHADER).toContain(`} else if (uSurfaceType == ${type}) {${body}`);
+    }
     expect(PLUTO_BRANCH_GLSL).toContain('vec2(176.0, 25.0), vec2(18.0, 22.0)');
     // GLSL 은 `smoothstep` 의 첫 인자가 둘째보다 크면 결과가 정해지지 않는다.
     for (const [, lo, hi] of PLANET_FRAGMENT_SHADER.matchAll(

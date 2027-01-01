@@ -175,7 +175,7 @@ describe('#756 procedural-planet — SURFACE_TYPE_BY_BODY 테이블 (ADR §결�
 
   it('비-범위 body 는 미등록 → undefined (무늬 없는 단색)', () => {
     // 비-범위 body 는 테이블 부재로 자동 단색 (명시적 opt-in — #1445 이후 `Plain` 타입). #1419 이후 saturn · io 는 등록됐다 —
-    // venus · titan (가시광 무늬 없음) · pluto (고유 지형) · triton (단색 대조군) 은 제외 (ADR §4 Q1).
+    // venus · titan (가시광 무늬 없음) · triton (단색 대조군) 은 제외 (ADR §4 Q1).
     expect(SURFACE_TYPE_BY_BODY.venus).toBeUndefined();
     expect(SURFACE_TYPE_BY_BODY.titan).toBeUndefined();
     expect(SURFACE_TYPE_BY_BODY.triton).toBeUndefined();
