@@ -143,7 +143,7 @@ const SURFACE_BODIES = [
   { id: 'uranus', type: 'ice-giant' },
   { id: 'neptune', type: 'ice-giant' },
   // #1419 — 지구 밖 6 body (ADR 20261030-1419 §6). 판정식 · HF_ENTROPY_MARGIN 무변경 (새 임계 0).
-  { id: 'mercury', type: 'cratered' },
+  { id: 'mercury', type: 'mercury' },
   { id: 'callisto', type: 'cratered' },
   { id: 'ganymede', type: 'cratered' },
   { id: 'io', type: 'volcanic' },

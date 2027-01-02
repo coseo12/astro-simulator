@@ -39,8 +39,8 @@
  *    육지 색이 아니라 구름 색이 섞인다. 비교식은 그대로다.
  *  - DoD 3 마젠타 0: disk 픽셀 중 R>G+15 && B>G+15 개수 0.
  *  - DoD 4: 밤면 극 휘도 × 2 < 낮면 극 휘도 (#773 무회귀 — 극관도 shade 곱 아래. #1445 가 배율 3 → 2).
- *  - **콘솔 축** (#1201): 위 넷은 전부 `hasSimErrors` 를 conjunct 로 갖는다. ON 프레임은 넷 전부에,
- *    (DoD 2 는 구름을 끈 프레임), OFF 프레임은 DoD 1 (`capPass` 비교항) 에 건다 — 배선 근거는 `runDod` 의 판정 블록 주석.
+ *  - **콘솔 축** (#1201): 위 넷은 전부 `hasSimErrors` 를 conjunct 로 갖는다. ON 프레임은 DoD 1 · 3 · 4,
+ *    구름을 끈 프레임은 DoD 2, 표면 OFF 프레임은 DoD 1 (`capPass` 비교항) 에 건다 — 배선 근거는 판정 블록 주석.
  *
  * 모드:
  *   node browser-verify-783-earth-detail.mjs                     # DoD 측정 (earth ON · 구름 OFF · 표면 OFF)
@@ -160,7 +160,7 @@ const DISK_LUM_MIN = 20;
 /** sub-solar 근방 대역 — 이 위를 재야 shade 가 준일정이라 휘도 차 ≈ albedo 차 (pm 확정 파라미터). */
 const OCEAN_NDL_MIN = 0.9;
 
-/** 극관 제외 (sin-space) — `ICE_LAT_LO` 와 같은 값. 흰 극관이 바다 휘도 분포를 오염시킨다. */
+/** 극관 제외 (sin-space, 위도 약 57°). 흰 극관이 바다 휘도 분포를 오염시킨다. */
 const OCEAN_POLAR_EXCLUDE_SIN_LAT = 0.84;
 
 /** disk 역투영 표본 반경 (정규화) — limb 왜곡 대역 배제. `verify:1119` 와 같은 값. */

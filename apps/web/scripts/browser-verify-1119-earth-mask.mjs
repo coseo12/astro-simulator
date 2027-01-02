@@ -158,7 +158,7 @@ const MASK_LAND_LEVEL = 0.5;
 const DISK_SAMPLE_RADIUS = 0.85;
 
 /**
- * 극관 제외 위도 (|sin lat|). `ICE_LAT_LO = 0.84` 아래로 여유를 둔 값 — 극관은 육지/바다를
+ * 극관 제외 위도 (|sin lat|, 약 53°). 얼음이 시작되는 위도 (남 62° · 북 75° 부근) 아래로 여유를 둔 값 — 극관은 육지/바다를
  * 가리지 않고 흰색으로 덮으므로 **양쪽 집합에서 동시에** 빼야 IoU 가 정의된다.
  *
  * ⚠️ **`DISK_SAMPLE_RADIUS = 0.85` 에서는 실제로 한 픽셀도 걸리지 않는다** (실측 `excludedPolar: 0`).

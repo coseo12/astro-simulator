@@ -157,7 +157,7 @@ export function buildEarthRegionMap(): Uint8Array {
 
 const regionTextures = new WeakMap<Scene, RawTexture>();
 
-/** 지역 지도 텍스처. 장면마다 하나를 만들어 가까운 · 중간 단계의 지구가 함께 쓴다 (장면이 정리될 때 함께 사라진다). */
+/** 지역 지도 텍스처. 장면마다 하나를 만들어 가까운 · 중간 단계의 지구가 함께 쓴다. */
 export function getOrCreateEarthRegionTexture(scene: Scene): RawTexture {
   const cached = regionTextures.get(scene);
   if (cached) return cached;
@@ -177,6 +177,11 @@ export function getOrCreateEarthRegionTexture(scene: Scene): RawTexture {
   regionTextures.set(scene, texture);
   texture.onDisposeObservable.addOnce(() => regionTextures.delete(scene));
   return texture;
+}
+
+/** 장면을 정리할 때 부른다. 지구 머티리얼이 모두 정리된 뒤여야 한다. */
+export function disposeEarthRegionTexture(scene: Scene): void {
+  regionTextures.get(scene)?.dispose();
 }
 
 /** 늘 눈에 덮인 곳 — 그린란드와 높은 산줄기. */
@@ -244,7 +249,9 @@ export const EARTH_BRANCH_GLSL = /* glsl */ `
     col = mix(oceanCol, landCol, landMask);
     // 눈과 얼음 — 그린란드 · 남극 · 북극해 · 높은 산줄기
     float iceMask = ${spotTerm(GREENLAND, 0.25, 0.12)} * landMask;
-    iceMask = max(iceMask, smoothstep(62.0, 66.0, -lat + medium * 6.0) * mix(smoothstep(0.02, 0.30, maskLand), 1.0, landMask));
+    // 남극 둘레의 바다는 해안 가까이만 언다. 마스크가 없으면 (로딩 중 · 실패 · 원거리) 해안을 모르므로 전부 언다.
+    float southShore = mix(1.0, mix(smoothstep(0.02, 0.30, maskLand), 1.0, landMask), uMaskEnabled);
+    iceMask = max(iceMask, smoothstep(62.0, 66.0, -lat + medium * 6.0) * southShore);
     iceMask = max(iceMask, smoothstep(75.0, 81.0, lat + medium * 14.0 + broad * 6.0 - 2.5 * landMask));
     float peaks = 0.0;
 ${snowyRanges}

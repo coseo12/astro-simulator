@@ -226,7 +226,7 @@ describe('#756 procedural-planet — 보라/마젠타 부재 (디자인 루브�
   // starfield starColorMirror 패턴 — 변조 후 출력 RGB 가 기괴 색역 (R+B 동시 우세 & G 결핍) 미진입.
   // 실측 자연색 baseColor 위 단조 변조이므로 구조적 보장 — 미러가 있는 타입 × 다수 표면점으로 전수 확인.
 
-  // 실측 자연색 base (크레이터형 회색 / 토성 담황 근사). 지구 · 수성은 미러 밖이라 `earth-surface.test.ts` 가 색 상수를 본다 (#1522).
+  // 실측 자연색 base (크레이터형 회색 / 토성 담황 근사). 지구 · 수성은 미러 밖이다 — 지구의 마젠타는 `verify:783` 이 화면에서 본다 (#1522).
   // #1274 — 밴드 타입은 미러에 파라미터를 넘겨야 한다. body 의 런타임 바인딩과 같은 값을 쓰도록
   // `resolveSurfaceBandParams(bodyId, type)` 로 해석한다 (비-밴드 타입은 0 — 미러가 읽지 않는다).
   const BASES: Array<[string, SurfaceType, [number, number, number]]> = [
@@ -865,7 +865,7 @@ describe('Amendment 8 (#1202) — rim GLSL 배선 계약 (D1/D5, ADR §A8.4·A8.
 describe('Amendment 8 (#1202) — rim 미학 상수 SSoT + 정의역 불변식 (#69 drift 가드)', () => {
   it('U15 — 박제값 (drift 시 시각 회귀 — 값 변경 시 verify:1202 재측정 의무)', () => {
     expect(RIM_COLOR_RGB).toEqual({ r: 0.35, g: 0.55, b: 1.0 });
-    expect(RIM_STRENGTH).toBe(0.525); // #1445 — 0.5 에서 낮춤 (노출에 맞춤)
+    expect(RIM_STRENGTH).toBe(0.525);
     expect(RIM_FALLOFF).toBe(3.0);
     expect(RIM_NDL_LO).toBe(-0.25);
     expect(RIM_NDL_HI).toBe(0.15);

@@ -117,10 +117,13 @@ export function buildCloudField(): { flow: Uint16Array; storm: Uint8Array } {
   return { flow, storm };
 }
 
+// 입력이 상수뿐이라 한 번 만든 값을 계속 쓴다 — 구름을 껐다 켤 때마다 약 40 ms 씩 다시 계산하지 않는다.
+let builtField: ReturnType<typeof buildCloudField> | undefined;
+
 /** 구름 머티리얼이 읽는 텍스처 두 장. 부른 쪽이 머티리얼과 함께 정리한다. */
 export function createCloudFieldTextures(scene: Scene): { flow: RawTexture; storm: RawTexture } {
   const { width, height } = CLOUD_FIELD_SIZE;
-  const field = buildCloudField();
+  const field = (builtField ??= buildCloudField());
   const create = (
     name: string,
     data: ArrayBufferView,

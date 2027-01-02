@@ -1,6 +1,12 @@
 /** #1522 — 지구의 사막 · 숲 · 도시 · 소용돌이 구름이 실제 지도의 자리에 놓이는가 (남북 · 동서가 뒤집히면 여기서 걸린다). */
 import { describe, expect, it } from 'vitest';
-import { CLOUD_FIELD_SIZE, CLOUD_STORMS, buildCloudField, cloudFlowAt } from './cloud-field.js';
+import {
+  CLOUD_FIELD_SIZE,
+  CLOUD_LATITUDE_STRETCH,
+  CLOUD_STORMS,
+  buildCloudField,
+  cloudFlowAt,
+} from './cloud-field.js';
 import {
   EARTH_BRANCH_GLSL,
   EARTH_REGION_CHANNELS,
@@ -51,11 +57,40 @@ describe('지역 지도', () => {
     }
     expect(EARTH_BRANCH_GLSL).toContain('earthRegions(lonLat + edge * 0.5).a');
   });
+
+  it('대륙 마스크가 없으면 남극 둘레가 해안선과 무관하게 언다', () => {
+    expect(EARTH_BRANCH_GLSL).toMatch(/southShore = mix\(1\.0, .*, uMaskEnabled\);/);
+  });
 });
 
 describe('구름의 흐름 지도', () => {
-  it('저기압은 북반구에서 반시계 · 남반구에서 시계 방향으로 돈다', () => {
-    for (const [, lat, , spin] of CLOUD_STORMS) expect(Math.sign(lat)).toBe(spin);
+  it('저기압은 북반구에서 반시계 · 남반구에서 시계 방향으로 감겨 들어간다', () => {
+    for (const [lon, lat, radius] of CLOUD_STORMS) {
+      const a = (lon * Math.PI) / 180;
+      const b = (lat * Math.PI) / 180;
+      const center = [Math.cos(a) * Math.cos(b), Math.sin(b), Math.sin(a) * Math.cos(b)] as const;
+      const north = [-Math.cos(a) * Math.sin(b), Math.cos(b), -Math.sin(a) * Math.sin(b)] as const;
+      const east = [-Math.sin(a), 0, Math.cos(a)] as const;
+      const r = ((radius / 2) * Math.PI) / 180;
+      // 중심 둘레를 한 바퀴 돌며, 무늬를 읽는 자리가 북 → 동 (시계) 쪽으로 얼마나 밀렸는지 더한다.
+      // 안쪽일수록 시계 쪽으로 더 밀어 읽으면, 그려진 팔은 안으로 갈수록 반시계로 감긴다.
+      let clockwise = 0;
+      for (let i = 0; i < 12; i++) {
+        const t = (i * Math.PI) / 6;
+        const [px, py, pz] = [0, 1, 2].map(
+          (k) =>
+            center[k]! * Math.cos(r) +
+            (north[k]! * Math.cos(t) + east[k]! * Math.sin(t)) * Math.sin(r),
+        ) as [number, number, number];
+        const { shift } = cloudFlowAt(px, py, pz);
+        const moved = [shift[0], shift[1] / CLOUD_LATITUDE_STRETCH, shift[2]];
+        for (const k of [0, 1, 2]) {
+          clockwise += moved[k]! * (east[k]! * Math.cos(t) - north[k]! * Math.sin(t));
+        }
+      }
+      expect(Math.sign(clockwise)).toBe(Math.sign(lat));
+      expect(Math.abs(clockwise / 12)).toBeGreaterThan(r / 2);
+    }
   });
 
   it('소용돌이 세기는 중심에서 가장 크고 먼 바다에서 0 이다', () => {

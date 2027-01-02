@@ -104,6 +104,7 @@ const MIN_PHASE_ALPHA_DEG = 10;
 // ── 임계 — 계약 도출 규칙: 승인된 모습의 baseline ÷ 3 (§A8.8 · §A10.11 1/3 관례) ─────────
 // #1522 (사용자 승인 2027-01-02) 에서 T_NIGHT · T_DARK · K_OCC · NI_land · NI_sea 를 같은 규칙으로 다시 구했다.
 // 불빛이 도시에만 모여 NI 평균 기여가 `0.02187 → 0.003932` 로 줄었다. 그만큼 밝기 쪽 검사는 느슨해졌다.
+// 측정 조건: 로컬 swiftshader (`SWIFTSHADER=1`) · 1280×720 · `next dev` · JD 2451808.0 · core = `1c0632c3` 빌드 · 3 회 동일.
 // 아래 g1 측정 기록은 바꾸지 않은 세 값 (NI · DI · 구름 낀 육지) 의 근거로 남긴다.
 // baseline [실측]: D1 승인 파라미터 g1 (#1226 코멘트 5663330554) · headless chromium `--use-angle=swiftshader`
 // (`SWIFTSHADER=1`) · 1280×720 · `next dev` · `packages/core` = `e39b6d9` (#1228 fix 포함) 빌드 · JD 2451808.0 ·
@@ -133,7 +134,10 @@ const MIN_EXPECTED_CLOUDED_LAND = 694;
 
 // ── 게이트 맵 주입 (§A11 공통 레시피 — `docs/reports/1226-night-lights/README.md`) ──────────────
 const GATE_AMBIENT = 1;
-/** 증폭 게이트 맵 — `R > 0` ⇔ `landMask · (1 − iceMask) ≥ 약 0.5/255²` (§A11.10). */
+/**
+ * 증폭 게이트 맵 — `R > 0` ⇔ `landMask · (1 − iceMask) · (육지 색의 R) ≥ 약 0.5/255²` (§A11.10).
+ * #1522 부터 숲 · 초원 · 모래 색이 셰이더에 적혀 있어 육지의 R 이 1 이 아니다 (숲 0.09). 육지와 바다를 가르는 데는 충분하다.
+ */
 const GATE_AMBIENT_AMPLIFIED = 255;
 const gateFloats = (amb) => [
   ['sunIntensity', 0],

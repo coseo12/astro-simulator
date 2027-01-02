@@ -810,8 +810,8 @@ export const NIGHT_LIGHT_COLOR_RGB = { r: 1.0, g: 0.72, b: 0.38 } as const;
 export const NIGHT_LIGHT_TWILIGHT_WIDTH = 0.12;
 
 /**
- * 분포 value noise 주파수 `K` (`p` 공간). §A11.5 상한 `K ≲ 98` [도출 — 결정적 프레임 disk 반경 98.32 px
- * 에서 셀 폭 1 px]. 분포 형태는 §A11.5 후보 (d1) `smoothstep(lo, hi, valueNoise(p * K))` 하나로 확정됐다.
+ * 도시 불빛 점의 주파수 `K` (`p` 공간) — 점 하나가 차지하는 칸의 크기. 분포식은 `EARTH_BRANCH_GLSL` 에 있다 (#1522).
+ * 작은 점은 `1.9 K` 라, 지구가 화면에서 작을 때는 화소보다 작다.
  */
 export const NIGHT_LIGHT_FREQUENCY = 62;
 
@@ -1330,7 +1330,7 @@ ${LANDFORM_DISPATCH_GLSL}
     float mod_ = bands * gasBandAmplitude;
     col = baseColor * (1.0 + mod_);
   } else if (uSurfaceType == 3) {
-    // ── cratered (수성 등) — 크레이터 점 분포 (cell noise) + 명암 ───────────────
+    // ── cratered (칼리스토 등) — 크레이터 점 분포 (cell noise) + 명암 ───────────────
     vec3 scaled = p * craterDensity;
     vec3 cell = floor(scaled);
     vec3 frac = fract(scaled);
@@ -2115,7 +2115,7 @@ export interface NightLightTermMirrorInput {
   iceMask: number;
   /** `uMaskEnabled` (0/1). */
   maskEnabled: number;
-  /** 분포 `lightDensity` ∈ [0,1] (noise 는 미러하지 않고 값으로 주입). */
+  /** 분포 `lightDensity` (noise 는 미러하지 않고 값으로 주입). 점 한가운데는 1 을 넘을 수 있다 (#1522). */
   density: number;
 }
 
