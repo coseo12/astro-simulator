@@ -5,6 +5,10 @@ Semantic Versioning을 따른다.
 
 ## [Unreleased]
 
+### Fixed
+
+- **[#1527] 저성능 모드에서 고른 천체가 점으로만 보이던 것** ([#1527](https://github.com/coseo12/astro-simulator/issues/1527)). 고른 천체를 제 크기의 공으로 그린다. 그래픽 장치가 있으면 실제 표면으로, 없거나 알 수 없으면 무늬 없는 공으로 그린다. 고르지 않은 천체는 전과 같이 점이다. ADR [`20261118-1435`](docs/decisions/20261118-1435-webgl2-hardware-tier.md) Amendment 4.
+
 ## [0.119.0] - 2027-01-02
 
 ### Added

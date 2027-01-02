@@ -584,8 +584,11 @@ export interface SolarSystemSceneHandles {
    *
    * 런타임 1회 변경 전제 — 반복 호출도 허용되며 **다음 프레임 위상**에서 반영된다.
    * #1205 이전에는 「매 updateAt 에서 즉시 반영」이라 `speed=0` 에서 반영되지 않았다.
+   *
+   * `pickedBodyLook` 을 주면 마지막으로 고른 천체만 강제에서 뺀다 (#1527, 저성능 모드). 강제 `low` 는 화면용 확대 배율을
+   * 받지 않는 점이라, 고른 천체까지 점이 되면 다가가도 보이지 않는다.
    */
-  setLodOverride: (level: LodOverride) => void;
+  setLodOverride: (level: LodOverride, pickedBodyLook?: PickedBodyLook) => void;
   /**
    * P11-B #289 — 마지막 **프레임 위상**(`runFramePass`)에서 집계된 LOD 분포. dev overlay (draw call) 표시용.
    *
@@ -722,6 +725,12 @@ export interface ConstellationScreenInfo {
   /** 카메라 앞 ∧ 기준점이 캔버스 안. */
   onScreen: boolean;
 }
+
+/** 저성능 모드에서 고른 천체를 그리는 법 (#1527) — `surface` 실제 표면, `plain` 무늬 없는 공. */
+export type PickedBodyLook = 'surface' | 'plain';
+
+/** 화면에 내보내는 메시의 종류 — LOD 3단에 무늬 없는 공을 더한 것. */
+type LodVariant = LodLevel | 'plain';
 
 /**
  * #388 — body 별 LOD raw 데이터. dev overlay (`lod-dev-overlay.tsx`) 시각화 + 회귀 진단 용도.
@@ -1393,18 +1402,21 @@ export function createSolarSystemScene(
   // position owner 단일성 (계약의 본질) 은 불변. mid variant 는 여전히 금지.
   const midVariants = new Map<string, Mesh>();
   const lowVariants = new Map<string, Mesh>();
-  const bodyCurrentLod = new Map<string, LodLevel>();
+  /** 무늬 없는 공 — 저성능 모드에서 고른 천체 (#1527). 표면 셰이더를 쓰는 high · mid 와 따로 둔다. */
+  const plainVariants = new Map<string, Mesh>();
+  const bodyCurrentLod = new Map<string, LodVariant>();
   // LOD 집계 — getLodStats 반환 값 재사용 버퍼 (매 프레임 객체 할당 회피).
   const lodStats = { high: 0, mid: 0, low: 0, override: 'auto' as LodOverride, fading: 0 };
   // #388 — body 별 LOD raw 데이터 버퍼. runLodPass 가 매 프레임 in-place 갱신.
   // 배열 자체는 매 frame 동일 참조 — body 추가/제거 시에만 길이 조정. 행 객체도 mutable in-place.
   const lodInfo: LodBodyInfo[] = [];
   let lodOverride: LodOverride = 'auto';
+  let pickedBodyLook: PickedBodyLook | undefined;
   // LOD cross-fade 상태 (ADR §축 3 — 200ms linear interp).
   // 각 body 의 전환 진행 상태 보관. `nowMs - startMs >= LOD_FADE_DURATION_MS` 이면 정착.
   interface LodFadeState {
-    fromLevel: LodLevel;
-    toLevel: LodLevel;
+    fromLevel: LodVariant;
+    toLevel: LodVariant;
     startMs: number;
   }
   const lodFadeState = new Map<string, LodFadeState>();
@@ -2958,10 +2970,13 @@ export function createSolarSystemScene(
   const floatingOrigin = new FloatingOrigin(FLOATING_ORIGIN_THRESHOLD_METERS);
   // DoD β dev-only assert 용 — 현재 focus body id 추적. `null` 이면 자유 탐색 (assert 스킵).
   let focusBodyIdForAssert: string | null = null;
+  // 마지막으로 고른 천체 — 자유 시점으로 바꿔도 남는다. 지우면 움직이는 순간 점으로 줄어든다 (#1527).
+  let pickedBodyId: string | null = null;
   const setFocusOrigin = (bodyId: string) => {
     const world = worldPositions.get(bodyId);
     if (!world) return;
     focusBodyIdForAssert = bodyId;
+    pickedBodyId = bodyId;
     // T1/T2 는 origin 을 [0,0,0] 에 둔다 (P12 ADR §Q10 Amendment). body tier 로 들어가는 경우는 `setTier` 가 옮긴다.
     if (activeTier === 'body') shiftFrame(world[0], world[1], world[2]);
     // R4 #532 — earth focus 진입 시 moon orbit line 강조 (ADR §결정 4).
@@ -2981,6 +2996,7 @@ export function createSolarSystemScene(
   // 동반하므로 origin 도 함께 복원. focus 진입 시 applyFocusTier + setFocusOrigin 의 대칭.
   const clearFocus = () => {
     focusBodyIdForAssert = null;
+    pickedBodyId = null;
     setTier(defaultInitialTier());
     // R4 #532 — focus 해제 시 moon orbit line 강조 해제 (ADR §결정 4).
     setMoonOrbitHighlight(null);
@@ -3408,28 +3424,33 @@ export function createSolarSystemScene(
       //
       // 호출 시퀀스: lod.ts 가 baseline 반환 → 본 가드 후처리 → effective level 출력
       // (Split-brain SRP 회피 — lod.ts 입력 무영향, 출력만 후처리). agy 이견 수용 #2.
-      const nextLevel = applySatelliteVisibilityGuard({
+      const guardedLevel = applySatelliteVisibilityGuard({
         parentId: body.parentId,
         focusedBodyId: focusBodyIdForAssert,
         baselineLodLevel: baselineLevel,
         pxDiameter: coverage * 2,
       });
+      // #1527 — 고른 천체는 강제에서 뺀다. 무늬 없는 공은 집계에서 mid 로 센다.
+      const look = lodOverride !== 'auto' && pickedBodyId === body.id ? pickedBodyLook : undefined;
+      const nextVariant: LodVariant =
+        look === undefined ? guardedLevel : look === 'plain' ? 'plain' : 'high';
+      const nextLevel: LodLevel = nextVariant === 'plain' ? 'mid' : nextVariant;
 
       const prevLevel = bodyCurrentLod.get(body.id);
-      if (prevLevel !== nextLevel) {
+      if (prevLevel !== nextVariant) {
         // 전환 시작 — 200ms cross-fade 등록. mid/low variant 는 lazy-create.
         if (prevLevel !== undefined) {
           lodFadeState.set(body.id, {
             fromLevel: prevLevel,
-            toLevel: nextLevel,
+            toLevel: nextVariant,
             startMs: now,
           });
         }
-        bodyCurrentLod.set(body.id, nextLevel);
+        bodyCurrentLod.set(body.id, nextVariant);
       }
 
       // variant visibility / alpha 갱신. fade 중이면 alpha interp, 정착이면 단일 variant.
-      applyLodVariantState(body, highMesh, nextLevel, now);
+      applyLodVariantState(body, highMesh, nextVariant, now);
       // #1215 §A10.7 결정 5 — 구름 가시성 = rim 을 싣는 variant (high / mid) 가 보이는 동안만.
       // `isVisible` 은 자식에게 상속되지 않고 host 는 `setEnabled(true)` 를 유지하므로, 처리 없으면 low
       // 에서도 그려진다 (실측 `29144 / 29144 px`). ⚠️ **프레임 위상** (여기) 에 둔다 — `updateAt` (시간
@@ -3591,7 +3612,7 @@ export function createSolarSystemScene(
   const applyLodVariantState = (
     body: LoadedCelestialBody,
     highMesh: Mesh,
-    level: LodLevel,
+    level: LodVariant,
     nowMs: number,
   ) => {
     const fade = lodFadeState.get(body.id);
@@ -3615,13 +3636,24 @@ export function createSolarSystemScene(
     // 정착 상태 — level 만 보이기.
     showVariantEntirely(body, highMesh, level);
     // 나머지 variant 는 숨기기.
-    for (const other of ['high', 'mid', 'low'] as LodLevel[]) {
+    for (const other of ['high', 'mid', 'low', 'plain'] as LodVariant[]) {
       if (other !== level) hideVariantEntirely(body, highMesh, other);
     }
   };
 
-  const getVariantMesh = (body: LoadedCelestialBody, highMesh: Mesh, level: LodLevel): Mesh => {
+  const getVariantMesh = (body: LoadedCelestialBody, highMesh: Mesh, level: LodVariant): Mesh => {
     if (level === 'high') return highMesh;
+    if (level === 'plain') {
+      let m = plainVariants.get(body.id);
+      if (!m) {
+        m = createBodyMesh(body, scene, bodyInitialRenderScale, bodyScale);
+        m.name = m.id = `${body.id}-lod-plain`;
+        m.parent = highMesh;
+        plainVariants.set(body.id, m);
+        hostFamilies.registerMember(m, highMesh, HOST_FAMILY_RANK);
+      }
+      return m;
+    }
     // ADR `20260424-tier-naming-policy.md` §Prediction 1 Amendment 금지 조건 준수 — variant factory 는
     // `bodyInitialRenderScale` 로 diameter 를 고정하고, tier 전환으로 인한 크기 변화는 parent highMesh
     // 의 `scaling = newScale / initialScale` 에서 자동 상속된다. `activeTier` 를 전달하면 생성 시점에
@@ -3662,7 +3694,7 @@ export function createSolarSystemScene(
     return m;
   };
 
-  const showVariantEntirely = (body: LoadedCelestialBody, highMesh: Mesh, level: LodLevel) => {
+  const showVariantEntirely = (body: LoadedCelestialBody, highMesh: Mesh, level: LodVariant) => {
     const m = getVariantMesh(body, highMesh, level);
     // isVisible 로 렌더 여부만 제어 — setEnabled(true/false) 는 parent-child 전파 때문에
     // high variant 에 쓰면 자식(mid/low) 도 렌더 중단됨 (리뷰 #321 Blocking 1 지적).
@@ -3671,7 +3703,7 @@ export function createSolarSystemScene(
     setVariantAlpha(body, highMesh, level, 1, false);
   };
 
-  const hideVariantEntirely = (body: LoadedCelestialBody, highMesh: Mesh, level: LodLevel) => {
+  const hideVariantEntirely = (body: LoadedCelestialBody, highMesh: Mesh, level: LodVariant) => {
     // parent-child 전파 차단을 위해 `isVisible` 로만 렌더 여부 토글. `setEnabled` 는 자식 variant 로
     // 전파되어 mid/low 가 정착 상태여도 함께 숨겨지는 버그 유발 (리뷰 #321 Blocking 1).
     // - high: 반드시 `setEnabled(true)` 유지 (mid/low 의 parent 로 transform 공급)
@@ -3680,14 +3712,15 @@ export function createSolarSystemScene(
       highMesh.isVisible = false;
       return;
     }
-    const m = level === 'mid' ? midVariants.get(body.id) : lowVariants.get(body.id);
+    const variants = { mid: midVariants, low: lowVariants, plain: plainVariants }[level];
+    const m = variants.get(body.id);
     if (m) m.isVisible = false;
   };
 
   const setVariantAlpha = (
     body: LoadedCelestialBody,
     highMesh: Mesh,
-    level: LodLevel,
+    level: LodVariant,
     alpha: number,
     _duringFade: boolean,
   ) => {
@@ -3736,8 +3769,9 @@ export function createSolarSystemScene(
   };
 
   // P11-B #289 — LOD API 외부 노출.
-  const setLodOverride = (level: LodOverride) => {
+  const setLodOverride = (level: LodOverride, look?: PickedBodyLook) => {
     lodOverride = level;
+    pickedBodyLook = look;
     lodStats.override = level;
   };
   const getLodStats = () => lodStats;
@@ -4418,8 +4452,13 @@ export function createSolarSystemScene(
         m.material?.dispose();
         m.dispose();
       }
+      for (const m of plainVariants.values()) {
+        m.material?.dispose();
+        m.dispose();
+      }
       midVariants.clear();
       lowVariants.clear();
+      plainVariants.clear();
       meshes.clear();
       // #391 Phase 2 — scene 공유 alpha mask 텍스처 정리 (cross-validate 이견 수용 #2).
       // ADR `docs/decisions/20260502-391-phase2-billboard.md` §결정 §"공유 텍스처 dispose 책임".

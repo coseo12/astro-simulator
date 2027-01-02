@@ -1314,24 +1314,27 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
         // ('auto') 를 강제값으로 치환한다 (재판정마다 결정론 정착). 사용자 명시 `?lod=` 는
         // 그대로 통과 (디버그 경로 보존 — URL 우선 원칙). 강제 플래그가 늦게 박제돼도 (Chain A
         // 지연) 후속 어떤 setLodOverride 진입에서든 강제값 복원 → 순서 무관 idempotent.
-        const resolveLodWithTierForce = (level: 'high' | 'mid' | 'low' | 'auto') => {
+        const applyLodWithTierForce = (level: 'high' | 'mid' | 'low' | 'auto') => {
           const lodParam = new URLSearchParams(window.location.search).get('lod');
           const hasLodUrl = lodParam !== null && lodParam !== '';
           // #845 — 인라인 캐스팅 제거 (`types/global.d.ts` Window 전역 타입 SSoT).
           const tierForced = window.__gpuTierForceLod;
           // 사용자 명시 URL 우선. 미지정('auto' 기본) + tier-c 강제면 강제값으로 치환.
-          if (!hasLodUrl && level === 'auto' && tierForced) return tierForced;
-          return level;
+          if (!hasLodUrl && tierForced && (level === 'auto' || level === tierForced)) {
+            // #1527 — 고른 천체만 점에서 뺀다. 하드웨어 렌더러로 확인될 때만 실제 표면을 쓴다.
+            const rendererIsSoftware = resolveTierRendererIsSoftware(getWebglRendererReadout());
+            solar.setLodOverride(tierForced, rendererIsSoftware === false ? 'surface' : 'plain');
+            return;
+          }
+          solar.setLodOverride(level);
         };
-        instance.setLodOverrideHandler((level) => {
-          solar.setLodOverride(resolveLodWithTierForce(level));
-        });
+        instance.setLodOverrideHandler(applyLodWithTierForce);
         {
           // P11-C #290 — URL `?lod=` 가 없고 GPU tier-c 가 LOD low 강제를 예약했으면 그걸 적용.
           //   URL 우선 원칙: `?lod=` 가 있으면 사용자 디버그 경로를 차단하지 않는다.
-          // #680 — handler 와 동일 식 (resolveLodWithTierForce) 사용 → 강제 보존 로직 SSoT 단일.
+          // #680 — handler 와 동일 식 (applyLodWithTierForce) 사용 → 강제 보존 로직 SSoT 단일.
           const parsed = parseLodLevel(new URLSearchParams(window.location.search).get('lod'));
-          solar.setLodOverride(resolveLodWithTierForce(parsed));
+          applyLodWithTierForce(parsed);
         }
 
         // #688 — 궤도선 가시성 핸들러 + URL `?orbits=off` 초기값. setLodOverride wiring 패턴 답습.

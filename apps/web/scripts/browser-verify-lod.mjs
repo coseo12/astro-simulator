@@ -37,10 +37,10 @@
  * ### 축 일관성 — 2·4번 모두 **앱 경로**(`__simCore.command`)로 명령한다 (PR #1143 권고 1 판정)
  *
  * 초판은 focus 만 앱 경로였고 LOD 는 `__solarScene.setLodOverride` 를 **직접** 불러
- * `sim-canvas.tsx` 의 `resolveLodWithTierForce` 배선을 통째로 우회했다. 즉 command 라우팅 /
+ * `sim-canvas.tsx` 의 `applyLodWithTierForce` 배선을 통째로 우회했다. 즉 command 라우팅 /
  * 핸들러 등록 회귀를 못 봤다. 앱 경로로 통일해 그 대역을 회수한다.
  *
- * 앱 경로를 거쳐도 **판정은 결정론적**이다 — `resolveLodWithTierForce` 의 치환 조건은
+ * 앱 경로를 거쳐도 **판정은 결정론적**이다 — `applyLodWithTierForce` 의 치환 조건은
  * `level === 'auto'` 이고 본 매트릭스는 `high|mid|low` 만 쓰므로 치환이 발동하지 않는다
  * (`?lod=` 미지정 + tier-c 강제 여부와 무관하게 요청 레벨이 그대로 통과).
  *

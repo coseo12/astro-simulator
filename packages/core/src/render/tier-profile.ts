@@ -9,7 +9,8 @@
  * **실제 적용 구조** (#845 주석 계약 정정): ADR 의 Concrete Prediction 2 가 예고한
  * `applyGpuTierPreset(profile, scene)` 단일 적용 지점은 **미구현**이다. 현행 소비처는
  * `apps/web/src/components/sim-canvas.tsx` 1곳 — tier-c 판정 시 `TIER_PROFILES.c` 의
- * **lod 축만** 수동 소비 (`lod.forceOverride` → LOD 'low' 강제 + graceful degradation 알림).
+ * **lod 축만** 수동 소비 (`lod.forceOverride` → LOD 'low' 강제 + graceful degradation 알림). 고른 천체 하나는
+ * 강제에서 빠진다 (#1527 — ADR `20261118-1435` Amendment 4).
  * particles / shadow / aa / postProc 축은 아직 배선되지 않았다 (소비처 0 — 데이터 상수로만
  * 존재). 축 배선을 확장할 때 단일 적용 함수 도입 여부를 재검토할 것.
  *

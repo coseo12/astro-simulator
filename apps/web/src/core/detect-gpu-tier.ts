@@ -12,7 +12,7 @@
  *   5. URL ?gpu= 는 자동 감지를 덮어씀. invalid 값은 'auto' fallback + console.warn (DoD #3)
  *   6. tier-c 자동 억제: LOD low 강제 (`TIER_PROFILES.c.lod.forceOverride`). 프로파일의 파티클 ·
  *      shadow · post-proc · bloom 축은 선언만 있고 소비처가 0 이다 (#845 정정 — `tier-profile.ts`
- *      헤더). 실제로 억제되는 것은 LOD 하나다 (ADR 20261118-1435 §1 판독 2)
+ *      헤더). 실제로 억제되는 것은 LOD 하나다 (ADR 20261118-1435 §1 판독 2). 고른 천체는 예외다 (#1527, Amendment 4)
  *   7. 알림 키는 반드시 'tier-c-graceful-degradation' 사용. 구 키 'mobile-webgpu-best-effort' 금지
  * 위 계약 위배 변경은 즉시 버그로 간주 (CLAUDE.md "주석 계약 vs 구현 drift" 교훈, volt #49).
  */
