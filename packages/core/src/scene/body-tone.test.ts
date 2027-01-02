@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { getSolarSystem } from '../ephemeris/solar-system-loader.js';
 import { JUPITER_BRANCH_GLSL } from './mapped-surfaces.js';
+import { MERCURY_BRANCH_GLSL } from './mercury-surface.js';
 import { PLUTO_TINTS } from './pluto-surface.js';
 import {
   BODY_SUN_LAMBERT_MIX,
@@ -134,7 +135,7 @@ describe('#1445 GLSL — 표면 · 구름이 같은 문자열을 보간한다', 
   });
 
   it('구름은 rgb 에만 곡선을 걸고 alpha 는 밀도 × 불투명도 그대로다', () => {
-    expect(CLOUD_FRAGMENT_SHADER).toContain('vec3 col = bodyTone(cloudColor * shade);');
+    expect(CLOUD_FRAGMENT_SHADER).toContain('vec3 col = bodyTone(cloudColor * shade * thick);');
     expect(CLOUD_FRAGMENT_SHADER).toContain('gl_FragColor = vec4(col, density * cloudOpacity);');
   });
 });
@@ -169,7 +170,7 @@ describe('#1445 §4-1 포화 상한의 전제 — 표면 색 최댓값 ≤ 1.15'
       for (let i = 0; i < SAMPLES; i++) {
         max = Math.max(
           max,
-          maxChannel(surfaceColorMirror(half, type, spherePoint(i), undefined, bands, crater)),
+          maxChannel(surfaceColorMirror(half, type, spherePoint(i), bands, crater)),
         );
       }
       return max / HALF;
@@ -187,12 +188,19 @@ describe('#1445 §4-1 포화 상한의 전제 — 표면 색 최댓값 ≤ 1.15'
           maxima[body.id] = sampled(base, type, body.id);
           break;
         case SurfaceType.Rocky:
-          // 바다는 baseColor 감쇠, 육지 · 극관은 아래 색들의 mix — 볼록 결합이라 최댓값이 끝점을 넘지 않는다.
+          // #1522 — 가장 밝은 육지는 모래다. 밝은 모래 0.74 는 중간 결 (`medium`) 이 낮은 곳에만 있고, 결이 높으면
+          // 어두운 모래 0.62 쪽으로 간다 — 셰이더의 그 관계를 그대로 훑는다 (`broad` 는 가장 밝아지는 −0.5).
           maxima[body.id] = Math.max(
-            ...[
-              base,
-              ...[LAND_COLOR_RGB, BIOME_TROPICAL_RGB, BIOME_TUNDRA_RGB, ICE_COLOR_RGB].map(rgb),
-            ].map(maxChannel),
+            ...Array.from({ length: 101 }, (_, i) => {
+              const medium = i / 100 - 0.5;
+              const t = Math.min(Math.max((medium - 0.3 + 0.02) / 0.26, 0), 1);
+              const sand = 0.74 - 0.12 * t * t * (3 - 2 * t);
+              return sand * (1 + medium * 0.45 + 0.5 * 0.55 + 0.275 * 0.4);
+            }),
+            maxChannel(rgb(ICE_COLOR_RGB)) * 1.09,
+            ...[base, rgb(LAND_COLOR_RGB), rgb(BIOME_TROPICAL_RGB), rgb(BIOME_TUNDRA_RGB)].map(
+              maxChannel,
+            ),
           );
           break;
         // 고유 지형 (`mapped-surfaces.ts`) — 가장 밝은 색 × 결 진폭의 위쪽 끝 (노이즈 `±0.5`).
@@ -203,6 +211,10 @@ describe('#1445 §4-1 포화 상한의 전제 — 표면 색 최댓값 ≤ 1.15'
         case SurfaceType.Jupiter:
           // 셰이더가 마지막에 1 로 자른다.
           expect(JUPITER_BRANCH_GLSL.trimEnd().endsWith('col = min(col, vec3(1.0));')).toBe(true);
+          maxima[body.id] = 1;
+          break;
+        case SurfaceType.Mercury:
+          expect(MERCURY_BRANCH_GLSL.trimEnd().endsWith('col = min(col, vec3(1.0));')).toBe(true);
           maxima[body.id] = 1;
           break;
         case SurfaceType.Moon:

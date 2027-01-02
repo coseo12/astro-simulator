@@ -39,14 +39,9 @@
  *     식은 `body-tone.ts` 소유). 단색 천체도 #1445 부터 이 셰이더의 `Plain` 타입이다.
  *   - §A1.3 결정 4 (#775) — rocky 분기를 `mix(oceanColor, landColor, landMask)` 로 교체 (대륙 색 구분).
  *
- * **Amendment 3 (#783) — 지구 극관 + biome 위도 색 변화** (ADR §Amendment 3):
- *   - §A3.3 결정 3 — rocky 분기에 biome 3밴드 (적도 녹 → 중위도 황토 → 고위도 툰드라, 2 smoothstep
- *     연쇄 mix) + 극관 (continents 무관 최종 mix — 결정 4 B). 위도 임계는 전부 **sin-space**
- *     (`p.y = sin(위도)`, §A3.2-1). 경계 자연화 = 기존 `continents` fbm 재사용 (**추가 noise 샘플 0**
- *     — 결정 3-c, fill-rate 보호). `landColor` 는 temperate 밴드 색으로 의미 재문서화 (Q3 합의).
- *   - 극관도 albedo 단계에서만 — `col *= shade` 최종 곱 불변 (#773 규약, 밤면 극관은 어둡다).
- *   - 자전 불변 (§A3.2-2): spin 은 local Y 축 회전이라 `abs(p.y)` 위도 밴드/극관은 자전해도 불변
- *     (painted-on 정합 — 극관이 흔들릴 구조 자체가 없음).
+ * **지구의 육지 · 바다 · 눈 · 밤 불빛** (#1522 — ADR `20270102-1522-earth-mercury-surface.md`): 분기 본문과 지역 표는
+ *   `earth-surface.ts` 에 있다. Amendment 3 (#783) · 7 (#1197) · 11 (#1226) 의 위도 띠 · 깊이 램프 · 불빛 군집을 바꿨고,
+ *   색 uniform 의 이름과 뜻 · 합성 순서 (얼음이 마지막 mix, `col *= shade` 는 분기 밖) 는 그대로다.
  *
  * **Amendment 4 (#1119) — 지구 대륙 윤곽 실제화 (저해상도 육지 마스크)** (ADR §Amendment 4):
  *   - §A4.3 결정 2·3 — Natural Earth 50m 파생 `1024×512` GRAYSCALE equirectangular 마스크 1장을
@@ -55,7 +50,7 @@
  *     (mesh UV attribute 미바인딩 유지). 자전(#782)·`axialTiltDeg` 는 `vNormal`/world matrix 축이라
  *     마스크가 **추가 배선 0 으로 자동 상속**한다 (painted-on 계약).
  *   - §A4.3 결정 5 — `continents` fbm 은 **폐기하지 않고 역할 전환**: 마스크 = 저주파 **형상**,
- *     fbm = 고주파 **디테일**(도메인 워프) + biome 경계 jitter. **fbm 호출 수 불변** (신규 noise 0).
+ *     fbm = 고주파 **디테일**(도메인 워프).
  *   - §A4.3 결정 6 — 대상 body 는 코드 상수 `SURFACE_MASK_BY_BODY` (데이터 SSoT 불변 — 마스크는
  *     물리 관측값이 아니라 rendering 에셋 참조다). 미등록 body 는 `uMaskEnabled = 0` 으로 현행
  *     절차 경로 **픽셀 동일**.
@@ -66,22 +61,6 @@
  *   - §A4.3 결정 4 — 원거리 축소 LOD: 투영 disk 반경 < `SURFACE_MASK_MIN_DISK_PX` 면 `uMaskEnabled`
  *     를 `0` 으로 되돌린다 (over-resolution × noMipmap = shimmer). **결정 7 의 분기를 재사용**하므로
  *     신규 코드 표면 0.
- *
- * **Amendment 7 (#1197) — 지구 바다 깊이 색** (ADR §Amendment 7):
- *   - §A7.3 결정 1 — ocean 색을 `baseColor` 단일값 → **깊이 파생 감쇠색** 으로 확장. depth 소스는
- *     기존 `continents` fbm 재사용 (**신규 noise/텍스처 샘플 0**). 앵커는 **경로별로 분리** 한다:
- *     절차 경로는 `landThresholdLo` (continents 가 곧 해안선), 마스크 경로는 ocean 한정 continents
- *     P90 (`oceanDepthEdgeHi`). §A4.3 결정 7 의 `mix(…, uMaskEnabled)` 관용구 재사용 — 신규 분기 0.
- *   - §A7.3 결정 2 — 해안 감쇠 `oceanDepth *= 1.0 - landMask` (이미 계산된 landMask 재사용) 로
- *     해안 접점 ocean 성분이 정확히 `baseColor` 로 수렴.
- *   - §A7.3 결정 3 — (B′) `oceanCol = baseColor * mix(vec3(1.0), deepOceanFactor, oceanDepth)`.
- *     **ocean 색의 유일한 소스는 여전히 `colorHint.hex`** 이고 `deepOceanFactor` 는 rendering-only
- *     감쇠 계수다 (데이터 SSoT read-only 규약은 데이터 무변조를 뜻하지 출력 동일성이 아니다 —
- *     밴드 · 크레이터 · 태양이 이미 `baseColor` 를 곱으로 변조하는 것과 같은 계층).
- *   - §A7.3 결정 4 — 삽입 위치는 첫 mix 의 `baseColor` 자리. `iceMask` mix 는 **그대로 마지막**
- *     (테스트 가드 대상) 이고 `col *= shade` 최종 곱도 불변 (#773 규약).
- *   - ⚠️ **결합**: `continents` 는 이제 4중 용도 (육지 임계 / maskWarp / biome·ice `latJ` jitter /
- *     depth) 라 극지 해빙 경계와 바다 깊이가 상관된다. §A3.7 재검토 조건 4 가 관리하는 클래스.
  *
  * ⚠️ **옵션 e 배선 계약 (drift 가드, Amendment 2)**: 본 광원 모델은 "vNormal = world normal (world
  *   matrix 변환) + uniform scaling" 에 의존한다. `world` uniform 이 uniforms 배열에서 빠지거나 VERTEX
@@ -95,11 +74,12 @@
  *   인자로 주입받아 uniform 으로 설정한다 (단방향 의존). soft terminator / 육지색 등 rendering-only
  *   미학 상수는 본 셰이더 모듈이 SSoT.
  *
- * **표면 타입 11종** (#756 §결정 5 에서 시작해 #1274 · #1419 · #1445 · #1512 · #1517 이 더했다):
- *   - rocky (지구) — base 위 대륙/해양 대비 (저주파 noise) + 미세 명암.
+ * **표면 타입 12종** (#756 §결정 5 에서 시작해 #1274 · #1419 · #1445 · #1512 · #1517 · #1522 가 더했다):
+ *   - rocky (지구) — 대륙 마스크 안에 경위도로 놓은 사막 · 숲 · 도시 (`earth-surface.ts`, #1522).
  *   - mars · jupiter · moon — 경위도로 놓은 고유 지형 (`mapped-surfaces.ts`, #1517).
  *   - pluto · charon — 경위도로 놓은 고유 지형 (`pluto-surface.ts`, #1512).
- *   - cratered (수성 · 칼리스토 · 가니메데) — base 위 크레이터 (cell noise 점 분포) + 명암.
+ *   - mercury — 경위도로 놓은 고유 지형 (`mercury-surface.ts`, #1522).
+ *   - cratered (칼리스토 · 가니메데) — base 위 크레이터 (cell noise 점 분포) + 명암.
  *     body 별 파라미터는 `SURFACE_CRATER_PARAMS_BY_BODY` (#1419).
  *   - ice-giant (천왕성 · 해왕성 · 토성) — 저대비 위도 밴드 (Amendment 12 · #1419).
  *   - volcanic (이오) · icy (유로파) — #1419 (ADR `20261030-1419` §5-4).
@@ -135,6 +115,11 @@ import { BODY_TONE_GLSL, bodySunFactor } from './body-tone.js';
 // 모듈을 import 하지 않으므로 순환 없음 (`tier-transition.ts` 가 같은 방향으로 이미 의존한다).
 import { resolveMeshWorldVisualRadius } from './camera-controller.js';
 import { hexToColor3 } from './color-utils.js';
+import {
+  EARTH_BRANCH_GLSL,
+  EARTH_SURFACE_FUNCTIONS_GLSL,
+  getOrCreateEarthRegionTexture,
+} from './earth-surface.js';
 import { LOG_DEPTH_FRAGMENT_WRITE_GLSL, LOG_DEPTH_VERTEX_Z_GLSL } from './log-depth.js';
 import {
   JUPITER_BRANCH_GLSL,
@@ -142,11 +127,13 @@ import {
   MARS_BRANCH_GLSL,
   MOON_BRANCH_GLSL,
 } from './mapped-surfaces.js';
+import { MERCURY_BRANCH_GLSL, MERCURY_SURFACE_FUNCTIONS_GLSL } from './mercury-surface.js';
 import {
   CHARON_BRANCH_GLSL,
   PLUTO_BRANCH_GLSL,
   PLUTO_SURFACE_FUNCTIONS_GLSL,
 } from './pluto-surface.js';
+import { QUICK_NOISE_GLSL } from './quick-noise.js';
 import {
   getOrCreateSurfaceMaskPlaceholder,
   getOrCreateSurfaceMaskTexture,
@@ -173,7 +160,7 @@ export enum SurfaceType {
   Mars = 1,
   /** 목성 — 위도별 띠 색 · 소용돌이 · 대적점. #1517 (`mapped-surfaces.ts`). */
   Jupiter = 2,
-  /** 크레이터형 — 점 분포 크레이터 + 명암 (수성 · 칼리스토 · 가니메데). */
+  /** 크레이터형 — 점 분포 크레이터 + 명암 (칼리스토 · 가니메데. 수성은 #1522 에서 고유 지형으로 옮겼다). */
   Cratered = 3,
   /**
    * 얼음 거성형 — 저대비 위도 밴드 (천왕성 · 해왕성 · 토성). Amendment 12 (#1274) §A12.5 —
@@ -198,6 +185,8 @@ export enum SurfaceType {
   Charon = 9,
   /** 달 — 바다 · 광조 크레이터 · 고지. #1517 (`mapped-surfaces.ts`). */
   Moon = 10,
+  /** 수성 — 그늘지는 충돌구 · 밝은 줄기 · 칼로리스 평원. #1522 (`mercury-surface.ts`). */
+  Mercury = 11,
 }
 
 /**
@@ -220,12 +209,13 @@ export const SURFACE_TYPE_BY_BODY: Readonly<Record<string, SurfaceType>> = {
   mars: SurfaceType.Mars,
   jupiter: SurfaceType.Jupiter,
   moon: SurfaceType.Moon,
+  // #1522 (ADR `20270102-1522`) — 지형 위치는 `mercury-surface.ts`.
+  mercury: SurfaceType.Mercury,
   // Amendment 12 (#1274) — 얼음 거성 2 body. 밴드 값은 `SURFACE_BAND_PARAMS_BY_BODY` 가 body 별로 정한다.
   uranus: SurfaceType.IceGiant,
   neptune: SurfaceType.IceGiant,
   // #1419 (ADR `20261030-1419` §5-1) — 지구 밖 6 body. 토성은 IceGiant 분기 재사용 (§4 Q3 (i)).
   // 파라미터는 `SURFACE_CRATER_PARAMS_BY_BODY` · `SURFACE_PATTERN_PARAMS_BY_BODY` · 밴드 테이블.
-  mercury: SurfaceType.Cratered,
   callisto: SurfaceType.Cratered,
   ganymede: SurfaceType.Cratered,
   io: SurfaceType.Volcanic,
@@ -394,15 +384,6 @@ export const NEUTRAL_CRATER_PARAMS: SurfaceCraterParams = Object.freeze({
 
 /** body id → 크레이터 파라미터 (`Cratered` body 만). ADR §5-A 동결값. */
 export const SURFACE_CRATER_PARAMS_BY_BODY: Readonly<Record<string, SurfaceCraterParams>> = {
-  // density · depth · terrainAmp 는 중립값과 같지만 수성 고유 동결값이다 (참조하지 않는다 — 중립값을 바꿔도
-  // 수성이 따라 바뀌지 않게).
-  mercury: {
-    density: 14,
-    depth: 0.4,
-    terrainAmp: 0.15,
-    regionAmp: 0.12,
-    regionFreq: 2.0,
-  },
   // 음수 depth = 「어두운 표면 위 밝은 흉터」 (ADR §2). 밝은 크레이터 중심의 1채널 clip 은 허용 (§5-3 R1).
   callisto: {
     density: 22,
@@ -607,13 +588,11 @@ export const SOFT_TERMINATOR_WIDTH = 0.12;
  * ocean↔land 색조(hue) mix → "바다만" 회귀 (밝기 변조만) 해소.
  *
  * ⚠️ **Amendment 3 (#783) 의미 재문서화 — temperate(중위도 황토·갈색) 밴드 색으로 사용됨**
- * (cross-validate Q3 합의 — 신규 상수 대신 기존 landColor uniform 배선 재사용, drift 0). biome
- * 3밴드 (BIOME_TROPICAL → 본 상수 → BIOME_TUNDRA) 의 중간 밴드다. 값도 #775 올리브
- * (0.34, 0.40, 0.24) 에서 황토 방향으로 튜닝 (§A3.3 결정 3-b measurement-first — DoD 2 의
- * 적도>중위도 G-share 분리 마진 확보). 제약: G-share 가 BIOME_TROPICAL_RGB 보다 작아야 한다
+ * (cross-validate Q3 합의 — 신규 상수 대신 기존 landColor uniform 배선 재사용, drift 0). 사막 · 초원 · 숲이 아닌
+ * 중위도 육지의 바탕색이다 (#1522 — 위성 사진의 색으로 바꿨다). 제약: G-share 가 BIOME_TROPICAL_RGB 보다 작아야 한다
  * (테스트 가드).
  */
-export const LAND_COLOR_RGB = { r: 0.44, g: 0.38, b: 0.23 } as const;
+export const LAND_COLOR_RGB = { r: 0.2, g: 0.235, b: 0.13 } as const;
 
 /** #775 — 대륙 mask smoothstep 하한 (continents fbm < LO → 100% ocean). */
 export const LAND_THRESHOLD_LO = 0.48;
@@ -624,10 +603,9 @@ export const LAND_THRESHOLD_HI = 0.62;
 // ─────────────────────────────────────────────────────────────────────────────
 // Amendment 3 (#783) — 지구 극관 + biome 위도 색 rendering-only 미학 상수 SSoT (§A3.3 결정 3).
 //
-// 위도 임계는 전부 **sin-space** (fragment 의 p.y = sin(위도) — §A3.2-1, 정규화 위도 아님.
-// CreateSphere pole = local ±Y, 선형 위도가 아니라 60° 에서 0.866). 각 상수 주석에 대응 각도 병기.
+// 위도 경계와 눈 · 얼음의 범위는 `earth-surface.ts` 에 있다 (#1522).
 // 전 색상 G ≥ min(R,B) (보라/마젠타 anti-pattern 구조 회피 — 테스트 가드). 데이터 SSoT 무관
-// (solar-system.json 0 — rendering-only). 출발값은 ADR §A3.3 결정 3-b, 최종값 measurement-first.
+// (solar-system.json 0 — rendering-only). 값은 #1522 에서 사용자가 승인했다.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -635,50 +613,15 @@ export const LAND_THRESHOLD_HI = 0.62;
  * 제약: G-share (G/(R+G+B)) 가 temperate(LAND_COLOR_RGB) 보다 커야 한다 (§A3.5 DoD 2
  * 밴드 구분 측정 가능성 — 테스트 가드).
  */
-export const BIOME_TROPICAL_RGB = { r: 0.2, g: 0.38, b: 0.16 } as const;
+export const BIOME_TROPICAL_RGB = { r: 0.215, g: 0.255, b: 0.125 } as const;
 
 /**
- * #783 — 고위도 툰드라 밴드 색 (회백). 극관과의 연속 전이를 위해 BIOME_TUNDRA_HI 가
- * ICE_LAT_LO 와 맞닿는다 (이슈 "툰드라→극관 연결" — cross-validate Q2 합의 순차 임계).
+ * #783 — 고위도 툰드라 밴드 색 (회갈색).
  */
-export const BIOME_TUNDRA_RGB = { r: 0.55, g: 0.56, b: 0.52 } as const;
+export const BIOME_TUNDRA_RGB = { r: 0.39, g: 0.365, b: 0.285 } as const;
 
 /** #783 — 극관 색 (근중성 백 — G ≥ min(R,B) 유지, B 단독 우세 아님). */
-export const ICE_COLOR_RGB = { r: 0.93, g: 0.95, b: 0.96 } as const;
-
-/** #783 — 열대→온대 전이 시작 (sin-space 0.30 ≈ 위도 17°). */
-export const BIOME_TEMPERATE_LO = 0.3;
-
-/** #783 — 열대→온대 전이 완료 (sin-space 0.55 ≈ 위도 33°). */
-export const BIOME_TEMPERATE_HI = 0.55;
-
-/** #783 — 온대→툰드라 전이 시작 (sin-space 0.72 ≈ 위도 46°). */
-export const BIOME_TUNDRA_LO = 0.72;
-
-/**
- * #783 — 온대→툰드라 전이 완료 (sin-space 0.84 ≈ 위도 57° — ICE_LAT_LO 와 맞닿음).
- * 출발값 0.88 → 0.84 하향 (measurement-first — 아래 ICE_LAT_LO 튜닝과 동조).
- */
-export const BIOME_TUNDRA_HI = 0.84;
-
-/**
- * #783 — 극관 전이 시작 (sin-space 0.84 ≈ 위도 57°).
- * 출발값 0.88 → 0.84 하향 튜닝 (measurement-first, §A3.3 결정 3-b 재량): 출발값에서는 ice ramp
- * (0.88→0.96) 가 DoD 1 측정 밴드 (|sin lat| ≥ 0.88) 전체와 겹쳐 밴드 대부분이 iceMask < 0.6
- * (ocean cyan 혼합, near-white 스펙트럼 밖) — 실측 near-white 비율 10.2% 로 미달. 하향으로
- * 밴드 안에서 ice 가 완성돼 흰 극관 시인 + DoD 1 충족. 실제 지구 빙설선 (~55–60°) 근사 유지.
- */
-export const ICE_LAT_LO = 0.84;
-
-/** #783 — 극관 전이 완료 (sin-space 0.92 ≈ 위도 67°). 출발값 0.96 → 0.92 (동조 튜닝 — 위 참조). */
-export const ICE_LAT_HI = 0.92;
-
-/**
- * #783 — biome 경계 요동 진폭. 기존 `continents` fbm 재사용 (§A3.3 결정 3-c — 추가 noise 샘플 0,
- * fill-rate 보호). (fbm − 0.5) × 0.12 = 위도 ±0.06 요동. 상관 아티팩트 발현 시 좌표 스위즐링
- * fbm(p.zyx) 승격 (§A3.7 재검토 조건 4 — 단 fbm 신규 호출 = hash 24회 추가 비용).
- */
-export const BIOME_LAT_JITTER = 0.12;
+export const ICE_COLOR_RGB = { r: 0.86, g: 0.9, b: 0.95 } as const;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Amendment 4 (#1119) — 지구 대륙 마스크 상수 SSoT (§A4.3 결정 2·4·5·6).
@@ -738,7 +681,7 @@ export const MASK_WARP_AMP = 0.006;
 export const SURFACE_MASK_MIN_DISK_PX = 16;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Amendment 7 (#1197) — 지구 바다 깊이 색 rendering-only 미학 상수 SSoT (§A7.3 결정 1·2·3).
+// Amendment 7 (#1197) — 지구 바다 깊이 색 rendering-only 미학 상수 SSoT (§A7.3 결정 3).
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -749,31 +692,9 @@ export const SURFACE_MASK_MIN_DISK_PX = 16;
  *   각 성분 ∈ (0,1] / b >= g >= r / r < 1 (감쇠 실재) / b > r (색조 이동 실재 — #775 「순수
  *   스칼라 어둡게」 회귀 차단). b >= g >= r 이 `verify:1119` 화면 분류 `b < g` 의 B ≥ G 전제와
  *   보라·마젠타 anti-pattern 회피를 **동시에 자동 충족** 한다.
- * [산식] deep albedo(depth=1) = (0.0810, 0.2153, 0.4401), 낮면 화면 휘도 상대갭 0.4477.
+ * 값은 #1522 에서 위성 사진의 짙은 바다에 맞췄다. 더 낮추면 `verify:783` 의 D6-b (이 색이 화면에 기여하는 몫) 가 사라진다.
  */
-export const DEEP_OCEAN_FACTOR = { r: 0.35, g: 0.45, b: 0.62 } as const;
-
-/**
- * #1197 — 마스크 경로의 깊이 램프 상단 앵커 (continents 값).
- *
- * ocean 텍셀(maskLand < 0.5, n = 350,906) 한정 `continents` 분포의 **P90 = 0.6766** 을 반올림한
- * 값이다 — 매직 넘버가 아니라 실측 분위수다. 절차 경로는 `LAND_THRESHOLD_LO` 를 앵커로 쓰므로
- * (해안선 정의가 다르다) 셰이더가 `uMaskEnabled` 로 둘을 mix 한다.
- */
-export const OCEAN_DEPTH_EDGE_HI = 0.68;
-
-/**
- * #1197 — 깊이 램프 폭 (두 경로 공용). ocean 한정 `continents` 의 P90 − P10
- * (0.6766 − 0.3598 = 0.3168) 을 반올림했다. `< LAND_THRESHOLD_LO` 라 절차 경로에서
- * `continents = 0` 이 depth 1 에 도달한다 (D4 양끝 갭 확보).
- */
-export const OCEAN_DEPTH_RANGE = 0.32;
-
-/**
- * #1197 — D4 양끝 상대 휘도 갭 하한 (미러 단위 테스트). [산식] 실측 0.5414 ⇒ 마진 0.14.
- * GPU 무관 결정적 미러 값이라 architect 가 확정한다 (D5/D6 의 τ·M 과 혼동 금지 — 그쪽은 GPU 실측).
- */
-export const OCEAN_DEPTH_MIN_GAP = 0.4;
+export const DEEP_OCEAN_FACTOR = { r: 0.11, g: 0.198, b: 0.365 } as const;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // #1202 Amendment 8 — 대기 산란 rim 미학 상수 (**earth 전용**, rendering-only).
@@ -801,9 +722,9 @@ export const RIM_COLOR_RGB = { r: 0.35, g: 0.55, b: 1.0 } as const;
  * 정확히 게이트를 깨는 방향이다. 값 변경 시 `verify:1202-atmosphere-rim` 재측정 의무.
  *
  * #1445 — `0.5 → 0.35`. 림은 태양광과 무관하게 더해지므로 광원을 낮추면 상대적으로 강해져 극관 가장자리가
- * 푸르게 보인다. 낮아진 노출에 맞춘 값이다 (ADR `20261223-1445` §4 결정 5).
+ * 푸르게 보인다. 낮아진 노출에 맞춘 값이다 (ADR `20261223-1445` §4 결정 5). #1522 — 바다가 짙어져 `0.525` 로 올렸다.
  */
-export const RIM_STRENGTH = 0.35;
+export const RIM_STRENGTH = 0.525;
 
 /**
  * #1202 — rim 반경 프로파일 지수 (`pow(rimGeom, RIM_FALLOFF)`).
@@ -892,26 +813,7 @@ export const NIGHT_LIGHT_TWILIGHT_WIDTH = 0.12;
  * 분포 value noise 주파수 `K` (`p` 공간). §A11.5 상한 `K ≲ 98` [도출 — 결정적 프레임 disk 반경 98.32 px
  * 에서 셀 폭 1 px]. 분포 형태는 §A11.5 후보 (d1) `smoothstep(lo, hi, valueNoise(p * K))` 하나로 확정됐다.
  */
-export const NIGHT_LIGHT_FREQUENCY = 48;
-
-/** 분포 smoothstep 하단 (value noise 값). */
-export const NIGHT_LIGHT_DENSITY_LO = 0.55;
-
-/** 분포 smoothstep 상단 — `LO < HI` 불변식. */
-export const NIGHT_LIGHT_DENSITY_HI = 0.72;
-
-/** 기존 `continents` 로 대규모 밀도를 곱으로 변조하는 비율 ∈ [0,1] (§A11.5 「공통」 — noise 호출 `+0`). */
-export const NIGHT_LIGHT_CLUSTER_MIX = 0.5;
-
-/**
- * 군집 게이트 하단 — `smoothstep(CLUSTER_LO, CLUSTER_HI, continents)` 곱. 같은 `continents` 를 **임계**로
- * 써서 불빛을 일부 지역에 몰고 넓은 빈 땅을 만든다 (D1 3차 — §A11.5 「공통」 행 안의 형태, hash `+0`).
- * 게이트 영역은 절차 노이즈가 정하며 실제 인구 밀집지와 무관하다 (실측 분포 데이터는 비-범위).
- */
-export const NIGHT_LIGHT_CLUSTER_LO = 0.52;
-
-/** 군집 게이트 상단 — `LO < HI` 불변식 · 둘 다 `continents` 치역 (0, 1) 안. */
-export const NIGHT_LIGHT_CLUSTER_HI = 0.6;
+export const NIGHT_LIGHT_FREQUENCY = 62;
 
 /**
  * #1226 §A11.6 결정 4 — 불빛 세기 uniform 값 (순수 함수 — 바인딩과 단위 테스트가 공유).
@@ -1017,6 +919,7 @@ const LANDFORM_BRANCH_GLSL: ReadonlyMap<SurfaceType, string> = new Map([
   [SurfaceType.Pluto, PLUTO_BRANCH_GLSL],
   [SurfaceType.Charon, CHARON_BRANCH_GLSL],
   [SurfaceType.Moon, MOON_BRANCH_GLSL],
+  [SurfaceType.Mercury, MERCURY_BRANCH_GLSL],
 ]);
 /** 고유 지형 타입의 집합. */
 export const LANDFORM_SURFACE_TYPES: ReadonlySet<SurfaceType> = new Set(
@@ -1242,21 +1145,11 @@ uniform float landThresholdLo;
 uniform float landThresholdHi;
 
 // Amendment 3 (#783) — 지구 biome/극관 uniform 블록 (rocky 전용, rendering-only 미학 상수 —
-// biome 상수 블록 그룹화, cross-validate 부분 수용 6). 위도 임계는 전부 sin-space (§A3.2-1
-// — p.y = sin(위도), 주석 각도는 상수 선언부 참조).
+// biome 상수 블록 그룹화, cross-validate 부분 수용 6).
 //   biomeTropicalColor: 적도 열대 녹. biomeTundraColor: 고위도 툰드라 회백. iceColor: 극관 백.
-//   biomeTemperateLo/Hi · biomeTundraLo/Hi · iceLatLo/Hi: 위도 밴드 smoothstep 임계.
-//   biomeLatJitter: 경계 요동 진폭 (기존 continents fbm 재사용 — 추가 noise 0, §A3.3 결정 3-c).
 uniform vec3 biomeTropicalColor;
 uniform vec3 biomeTundraColor;
 uniform vec3 iceColor;
-uniform float biomeTemperateLo;
-uniform float biomeTemperateHi;
-uniform float biomeTundraLo;
-uniform float biomeTundraHi;
-uniform float iceLatLo;
-uniform float iceLatHi;
-uniform float biomeLatJitter;
 
 // Amendment 4 (#1119) — 지구 대륙 마스크 uniform (§A4.3 결정 2·4·6·7).
 //   uSurfaceMask: 1024×512 GRAYSCALE equirectangular 육지 마스크 (.r = 육지 계조 0~1).
@@ -1266,16 +1159,14 @@ uniform float biomeLatJitter;
 //                 (결정 7) 와 원거리 축소 LOD (결정 4) 가 같은 uniform 을 공유한다 (분기 재사용).
 //   maskWarpAmp:  마스크 UV 의 fbm 도메인 워프 진폭 (기존 continents 재사용 — 신규 noise 0).
 uniform sampler2D uSurfaceMask;
+// #1522 — 지구의 사막 · 초원 · 숲 · 도시 지도 (earth-surface.ts). 다른 천체는 읽지 않는다.
+uniform sampler2D uEarthRegions;
 uniform float uMaskEnabled;
 uniform float maskWarpAmp;
 
 // Amendment 7 (#1197) — 지구 바다 깊이 색 uniform (rocky 전용, rendering-only 미학 상수).
 //   deepOceanFactor: 최심부 감쇠 계수 (baseColor 곱 — 색 소스는 여전히 colorHint.hex).
-//   oceanDepthEdgeHi: 마스크 경로 깊이 램프 상단 앵커 (ocean 한정 continents P90).
-//   oceanDepthRange:  깊이 램프 폭 (두 경로 공용 — ocean 한정 continents P90 − P10).
 uniform vec3 deepOceanFactor;
-uniform float oceanDepthEdgeHi;
-uniform float oceanDepthRange;
 
 // Amendment 8 (#1202) — 대기 산란 rim uniform (rocky 전용, rendering-only 미학 상수).
 //   cameraPosition: Babylon ShaderMaterial **표준 auto-bind** (uniforms 배열에 이름만 선언하면
@@ -1297,18 +1188,11 @@ uniform float rimNdlHi;
 //   nightLightColor:         발광 색.
 //   nightLightTwilightWidth: 황혼 전이 폭 W — nightFactor = 1 − smoothstep(−W, 0, ndl). > 0 불변식.
 //   nightLightFrequency:     분포 격자 주파수 K (p 공간 — vLocalPos 파생이라 painted-on).
-//   nightLightLo/Hi:         분포 smoothstep 경계 (value noise 값).
-//   nightLightClusterMix:    기존 continents 로 대규모 밀도 변조하는 비율 (noise 호출 +0).
-//   nightLightClusterLo/Hi:  군집 게이트 — 같은 continents 의 smoothstep 임계 (noise 호출 +0).
+//                            작은 점은 이 값의 1.9 배다. 어디에 모이는지는 uEarthRegions 의 A 채널이 정한다 (#1522).
 uniform float nightLightStrength;
 uniform vec3 nightLightColor;
 uniform float nightLightTwilightWidth;
 uniform float nightLightFrequency;
-uniform float nightLightLo;
-uniform float nightLightHi;
-uniform float nightLightClusterMix;
-uniform float nightLightClusterLo;
-uniform float nightLightClusterHi;
 ${ECLIPSE_SHADOW_GLSL}
 ${BODY_TONE_GLSL}
 // #1445 — 단색 변형은 이 블록 (노이즈 · 마스크 상수) 과 main 의 무늬 구간을 컴파일하지 않는다.
@@ -1355,7 +1239,14 @@ float fbm(vec3 p) {
 }
 #ifdef ${LANDFORM_DEFINE}
 ${PLUTO_SURFACE_FUNCTIONS_GLSL}
+#endif
+${QUICK_NOISE_GLSL}
 ${MAPPED_SURFACE_FUNCTIONS_GLSL}
+#ifdef ${landformDefine(SurfaceType.Mercury)}
+${MERCURY_SURFACE_FUNCTIONS_GLSL}
+#endif
+#ifndef ${LANDFORM_DEFINE}
+${EARTH_SURFACE_FUNCTIONS_GLSL}
 #endif
 #endif
 
@@ -1392,6 +1283,8 @@ void main(void) {
   // Amendment 11 (#1226) — 야간 도시 불빛 세기. rim 과 같은 배치 — rocky 분기 안에서만 계산되고
   // 비-rocky 는 0 이라 아래 합성이 정확한 no-op 이다 (§A11.3).
   float lights = 0.0;
+  // #1522 — 바다에 비친 햇빛. 위 둘과 같은 배치다 (지구만 정한다).
+  float gleam = 0.0;
 
 #ifdef ${LANDFORM_DEFINE}
   // #1512 · #1517 — 고유 지형. 프로그램마다 아래 중 하나만 남는다.
@@ -1404,7 +1297,7 @@ ${LANDFORM_DISPATCH_GLSL}
   // **없음**: Amendment 3 까지 rocky 분기에 있던 그 호출을 위로 끌어올렸을 뿐이다 (§결정 5).
   float continents = 0.0;
   if (uSurfaceType == 0) {
-    continents = fbm(p * 2.4);
+    continents = quickFbm(p * 2.4);
   }
   // fbm 도메인 워프 — u/v 를 반대 부호로 밀어 해안선의 텍셀 직선성을 깬다. 변위 방향은 고정이나
   // 진폭이 continents 로 공간 변조돼 경계가 불규칙해진다 (신규 noise 샘플 0 — §결정 5).
@@ -1427,75 +1320,7 @@ ${LANDFORM_DISPATCH_GLSL}
   float maskLand = texture2D(uSurfaceMask, vec2(maskU, maskV)).r;
 
   // #756 §결정 2 — 표면 타입별 절차 변조 (if-else 분기만). 같은 draw = 같은 타입 (divergence 0).
-  if (uSurfaceType == 0) {
-    // ── rocky (지구) — 대륙 마스크 (#1119) + biome 위도 색 + 극관 (Amendment 3 #783) ──
-    // Amendment 4: landMask 소스가 fbm smoothstep → **실제 대륙 마스크** 로 전환된다. 해안선 전이
-    // 구조는 그대로 (#775 계약 보존). ⚠️ 부기 (Amendment 7 #1197): ocean 은 이제 baseColor 고정이
-    // 아니라 baseColor **에서 파생** 된 깊이 감쇠색이다 (아래 oceanCol — 색 소스는 여전히 colorHint).
-    // uMaskEnabled = 0 이면 Amendment 3 시점 식으로 **정확히** 복귀한다 (회귀 격리 기계 판정점).
-    float proceduralMask = smoothstep(landThresholdLo, landThresholdHi, continents);
-    float landMask = mix(proceduralMask, maskLand, uMaskEnabled);
-    // Amendment 3 (#783) §A3.3 결정 3 — 위도 파라미터 (sin-space: p.y = sin(위도), §A3.2-1).
-    float latRaw = abs(p.y);                                        // |sin(위도)| — 남북 대칭
-    float latJ = latRaw + (continents - 0.5) * biomeLatJitter;      // 경계 자연화 — 기존 fbm 재사용 (추가 noise 0)
-    // 대륙색: 적도 녹색 → 중위도 황토·갈색 (landColor=temperate) → 고위도 툰드라 회백 (2 smoothstep 연쇄 mix)
-    vec3 landCol = mix(biomeTropicalColor, landColor, smoothstep(biomeTemperateLo, biomeTemperateHi, latJ));
-    landCol = mix(landCol, biomeTundraColor, smoothstep(biomeTundraLo, biomeTundraHi, latJ));
-    // ── Amendment 7 (#1197) — 바다 깊이 색 (§A7.3 결정 1·2) ─────────────────
-    // depth 앵커는 **경로별로 다르다**. 절차 경로(uMaskEnabled=0)에서는 continents 가 곧 해안선이라
-    // landThresholdLo 가 깊이 0 지점이다(#775 계약). 마스크 경로에서는 해안선이 마스크로 이관돼
-    // (Amendment 4 §A4.3 결정 5) ocean 텍셀의 continents 가 전 구간에 퍼진다 — 같은 앵커를 쓰면
-    // 실제 바다의 59.78% 가 depth 0 으로 눌린다(실측 §A7.2). 앵커를 §A4.3 결정 7 의
-    // mix(…, uMaskEnabled) 관용구로 갈아탄다 — **신규 분기 0**.
-    float depthEdgeHi = mix(landThresholdLo, oceanDepthEdgeHi, uMaskEnabled);
-    // ⚠️ 증가 edge 형만 쓴다. ADR §A3.7 재검토 조건 1 의 스케치 smoothstep(landThresholdLo, 0.0, x)
-    // 는 edge0 >= edge1 이라 **GLSL 명세상 undefined** 다 (비용은 동일하므로 논쟁 대상이 아니다).
-    float oceanDepth = 1.0 - smoothstep(depthEdgeHi - oceanDepthRange, depthEdgeHi, continents);
-    // 해안 감쇠 — 마스크 계조 대역(ocean 텍셀의 2.96%, 약 2텍셀 폭)에서 깊이를 끌어내려 해안 접점의
-    // ocean 성분이 정확히 baseColor 로 수렴한다. **신규 샘플 0** — 이미 계산된 landMask 재사용.
-    // 절차 경로에서는 landMask > 0 구간이 이미 depth 0 구간과 겹쳐 사실상 no-op 이다.
-    oceanDepth *= 1.0 - landMask;
-    // (B′) baseColor 파생 — 색의 유일한 소스는 여전히 colorHint.hex 이고 deepOceanFactor 는
-    // rendering-only 감쇠 계수다. b >= g >= r 제약이 「어두워지며 파래짐」과 B ≥ G 보존을 동시 충족.
-    vec3 oceanCol = baseColor * mix(vec3(1.0), deepOceanFactor, oceanDepth);
-    col = mix(oceanCol, landCol, landMask);                        // #775 해안선 전이 유지 (ocean 은 baseColor 파생)
-    // 극관 — continents 무관 (§A3.3 결정 4 B: 북극 해빙 + 남극 빙상 둘 다 흰색), ocean/land 공통
-    // 최종 mix. albedo 단계에서만 결정 — 아래 col *= shade 최종 곱 불변 (#773 규약, 밤면 극관은 어둡다).
-    float iceMask = smoothstep(iceLatLo, iceLatHi, latJ);
-    col = mix(col, iceColor, iceMask);
-    // ── Amendment 11 (#1226) — 야간 도시 불빛 (§A11.3 결정 1 · §A11.4 결정 2 · §A11.5 결정 3) ──
-    // 연산은 여기 (rocky 분기 안), 합성은 분기 밖 rim 옆. col 을 건드리지 않는다 (위 iceMask mix 가
-    // 분기의 마지막 col 대입이라는 U8 계약 유지). landMask · iceMask · ndl 은 이미 계산됐다 — 재계산 금지 (volt #21).
-    // nightFactor — ndl >= 0 에서 **정확히 0** (smoothstep 이 1.0 을 정확히 낸다) → 낮면 불변 (계약 D3 · Q5).
-    float nightFactor = 1.0 - smoothstep(-nightLightTwilightWidth, 0.0, ndl);
-    // 게이트 (γ) — 마스크 경로가 꺼지는 곳 (원거리 R < 16 px · 로드 실패) 에서 불빛도 꺼진다 (분포 전환 0).
-    // (1.0 - iceMask) 는 Q1-b 극관 억제 — 결정적 프레임에서 픽셀 판별 불가라 단위 테스트가 고정한다.
-    float lightGate = landMask * (1.0 - iceMask) * uMaskEnabled;
-    // 분포 — 입력은 vLocalPos 파생 p 뿐이다 (painted-on · ?rotate=off 상속 · vWorldPos 금지 §A8.3).
-    // §A11.5 후보 (d1) value noise 군집 — D1 승인 형태 (rocky fragment hash +8).
-    float lightDensity = smoothstep(nightLightLo, nightLightHi, valueNoise(p * nightLightFrequency));
-    // 대규모 밀도 변조 — 기존 continents 재사용 (noise 호출 +0, §A11.5 「공통」).
-    lightDensity *= mix(1.0, continents, nightLightClusterMix);
-    // 군집 게이트 — 같은 continents 를 **임계**로 써서 불빛을 일부 지역에 몰고 넓은 빈 땅을 만든다.
-    // §A11.5 「공통」 행 (기존 continents 재사용 · hash +0) 안의 형태다. Lo < Hi 불변식 (단위 테스트).
-    lightDensity *= smoothstep(nightLightClusterLo, nightLightClusterHi, continents);
-    lights = nightLightStrength * nightFactor * lightGate * lightDensity;
-    // ── Amendment 8 (#1202) — 대기 산란 rim (§A8.2 결정 1 · §A8.13) ──────────
-    // viewDir 은 **per-fragment** 다. 상수 viewDir(카메라→중심)을 쓰면 실루엣이 dot(N,U) = r/d
-    // 에 생겨 rim 대역 폭·세기가 카메라 거리의 함수가 된다 (줌하면 rim 이 변한다). per-fragment
-    // 는 실루엣에서 정확히 0 이라 거리 불변 — sun-shader.ts:95 가 같은 이유를 박제했다.
-    vec3 viewDir = normalize(cameraPosition - vWorldPos);
-    float rimGeom = 1.0 - clamp(dot(N, viewDir), 0.0, 1.0);
-    // rimGeom 이 clamp 로 [0,1] 보장 + rimFalloff > 0 (단위 테스트 assert) 이라 pow 정의역 안이다.
-    float rimFall = pow(rimGeom, rimFalloff);
-    // ⚠️ **이 항이 D1 의 핵심 계약이다.** 삭제하면 순수 fresnel 이 되어 밤면 림이 낮면과 같은
-    // 세기를 받고, 밤면 휘도 헤드룸이 훨씬 넓어 낮면 < 밤면으로 역전한다 (변이 M-1).
-    // ndl 은 위 광원식에서 이미 계산됐다 — 재계산 금지, 재사용 (volt #21).
-    float rimLight = smoothstep(rimNdlLo, rimNdlHi, ndl);
-    rim = rimStrength * rimFall * rimLight;
-    // #1360 PR3 결정 R3 — rim 은 산란된 햇빛이라 직사광과 같은 차폐율로 줄인다 (일식). 차감 형태라 그림자 0 이면 항등.
-    // 야간 불빛 (lights) 은 건드리지 않는다 — nightFactor 는 ndl 만 보므로 낮면 그림자에서 불빛이 켜지지 않는다 (#1226 「낮면 불변」).
-    rim -= rim * ecl.x;
+  if (uSurfaceType == 0) {${EARTH_BRANCH_GLSL}
   } else if (uSurfaceType == 4) {
     // ── ice-giant (천왕성 · 해왕성 · 토성) — 저대비 위도 밴드 (Amendment 12 #1274 §A12.5) ──
     // 값은 body 별 테이블 SURFACE_BAND_PARAMS_BY_BODY 가 정한다.
@@ -1561,6 +1386,8 @@ ${LANDFORM_DISPATCH_GLSL}
   // Amendment 1 (#773) §결정 3 — 합성 순서 유지: 절차 변조(대륙/밴드/크레이터) 위에 광원 명암 곱.
   //   밤면에서도 절차 디테일(대륙/밴드 패턴)은 존재하되 어둡다 (#756 고주파 엔트로피는 낮면 기준 유지).
   col *= shade;
+  // #1522 — 비친 햇빛은 직사광이라 태양 항에만 비례하고, 식 그림자에서 함께 사라진다.
+  col += vec3(1.0, 0.93, 0.80) * sunShade * (gleam * (1.0 - ecl.x));
   // Amendment 8 (#1202) §A8.5 — 대기 산란 rim 합성. 산란광이므로 **가산**이고, 명암 곱 뒤 ·
   // 아래 곡선 앞이다. 비-rocky 는 rim = 0 이라 정확한 no-op (분기 없이 3 FMA).
   // ⚠️ mix 로 바꾸지 말 것 — 낮면 P1 의 부호가 5개 표면색 중 3개에서 뒤집혀 D1 이 구조적으로
@@ -1840,20 +1667,11 @@ export function createProceduralPlanetMaterial(
         'biomeTropicalColor',
         'biomeTundraColor',
         'iceColor',
-        'biomeTemperateLo',
-        'biomeTemperateHi',
-        'biomeTundraLo',
-        'biomeTundraHi',
-        'iceLatLo',
-        'iceLatHi',
-        'biomeLatJitter',
         // Amendment 4 (#1119) — 대륙 마스크 uniform (sampler 는 아래 samplers 배열).
         'uMaskEnabled',
         'maskWarpAmp',
         // Amendment 7 (#1197) — 바다 깊이 색 uniform (rocky 전용, +3 — vec3 1 + float 2).
         'deepOceanFactor',
-        'oceanDepthEdgeHi',
-        'oceanDepthRange',
         // Amendment 8 (#1202) — 대기 산란 rim uniform (rocky 전용, +5 — vec3 1 + float 4).
         // ⚠️ 'cameraPosition' 은 **Babylon 표준 auto-bind** — 이 배열에 이름이 있어야만 동작하고,
         // 수동 setVector3 는 없다 (sun-shader.ts:31-33 이 v8.56/v9.2 확인과 함께 박제).
@@ -1868,17 +1686,12 @@ export function createProceduralPlanetMaterial(
         'nightLightColor',
         'nightLightTwilightWidth',
         'nightLightFrequency',
-        'nightLightLo',
-        'nightLightHi',
-        'nightLightClusterMix',
-        'nightLightClusterLo',
-        'nightLightClusterHi',
         // #1360 PR2 — 식 그림자 uniform (+5 — float 1 + vec3 3 + vec4 1). 값은 `setEclipseShadowUniforms`.
         ...ECLIPSE_SHADOW_UNIFORM_NAMES,
       ],
       // Amendment 4 (#1119) — sampler 명시. Phase 0 게이트는 **명시한 상태에서만** 측정됐고
       // 생략 시 거동은 미측정이다 (이슈 #1119 게이트 코멘트 §잔여 미측정 1) — 추측하지 말고 명시한다.
-      samplers: ['uSurfaceMask'],
+      samplers: ['uSurfaceMask', 'uEarthRegions'],
       defines: surfaceDefines(surfaceType),
     },
   );
@@ -1952,7 +1765,7 @@ export function createProceduralPlanetMaterial(
 
   // Amendment 3 (#783) — 지구 biome/극관 미학 상수 uniform 블록 (rocky 전용, rendering-only —
   // biome 상수 블록 그룹화, cross-validate 부분 수용 6). 4중 SSoT: 상수 → uniforms 배열 →
-  // 본 바인딩 → GLSL 선언 (+ JS 미러 동기 — 한쪽 수정 시 전부 동기화 의무, 테스트 가드).
+  // 본 바인딩 → GLSL 선언 (한쪽 수정 시 전부 동기화 의무, 테스트 가드).
   material.setColor3(
     'biomeTropicalColor',
     new Color3(BIOME_TROPICAL_RGB.r, BIOME_TROPICAL_RGB.g, BIOME_TROPICAL_RGB.b),
@@ -1962,23 +1775,14 @@ export function createProceduralPlanetMaterial(
     new Color3(BIOME_TUNDRA_RGB.r, BIOME_TUNDRA_RGB.g, BIOME_TUNDRA_RGB.b),
   );
   material.setColor3('iceColor', new Color3(ICE_COLOR_RGB.r, ICE_COLOR_RGB.g, ICE_COLOR_RGB.b));
-  material.setFloat('biomeTemperateLo', BIOME_TEMPERATE_LO);
-  material.setFloat('biomeTemperateHi', BIOME_TEMPERATE_HI);
-  material.setFloat('biomeTundraLo', BIOME_TUNDRA_LO);
-  material.setFloat('biomeTundraHi', BIOME_TUNDRA_HI);
-  material.setFloat('iceLatLo', ICE_LAT_LO);
-  material.setFloat('iceLatHi', ICE_LAT_HI);
-  material.setFloat('biomeLatJitter', BIOME_LAT_JITTER);
 
   // Amendment 7 (#1197) — 바다 깊이 색 미학 상수 uniform (rocky 전용, rendering-only).
-  // 4중 SSoT: 상수 → uniforms 배열 → 본 바인딩 → GLSL 선언 (+ JS 미러 `oceanDepthMirror` 동기).
+  // 4중 SSoT: 상수 → uniforms 배열 → 본 바인딩 → GLSL 선언.
   // landColor 등 rocky 전용 uniform 이 이미 전 body 에 무조건 set 되는 선례를 따라 body 분기 없음.
   material.setColor3(
     'deepOceanFactor',
     new Color3(DEEP_OCEAN_FACTOR.r, DEEP_OCEAN_FACTOR.g, DEEP_OCEAN_FACTOR.b),
   );
-  material.setFloat('oceanDepthEdgeHi', OCEAN_DEPTH_EDGE_HI);
-  material.setFloat('oceanDepthRange', OCEAN_DEPTH_RANGE);
 
   // Amendment 8 (#1202) — 대기 산란 rim 미학 상수 uniform (rocky 전용, rendering-only).
   // 4중 SSoT: 상수 → uniforms 배열 → 본 바인딩 → GLSL 선언. landColor 등 rocky 전용 uniform 이
@@ -2003,11 +1807,6 @@ export function createProceduralPlanetMaterial(
   );
   material.setFloat('nightLightTwilightWidth', NIGHT_LIGHT_TWILIGHT_WIDTH);
   material.setFloat('nightLightFrequency', NIGHT_LIGHT_FREQUENCY);
-  material.setFloat('nightLightLo', NIGHT_LIGHT_DENSITY_LO);
-  material.setFloat('nightLightHi', NIGHT_LIGHT_DENSITY_HI);
-  material.setFloat('nightLightClusterMix', NIGHT_LIGHT_CLUSTER_MIX);
-  material.setFloat('nightLightClusterLo', NIGHT_LIGHT_CLUSTER_LO);
-  material.setFloat('nightLightClusterHi', NIGHT_LIGHT_CLUSTER_HI);
 
   // #1360 PR2 결정 R2 — 식 그림자 기본값 = 그림자 없음 (`uEclMode 0`). 수신 천체 (달 · 지구) 만 장면이 프레임마다 값을 바꾸고,
   // 그 밖의 절차 머티리얼 (단색 천체 포함) 은 이 값에 고정된다.
@@ -2024,6 +1823,13 @@ export function createProceduralPlanetMaterial(
   //      즉 "조용히 예전 지구" 상태는 uniform 값으로 관측 가능하고, verify 스크립트가 FAIL 한다.
   material.setTexture('uSurfaceMask', getOrCreateSurfaceMaskPlaceholder(scene));
   material.setFloat('uMaskEnabled', 0);
+  // #1522 — 지구가 아니면 같은 1×1 placeholder 를 묶는다 (선언한 샘플러는 비워 둘 수 없다).
+  material.setTexture(
+    'uEarthRegions',
+    surfaceType === SurfaceType.Rocky
+      ? getOrCreateEarthRegionTexture(scene)
+      : getOrCreateSurfaceMaskPlaceholder(scene),
+  );
   material.setFloat('maskWarpAmp', MASK_WARP_AMP);
 
   const maskFileName = SURFACE_MASK_BY_BODY[body.id];
@@ -2159,19 +1965,6 @@ function valueNoiseMirror(px: number, py: number, pz: number): number {
   );
 }
 
-/**
- * Amendment 4 (#1119) — `surfaceColorMirror` 의 마스크 경로 입력.
- *
- * GLSL 은 텍스처 샘플을 미러할 수 없으므로 **샘플 결과를 값으로 주입**한다 (단위 테스트가
- * `uMaskEnabled` 0/1 두 경로의 색 합성을 결정적으로 검증한다). 미전달 = `uMaskEnabled` 0.
- */
-export interface SurfaceMaskMirrorInput {
-  /** `uMaskEnabled` — 0 = 절차 경로 (Amendment 3 동일) / 1 = 마스크 경로. */
-  enabled: number;
-  /** 마스크 texel `.r` ∈ [0,1] (BILINEAR 샘플 결과 — §A4.3 결정 4 채택 샘플링). */
-  sample: number;
-}
-
 /** GLSL fbm 의 JS 미러 (3-옥타브). */
 export function fbmMirror(px: number, py: number, pz: number): number {
   return (
@@ -2179,35 +1972,6 @@ export function fbmMirror(px: number, py: number, pz: number): number {
     0.3 * valueNoiseMirror(px * 2.3, py * 2.3, pz * 2.3) +
     0.15 * valueNoiseMirror(px * 4.7, py * 4.7, pz * 4.7)
   );
-}
-
-/**
- * Amendment 7 (#1197) — GLSL 바다 깊이(`oceanDepth`) 식의 **순수 JS 미러** (§A7.3 결정 1·2).
- *
- * `surfaceColorMirror` 가 이 함수를 호출한다 (식 중복 금지 — 한 곳만 고치면 양쪽이 따라온다).
- * 단위 테스트는 색 미러를 거치지 않고 **직접** 호출해 `toBe(0)` 같은 정확 비교를 한다.
- *
- * ⚠️ FRAGMENT_SHADER 의 GLSL 3줄과 동일 식이어야 한다 (SSoT — 한쪽 수정 시 양쪽 동기화).
- *
- * @param continents rocky 분기의 `fbm(p * 2.4)` 값
- * @param landMask 최종 landMask (절차/마스크 mix 결과) ∈ [0,1]
- * @param maskEnabled `uMaskEnabled` — 0 = 절차 경로 / 1 = 마스크 경로 (앵커 선택)
- * @returns 깊이 ∈ [0,1] — 0 = 해안 접점 (baseColor 그대로), 1 = 최심부
- */
-export function oceanDepthMirror(
-  continents: number,
-  landMask: number,
-  maskEnabled: number,
-): number {
-  const smoothstep = (e0: number, e1: number, x: number): number => {
-    const t = Math.min(Math.max((x - e0) / Math.max(e1 - e0, 1e-6), 0), 1);
-    return t * t * (3 - 2 * t);
-  };
-  // 앵커 경로별 분리 — 절차 경로는 LAND_THRESHOLD_LO, 마스크 경로는 ocean 한정 continents P90.
-  const depthEdgeHi = LAND_THRESHOLD_LO + (OCEAN_DEPTH_EDGE_HI - LAND_THRESHOLD_LO) * maskEnabled;
-  const depth = 1 - smoothstep(depthEdgeHi - OCEAN_DEPTH_RANGE, depthEdgeHi, continents);
-  // 해안 감쇠 — 마스크 계조 대역에서 해안 접점 ocean 성분이 정확히 baseColor 로 수렴.
-  return depth * (1 - landMask);
 }
 
 /** #1274 §A12.4 계약 6 — 미러의 밴드 분기는 파라미터를 인자로만 받는다 (미전달 시 throw — 상수 fallback 없음). */
@@ -2229,19 +1993,17 @@ function requireMirrorBandParams(
  * 주어진 구면 좌표 + 표면 타입에 대해 변조된 출력 RGB 를 반환한다 (광원 명암 shade 제외 —
  * 색역 검증은 변조 식만으로 충분, 광원 단조성은 `lightingShadeMirror` 가 별도 검증). GLSL 과
  * 동일 식 — 보라/마젠타 부재 (R+B 동시 우세 & G 결핍 금지) / 출력 [0,1] 범위 / 변조 강도 상수
- * SSoT 를 결정적으로 검증한다. rocky 는 Amendment 1 (#775) 대륙 mix (ocean ↔ land=landColor) —
- * Amendment 7 (#1197) 이후 ocean 은 baseColor **파생** 깊이 감쇠색이다 (`oceanDepthMirror`).
+ * SSoT 를 결정적으로 검증한다. 미러가 있는 타입은 크레이터형과 밴드형뿐이고, 나머지는 던진다.
  *
  * ⚠️ FRAGMENT_SHADER 의 GLSL 분기와 동일 식이어야 한다 (SSoT — 한쪽 수정 시 양쪽 동기화).
  *
  * @param baseColor 실측 base 색 RGB ∈ [0,1]³
  * @param surfaceType 표면 타입
  * @param p 정규화 구면 좌표 [x,y,z] (단위 벡터 가정)
- * @param mask Amendment 4 (#1119) 마스크 경로 미러 (미전달 = `uMaskEnabled` 0 = Amendment 3 식 그대로)
  * @param bands Amendment 12 (#1274) 밴드 파라미터 — 밴드 타입 (`BAND_SURFACE_TYPES`) 에서 **필수**
  *   (미전달 시 throw — 기본값 fallback 없음). 비-밴드 타입은 읽지 않는다. 런타임 바인딩과 같은 값을
  *   쓰려면 `resolveSurfaceBandParams(bodyId, surfaceType)` 결과를 넘긴다.
- * @param crater 크레이터 파라미터 — `Cratered` 만 읽는다. 미전달이면 **중립값**이다 (수성 · 칼리스토 · 가니메데는
+ * @param crater 크레이터 파라미터 — `Cratered` 만 읽는다. 미전달이면 **중립값**이다 (칼리스토 · 가니메데는
  *   `resolveSurfaceCraterParams(bodyId, surfaceType)` 결과를 넘겨야 GLSL 과 같은 식이 된다).
  * @returns 변조 후 RGB ∈ [0,1]³ (clamp 적용)
  */
@@ -2249,7 +2011,6 @@ export function surfaceColorMirror(
   baseColor: readonly [number, number, number],
   surfaceType: SurfaceType,
   p: readonly [number, number, number],
-  mask?: SurfaceMaskMirrorInput,
   bands?: SurfaceBandParams,
   crater: SurfaceCraterParams = NEUTRAL_CRATER_PARAMS,
 ): readonly [number, number, number] {
@@ -2259,47 +2020,7 @@ export function surfaceColorMirror(
     b = bz;
   const [px, py, pz] = p;
 
-  if (surfaceType === SurfaceType.Rocky) {
-    // Amendment 1 (#775) 대륙↔해양 mix + Amendment 3 (#783) biome 위도 색·극관.
-    // GLSL rocky 분기와 동일 식 (§A3.3 결정 3 — 한쪽 수정 시 양쪽 동기화 의무).
-    const sm = (e0: number, e1: number, x: number): number => {
-      const t = Math.min(Math.max((x - e0) / Math.max(e1 - e0, 1e-6), 0), 1);
-      return t * t * (3 - 2 * t);
-    };
-    const mix = (a: number, b2: number, t: number): number => a + (b2 - a) * t;
-    const continents = fbmMirror(px * 2.4, py * 2.4, pz * 2.4);
-    // Amendment 4 (#1119) — landMask = mix(절차 mask, 마스크 texel, uMaskEnabled). mask 미전달 시
-    // uMaskEnabled = 0 이라 Amendment 3 식과 **부동소수 수준으로 동일**하다 (mix(a,b,0) === a).
-    const proceduralMask = sm(LAND_THRESHOLD_LO, LAND_THRESHOLD_HI, continents);
-    const maskEnabled = mask?.enabled ?? 0;
-    const landMask = mix(proceduralMask, mask?.sample ?? 0, maskEnabled);
-    // 위도 파라미터 (sin-space) — 경계 자연화는 기존 continents fbm 재사용 (추가 noise 0).
-    const latRaw = Math.abs(py);
-    const latJ = latRaw + (continents - 0.5) * BIOME_LAT_JITTER;
-    // 대륙색: 적도 녹 → 중위도 황토 (LAND_COLOR_RGB=temperate) → 고위도 툰드라 (2 smoothstep 연쇄).
-    const temperateMix = sm(BIOME_TEMPERATE_LO, BIOME_TEMPERATE_HI, latJ);
-    const tundraMix = sm(BIOME_TUNDRA_LO, BIOME_TUNDRA_HI, latJ);
-    let lr = mix(BIOME_TROPICAL_RGB.r, LAND_COLOR_RGB.r, temperateMix);
-    let lg = mix(BIOME_TROPICAL_RGB.g, LAND_COLOR_RGB.g, temperateMix);
-    let lb = mix(BIOME_TROPICAL_RGB.b, LAND_COLOR_RGB.b, temperateMix);
-    lr = mix(lr, BIOME_TUNDRA_RGB.r, tundraMix);
-    lg = mix(lg, BIOME_TUNDRA_RGB.g, tundraMix);
-    lb = mix(lb, BIOME_TUNDRA_RGB.b, tundraMix);
-    // Amendment 7 (#1197) — ocean 은 baseColor **파생** 감쇠색 (색 소스는 여전히 colorHint.hex).
-    // 깊이 식은 `oceanDepthMirror` 단일 출처 (GLSL 3줄과 동기 — 식 중복 금지).
-    const oceanDepth = oceanDepthMirror(continents, landMask, maskEnabled);
-    const ox = bx * mix(1, DEEP_OCEAN_FACTOR.r, oceanDepth);
-    const oy = by * mix(1, DEEP_OCEAN_FACTOR.g, oceanDepth);
-    const oz = bz * mix(1, DEEP_OCEAN_FACTOR.b, oceanDepth);
-    r = mix(ox, lr, landMask);
-    g = mix(oy, lg, landMask);
-    b = mix(oz, lb, landMask);
-    // 극관 — continents 무관, ocean/land 공통 최종 mix (§A3.3 결정 4 B).
-    const iceMask = sm(ICE_LAT_LO, ICE_LAT_HI, latJ);
-    r = mix(r, ICE_COLOR_RGB.r, iceMask);
-    g = mix(g, ICE_COLOR_RGB.g, iceMask);
-    b = mix(b, ICE_COLOR_RGB.b, iceMask);
-  } else if (surfaceType === SurfaceType.IceGiant) {
+  if (surfaceType === SurfaceType.IceGiant) {
     const band = requireMirrorBandParams(surfaceType, bands);
     const latitude = py;
     const turb = (fbmMirror(px * 4, py * 4, pz * 4) - 0.5) * 2 * band.turbulence;
@@ -2331,10 +2052,10 @@ export function surfaceColorMirror(
     r = bx * scale;
     g = by * scale;
     b = bz * scale;
-  } else if (PATTERN_SURFACE_TYPES.has(surfaceType) || LANDFORM_SURFACE_TYPES.has(surfaceType)) {
+  } else if (surfaceType !== SurfaceType.Plain) {
     // 조용히 baseColor 를 돌려주면 「미러 = GLSL」 로 오독된다 — 범위 밖임을 명시한다.
     throw new Error(
-      `[surfaceColorMirror] 표면 타입 (${surfaceType}) 은 미러 범위 밖이다 (#1419 · #1512 · #1517 — 미러가 있는 분기는 0 · 3 · 4 뿐이다)`,
+      `[surfaceColorMirror] 표면 타입 (${surfaceType}) 은 미러 범위 밖이다 (미러가 있는 분기는 3 · 4 뿐이다)`,
     );
   }
 
@@ -2394,7 +2115,7 @@ export interface NightLightTermMirrorInput {
   iceMask: number;
   /** `uMaskEnabled` (0/1). */
   maskEnabled: number;
-  /** 분포 `lightDensity` ∈ [0,1] (noise 는 미러하지 않고 값으로 주입 — `SurfaceMaskMirrorInput` 선례). */
+  /** 분포 `lightDensity` ∈ [0,1] (noise 는 미러하지 않고 값으로 주입). */
   density: number;
 }
 

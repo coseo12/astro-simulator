@@ -64,7 +64,7 @@ describe('#1419 테이블 집합 — 소비 타입 body 만 행을 가진다 (�
     const derived = bodiesOfType((t) => t === SurfaceType.Cratered);
     expect(derived.length).toBeGreaterThan(0);
     expect(sorted(Object.keys(SURFACE_CRATER_PARAMS_BY_BODY))).toEqual(sorted(derived));
-    expect(sorted(derived)).toEqual(['callisto', 'ganymede', 'mercury']);
+    expect(sorted(derived)).toEqual(['callisto', 'ganymede']);
   });
 
   it('keys(SURFACE_PATTERN_PARAMS_BY_BODY) == { id | type ∈ {Volcanic, Icy} } · 정확한 집합', () => {
@@ -97,14 +97,7 @@ describe('#1419 테이블 집합 — 소비 타입 body 만 행을 가진다 (�
 });
 
 describe('#1419 §5-A 동결값 (사용자 결정 2026-10-30 — 안 1)', () => {
-  it('크레이터 3 body', () => {
-    expect(SURFACE_CRATER_PARAMS_BY_BODY.mercury).toEqual({
-      density: 14,
-      depth: 0.4,
-      terrainAmp: 0.15,
-      regionAmp: 0.12,
-      regionFreq: 2.0,
-    });
+  it('크레이터 2 body', () => {
     expect(SURFACE_CRATER_PARAMS_BY_BODY.callisto).toEqual({
       density: 22,
       depth: -0.7,

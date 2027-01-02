@@ -262,7 +262,7 @@ describe('#1445 단색 변형 — 무늬 구간을 컴파일하지 않고 광원
       SurfaceType.Volcanic,
       SurfaceType.Icy,
     ];
-    for (const id of ['earth', 'saturn', 'mercury']) {
+    for (const id of ['earth', 'saturn', 'callisto']) {
       expect(compiledBranches(await compiledLines(scene, id)), id).toEqual(shared);
     }
   });
@@ -274,6 +274,7 @@ describe('#1445 단색 변형 — 무늬 구간을 컴파일하지 않고 광원
       ['mars', SurfaceType.Mars],
       ['jupiter', SurfaceType.Jupiter],
       ['moon', SurfaceType.Moon],
+      ['mercury', SurfaceType.Mercury],
       ['pluto', SurfaceType.Pluto],
       ['charon', SurfaceType.Charon],
     ] as const) {
