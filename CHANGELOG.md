@@ -5,6 +5,8 @@ Semantic Versioning을 따른다.
 
 ## [Unreleased]
 
+## [0.119.0] - 2027-01-02
+
 ### Added
 
 - **[#1512] 명왕성 · 카론 표면** ([#1512](https://github.com/coseo12/astro-simulator/issues/1512)). 명왕성에 하트 · 적도의 적갈색 띠 · 누런 북극이, 카론에 북극의 붉은 얼룩이 생긴다. 지형의 위치는 NASA 뉴허라이즌스 지도에서 읽었고 윤곽은 단순하게 다듬었다. ADR [`20270101-1512`](docs/decisions/20270101-1512-pluto-surface.md).
