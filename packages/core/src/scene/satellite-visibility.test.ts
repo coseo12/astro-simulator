@@ -196,6 +196,41 @@ describe('satellite-visibility guard (#546 R4 Amendment 4 후속)', () => {
     });
   });
 
+  describe('#1530 — 공전으로 가까워졌다 멀어져도 공과 점이 바뀌지 않는다', () => {
+    const at = (pxDiameter: number, pxDiameterAtParent: number) =>
+      applySatelliteVisibilityGuard({
+        parentId: 'mars',
+        focusedBodyId: 'mars',
+        baselineLodLevel: 'low',
+        pxDiameter,
+        pxDiameterAtParent,
+      });
+
+    it('모행성 자리에서 4 px 미만이면 가까이 온 순간에도 점이다 (데이모스 1.8–5.9 px)', () => {
+      expect([1.8, 3, 5.9].map((px) => at(px, 2.8))).toEqual(['low', 'low', 'low']);
+    });
+
+    it('모행성 자리에서 4 px 이상이면 조금 멀어져도 공이다', () => {
+      expect([3.2, 5, 7].map((px) => at(px, 4.5))).toEqual(['mid', 'mid', 'mid']);
+    });
+
+    it('공이 표시 점 (2.25 px) 보다 작아지면 점이다', () => {
+      expect(at(2.2, 4.5)).toBe('low');
+      expect(at(2.3, 4.5)).toBe('mid');
+    });
+
+    it('카메라 바로 앞을 지나 크게 보이면 LOD 엔진의 결정을 따른다', () => {
+      const level = applySatelliteVisibilityGuard({
+        parentId: 'mars',
+        focusedBodyId: 'mars',
+        baselineLodLevel: 'high',
+        pxDiameter: 120,
+        pxDiameterAtParent: 2.8,
+      });
+      expect(level).toBe('high');
+    });
+  });
+
   describe('Split-brain SRP 가드 — 단방향 데이터 흐름 (agy 이견 수용 #2)', () => {
     it('baseline mid 입력 + 가드 비활성 케이스 → mid 그대로 반환 (LOD 엔진 결정 무수정)', () => {
       const effective = applySatelliteVisibilityGuard({

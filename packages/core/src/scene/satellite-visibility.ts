@@ -29,7 +29,7 @@
  *
  *   1. **parent-focus aware LOD floor** — earth focus + moon (parentId='earth') 시 LOD `low → mid`
  *      승격 (Q3=(c) parent-child 결합 정책)
- *   2. **4 px guard** — pxDiameter < 4 px 면 billboard low 유지 (Amendment 1 SSoT 정합 + agy
+ *   2. **4 px guard** — 모행성 자리에서 잰 직경이 4 px 미만이면 billboard low 유지 (#1530) (Amendment 1 SSoT 정합 + agy
  *      cross-validate 이견 수용 #1 — 극소 픽셀에 3D mid mesh 강제 시 aliasing 심화)
  *
  * ## 호출 시퀀스 (SRP 가드 — agy cross-validate 이견 수용 #2)
@@ -67,6 +67,10 @@
 
 import type { LodLevel } from '../render/lod.js';
 import { LOD_BILLBOARD_ALPHA_MASK_MIN_PX_DIAMETER } from './billboard-alpha-mask.js';
+import {
+  GLOW_MARKER_DEFAULT_SATELLITE_RATIO,
+  GLOW_MARKER_TARGET_PX_PARENT,
+} from './glow-marker.js';
 
 /**
  * Satellite visibility guard 입력.
@@ -80,7 +84,15 @@ export interface SatelliteVisibilityGuardInput {
   baselineLodLevel: LodLevel;
   /** 현재 frame 의 화면 점유 직경 (px). `coverage × 2`. */
   pxDiameter: number;
+  /**
+   * 이 위성을 모행성 자리에 놓았을 때의 직경 (px) — 줌으로만 바뀌고 공전으로는 바뀌지 않는다 (#1530). 생략하면 `pxDiameter`.
+   */
+  pxDiameterAtParent?: number;
 }
+
+/** 공이 위성 표시 점보다 작아지는 크기 (px). 여기서 바꾸면 크기가 이어진다. */
+const SATELLITE_SPHERE_MIN_PX_DIAMETER =
+  GLOW_MARKER_TARGET_PX_PARENT / GLOW_MARKER_DEFAULT_SATELLITE_RATIO;
 
 /**
  * parent-focus aware satellite LOD floor + 4 px guard 적용.
@@ -91,6 +103,7 @@ export interface SatelliteVisibilityGuardInput {
  */
 export function applySatelliteVisibilityGuard(input: SatelliteVisibilityGuardInput): LodLevel {
   const { parentId, focusedBodyId, baselineLodLevel, pxDiameter } = input;
+  const pxDiameterAtParent = input.pxDiameterAtParent ?? pxDiameter;
 
   // Q3=(c) parent-child 결합: focusedBodyId 가 parentId 일 때만 satellite 가드 발동.
   // - focusedBodyId === null → default 시점 (Q2=(a) 정합: 가드 비활성)
@@ -106,14 +119,15 @@ export function applySatelliteVisibilityGuard(input: SatelliteVisibilityGuardInp
 
   if (!isSatelliteOfFocusedBody) return baselineLodLevel;
 
-  // (1) pxDiameter < 4 px: 극소 픽셀 → billboard low 유지 (그래픽스 상식 — 3D mid mesh 강제 시
+  // (1) 4 px 미만: 극소 픽셀 → billboard low 유지 (그래픽스 상식 — 3D mid mesh 강제 시
   //     1~2 px sphere aliasing 심화 + 불필요 vertex 연산). Amendment 1 SSoT 정합.
   //     agy cross-validate 이견 수용 #1 박제 (forensic ADR §7).
-  if (pxDiameter < LOD_BILLBOARD_ALPHA_MASK_MIN_PX_DIAMETER) {
-    return 'low';
-  }
+  //     #1530 — 지금 크기로 재면 위성이 가까워졌다 멀어질 때마다 공과 점이 바뀐다. 모행성 자리의 크기로 정해 줌에만 반응하게 한다.
+  const isTinyAtParent = pxDiameterAtParent < LOD_BILLBOARD_ALPHA_MASK_MIN_PX_DIAMETER;
+  if (isTinyAtParent && baselineLodLevel === 'low') return 'low';
+  if (pxDiameter < SATELLITE_SPHERE_MIN_PX_DIAMETER) return 'low';
 
-  // (2) 4 px ≤ pxDiameter (사용자 형태 인지 가능 대역): low → mid floor 강제.
+  // (2) 4 px 이상 (사용자 형태 인지 가능 대역): low → mid floor 강제.
   //     자연 거리 실측 12~22 px 는 모두 이 분기 (forensic 측정 1).
   //     Q4=(c) 4 px 임계 SSoT 정합.
   if (baselineLodLevel === 'low') return 'mid';

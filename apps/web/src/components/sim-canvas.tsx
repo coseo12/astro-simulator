@@ -724,7 +724,9 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
         const camera = sceneApi.setupArcRotateCamera(instance.scene, {
           radius: OVERVIEW_MIN_DISTANCE,
         });
-        const controller = new sceneApi.CameraController(camera, instance.scene);
+        const controller = new sceneApi.CameraController(camera, instance.scene, () =>
+          solar.meshes.values(),
+        );
         // #693 — free-fly 패닝 활성 상태. free-fly 진입(detachToFreeFly) 시 true, focus/reset
         // (syncFocusToScene) 시 false. onBeforeRender 가 이 플래그를 읽어 free-fly 중에만 radius
         // 비례 panningSensibility 를 매 프레임 재산출(줌 일관성, ADR §결정 2). 토글 SSoT 는

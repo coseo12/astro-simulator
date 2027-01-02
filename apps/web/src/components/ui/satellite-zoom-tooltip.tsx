@@ -123,7 +123,7 @@ export function SatelliteZoomTooltip() {
   // 표시도 박제도 하지 않는다 — 관찰 · 연구 모드에서 그 천체를 처음 볼 때 그대로 뜬다.
   const education = useSimStore((s) => s.mode === 'education');
   // #1488 — 관찰 모드는 아래쪽에 정보 카드와 행성 줄이 있어 시간 조절 (펼쳤으면 펼친 칸 — `--time-panel-h`) 바로 아래에
-  // 띄운다. 낮은 화면은 카드가 거기까지 올라와 오른쪽으로 비킨다.
+  // 띄운다. 같은 자리에 엔진 알림 (`--engine-notice-h`) 이 떠 있으면 그 아래다 (#1530). 낮은 화면은 카드가 거기까지 올라와 오른쪽으로 비킨다.
   const observe = useSimStore((s) => s.mode === 'observe');
   const [visible, setVisible] = useState(false);
   const [fadingOut, setFadingOut] = useState(false);
@@ -202,7 +202,7 @@ export function SatelliteZoomTooltip() {
       data-testid="satellite-zoom-tooltip"
       data-body-id={selectedBodyId}
       data-fading-out={fadingOut ? 'true' : 'false'}
-      className={`fixed left-1/2 z-30 flex items-center gap-3 rounded-sm border border-border-subtle bg-bg-surface/95 px-4 py-2 text-body-sm text-fg-primary shadow-lg backdrop-blur ${observe ? 'top-[calc(116px+var(--time-panel-h,0px))] md:top-[calc(68px+var(--time-panel-h,0px))] [@media(max-height:480px)]:left-[66%]' : ''}`}
+      className={`fixed left-1/2 z-30 flex items-center gap-3 rounded-sm border border-border-subtle bg-bg-surface/95 px-4 py-2 text-body-sm text-fg-primary shadow-lg backdrop-blur ${observe ? 'top-[calc(116px+max(var(--time-panel-h,0px),var(--engine-notice-h,0px)))] md:top-[calc(68px+max(var(--time-panel-h,0px),var(--engine-notice-h,0px)))] [@media(max-height:480px)]:left-[66%]' : ''}`}
       style={{
         ...(observe ? null : { bottom: 'calc(96px + env(safe-area-inset-bottom, 0px))' }),
         transform: 'translateX(-50%)',

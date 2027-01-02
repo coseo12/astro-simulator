@@ -18,6 +18,22 @@ const NOTICE_POSITION = {
     'top-[212px] left-2 max-w-[calc(100vw-1rem)] sm:top-16 sm:left-auto sm:right-2 sm:max-w-[min(28rem,calc(100vw-320px))]',
 } as const;
 
+/** 알림 아래에 두는 간격 (px). */
+const NOTICE_GAP_PX = 6;
+
+/** 알림이 차지하는 높이를 `--engine-notice-h` 로 알린다 — 같은 자리에 뜨는 조작 안내가 그 아래로 비켜 선다 (#1530). 닫으면 지운다. */
+function publishNoticeHeight(el: HTMLDivElement) {
+  const root = document.documentElement;
+  const observer = new ResizeObserver(() =>
+    root.style.setProperty('--engine-notice-h', `${el.offsetHeight + NOTICE_GAP_PX}px`),
+  );
+  observer.observe(el);
+  return () => {
+    observer.disconnect();
+    root.style.removeProperty('--engine-notice-h');
+  };
+}
+
 /**
  * 코너 HUD — 반투명 + 블러. 좌상 시각, 우상 렌더러/FPS, 상단 중앙 알림.
  *
@@ -93,6 +109,7 @@ export function HudCorners() {
           P7-D #209: { key, message } 구조 — data-notice-key로 key별 시각 분리 가능. */}
       {engineNotice && (
         <div
+          ref={publishNoticeHeight}
           data-testid="engine-notice"
           data-notice-key={engineNotice.key}
           role="status"

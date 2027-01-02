@@ -367,6 +367,56 @@ describe('#1459 §4-5 — 시선 · 화면 위 묶음 전환', () => {
   });
 });
 
+describe('#1530 — 날아가는 길이 천체를 뚫으면 바로 도착한다', () => {
+  const FRONT = { viewDirection: new Vector3(1, 0, 0), viewUp: Vector3.Up() };
+  /** 앞 (+X) 에서 행성을 보는 카메라와, `x` · `y` 에 놓인 위성. */
+  function setup(x: number, y: number) {
+    vi.useFakeTimers();
+    const { scene, camera } = makeCamera();
+    camera.alpha = 0;
+    camera.beta = Math.PI / 2;
+    camera.radius = 20;
+    const planet = MeshBuilder.CreateSphere('planet', { diameter: 8 }, scene);
+    const moon = MeshBuilder.CreateSphere('moon', { diameter: 1 }, scene);
+    moon.position.set(x, y, 0);
+    for (const mesh of [planet, moon]) mesh.computeWorldMatrix(true);
+    const controller = new CameraController(camera, scene, () => [planet, moon]);
+    renderFrames(scene, 1);
+    const distances: number[] = [];
+    const record = () =>
+      distances.push(Vector3.Distance(camera.globalPosition, planet.getAbsolutePosition()));
+    return { scene, camera, planet, moon, controller, distances, record };
+  }
+
+  it('위성이 행성 뒤에 있으면 첫 프레임에 끝 화면이고 행성 안을 지나지 않는다', () => {
+    const { scene, camera, moon, controller, distances, record } = setup(-15, 0);
+    controller.focusOn({ mesh: moon, radius: 5, ...FRONT });
+    expect(camera.radius).toBe(5);
+    expect(camera.target.equals(moon.position)).toBe(true);
+    renderFrames(scene, SETTLE_FRAMES, record);
+    expect(Math.min(...distances)).toBeGreaterThan(4);
+  });
+
+  it('돌아올 때도 같다', () => {
+    const { scene, moon, planet, controller, distances, record } = setup(-15, 0);
+    controller.focusOn({ mesh: moon, radius: 5, ...FRONT });
+    renderFrames(scene, SETTLE_FRAMES);
+    controller.focusOn({ mesh: planet, radius: 20, ...FRONT });
+    renderFrames(scene, SETTLE_FRAMES, record);
+    expect(Math.min(...distances)).toBeGreaterThan(4);
+    expect(distances.at(-1)).toBeCloseTo(20, 3);
+  });
+
+  it('길이 비어 있으면 지금 자리에서 날아간다', () => {
+    const { scene, camera, moon, controller } = setup(0, 15);
+    controller.focusOn({ mesh: moon, radius: 5, ...FRONT });
+    expect(camera.radius).toBe(20);
+    renderFrames(scene, 3);
+    expect(camera.radius).toBeLessThan(20);
+    expect(camera.radius).toBeGreaterThan(5);
+  });
+});
+
 describe('#1464 — 개요 복귀 진행 표식 (isResetting)', () => {
   it('reset 전환 동안 참 — 풀린 프레임의 onBeforeRender 가 보는 카메라 위치는 이미 끝 위치다', () => {
     vi.useFakeTimers();
