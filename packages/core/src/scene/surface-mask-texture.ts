@@ -63,11 +63,11 @@ function sceneMetadata(scene: Scene): Record<string, unknown> {
 /**
  * 1×1 placeholder 텍스처 (per-scene 1회).
  *
- * ⚠️ **`RawTexture` 가 아니라 `DynamicTexture` 를 쓰는 것은 의도적이다** — `RawTexture` 는 저장소
- * 어디서도 쓰이지 않아 모듈 그래프에 **새 서브트리**(`Engines/Extensions/engine.rawTexture` 등)를
+ * ⚠️ **`RawTexture` 가 아니라 `DynamicTexture` 를 쓰는 것은 의도적이다** — 도입 당시 `RawTexture` 는
+ * 저장소 어디서도 쓰이지 않아 모듈 그래프에 **새 서브트리**(`Engines/Extensions/engine.rawTexture` 등)를
  * 끌어들이고, 그것이 JS 청크 증가의 대부분을 차지했다 (실측값은 PR 본문 §번들 분해 참조).
  * `DynamicTexture` 는 `billboard-alpha-mask.ts` 가 **이미** 쓰고 있어 그래프 증분이 없다.
- * 1×1 단색 결과는 두 API 가 동일하다 (§A4.5 DoD 9 ③ 번들 축).
+ * 1×1 단색 결과는 두 API 가 동일하다 (§A4.5 DoD 9 ③ 번들 축). #1522 부터는 지역 · 구름 지도가 `RawTexture` 를 쓴다.
  *
  * 크기가 1×1 이라 `invertY` 는 결과에 영향이 없지만 (`update(false)` 로 명시), 로드된 마스크는
  * `invertY=false` 를 **반드시** 명시해야 한다 (Phase 0 Step 4 함정 — 모듈 헤더 참조).

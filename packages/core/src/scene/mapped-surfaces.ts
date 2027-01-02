@@ -52,6 +52,9 @@ const spots = (name: string, list: readonly Spot[], ll: string, soft: number): s
     )
     .join('\n');
 
+/** 경위도 표를 쓰는 다른 표면 (`earth-surface.ts` · `mercury-surface.ts`) 이 함께 쓴다. */
+export { f as glslFloat, lonRadius as spotLonRadius, spots as spotLines };
+
 /** 화성의 어두운 지대 (현무암 모래). */
 export const MARS_DARK: readonly Spot[] = [
   [69, 12, 10, 13, 1], // 시르티스 대평원 (북)

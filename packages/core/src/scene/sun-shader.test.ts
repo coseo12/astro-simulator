@@ -29,7 +29,6 @@ import {
   luminance709,
   PLANET_FRAGMENT_SHADER,
 } from './procedural-planet-shader.js';
-import { CLOUD_FRAGMENT_SHADER } from './cloud-layer.js';
 import { SUN_CORONA_FRAGMENT_SHADER } from './sun-corona.js';
 import { SUN_PROMINENCE_FRAGMENT_SHADER } from './sun-prominences.js';
 // #1428 플레어 (PR2) — 기존 import 블록은 건드리지 않고 따로 가져온다 (흑점 테스트 무수정).
@@ -167,8 +166,7 @@ describe('#774 sun-shader — noise 텍스트 planet 동일성', () => {
     it(`핵심 식 동일 존재 — ${line.slice(0, 40)}…`, () => {
       expect(SUN_FRAGMENT_SHADER).toContain(line);
       expect(PLANET_FRAGMENT_SHADER).toContain(line);
-      // #1215 — 구름 셰이더가 4번째 사본 (ADR 20260628-756 §A10.4 — 같은 계약으로 묶는다).
-      expect(CLOUD_FRAGMENT_SHADER).toContain(line);
+      // 구름은 같은 값을 내는 `quickNoise` 를 쓴다 (#1522 — 값이 같은지는 `quick-noise.test.ts`).
       // 코로나 · 홍염은 태양 표면과 같은 조각 (`sun-noise.ts`) 을 쓴다.
       expect(SUN_CORONA_FRAGMENT_SHADER).toContain(line);
       expect(SUN_PROMINENCE_FRAGMENT_SHADER).toContain(line);

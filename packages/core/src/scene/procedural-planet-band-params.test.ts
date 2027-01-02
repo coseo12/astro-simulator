@@ -95,7 +95,7 @@ describe('#1274 §A12.4 계약 6 — surfaceColorMirror 밴드 인자화', () =>
   });
 
   it('미러가 인자를 실제로 쓴다 — amplitude 0 이면 정확히 baseColor, saturn 행이면 다르다', () => {
-    const flat = surfaceColorMirror(base, SurfaceType.IceGiant, p, undefined, {
+    const flat = surfaceColorMirror(base, SurfaceType.IceGiant, p, {
       amplitude: 0,
       count: 9,
       turbulence: 0.12,
@@ -105,7 +105,6 @@ describe('#1274 §A12.4 계약 6 — surfaceColorMirror 밴드 인자화', () =>
       base,
       SurfaceType.IceGiant,
       p,
-      undefined,
       SURFACE_BAND_PARAMS_BY_BODY.saturn,
     );
     expect(banded).not.toEqual(base);

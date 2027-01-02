@@ -138,6 +138,7 @@ import {
   getOrCreateBillboardAlphaMask,
   disposeBillboardAlphaMask,
 } from './billboard-alpha-mask.js';
+import { disposeEarthRegionTexture } from './earth-surface.js';
 import { disposeSurfaceMaskTextures } from './surface-mask-texture.js';
 import {
   computeMutualLockQuaternion,
@@ -4427,6 +4428,7 @@ export function createSolarSystemScene(
       // #1119 Amendment 4 — scene 공유 대륙 마스크 텍스처 + placeholder 정리 (같은 순서 규약:
       // 셰이더 머티리얼이 전부 dispose 된 뒤 텍스처 해제).
       disposeSurfaceMaskTextures(scene);
+      disposeEarthRegionTexture(scene);
     },
   };
 }
