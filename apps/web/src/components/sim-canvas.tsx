@@ -724,7 +724,9 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
         const camera = sceneApi.setupArcRotateCamera(instance.scene, {
           radius: OVERVIEW_MIN_DISTANCE,
         });
-        const controller = new sceneApi.CameraController(camera, instance.scene);
+        const controller = new sceneApi.CameraController(camera, instance.scene, () =>
+          solar.meshes.values(),
+        );
         // #693 — free-fly 패닝 활성 상태. free-fly 진입(detachToFreeFly) 시 true, focus/reset
         // (syncFocusToScene) 시 false. onBeforeRender 가 이 플래그를 읽어 free-fly 중에만 radius
         // 비례 panningSensibility 를 매 프레임 재산출(줌 일관성, ADR §결정 2). 토글 SSoT 는
@@ -1481,10 +1483,8 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
 
               // #408 F1 — focusOn 진입 시 final tier 사전 결정 + setTier (의존 역전 (c) 채택).
               //
-              // 목적: controller.focusOn 의 cam-target tween (300ms) 보간 중간 frame 에서
-              // `cameraFromFocusMeters` 가 일시적으로 0.1 AU 미만으로 떨어져 `tierFromFocus` 가
-              // 잘못된 tier 를 반환하는 race 차단. tier 가 보간 시작 **전에** 정착되므로 보간 중
-              // updateTierByCamera 가 동일 tier 반환 → no-op.
+              // 목적: 도착할 거리의 tier 로 먼저 바꿔 둔다. 날아가는 동안에는 매 프레임 재판정을 쉬므로 (`controller.isMoving`)
+              // 출발한 자리나 중간 거리가 tier 를 바꾸지 않는다.
               //
               // cameraDistMeters 산식 — camera-controller.ts focusOn() 의 desiredRadius 와 정합:
               //   desiredRadius = max(meshRadius × FOCUS_USER_RADIUS_MULTIPLIER,
@@ -1823,8 +1823,8 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
           //    SOLAR_ZOOMOUT_LIMIT 로 전환 + freeFlyEntryRadius=null. body tier 거대 진입(io 158386)이나
           //    큰 factor 로 임계를 넘긴 경우의 solar 개요 빈 공간 차단(#631 "허공 방지" 계승, ADR §5-3).
           const TIER_ESCALATION_ZOOMOUT_MARGIN = 0.15; // 진입 대비 15% 줌아웃 시 escalate 개시.
-          // #1464 — 개요 복귀 도중에는 재판정을 쉰다 (태양 → 전체 보기가 중간 거리에서 멈추던 결함).
-          let allowTierUpdate = !controller.isResetting;
+          // #1464 · #1530 — 카메라가 날아가는 동안에는 재판정을 쉰다 (중간 거리에서 tier 가 바뀌면 비행이 끊겨 거기서 멈춘다).
+          let allowTierUpdate = !controller.isMoving;
           if (freeFlyActive && freeFlyEntryRadius !== null) {
             if (focusDistSceneUnit <= freeFlyEntryRadius * (1 + TIER_ESCALATION_ZOOMOUT_MARGIN)) {
               // 진입 radius 근처(줌인 포함) → tier 재판정 보류(진입 시점 보존).

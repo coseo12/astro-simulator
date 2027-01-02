@@ -15,6 +15,13 @@ import {
 const FRAMES_PER_SECOND = 60;
 const TRANSITION_MS = 300;
 
+/** 전환 길을 나누는 선분 수와, 천체에 이만큼 (시각 반경의 배수) 까지는 다가가도 되는 거리. 표면 최근접 줌 (1.05 배) 보다 작아야 한다. */
+const FLIGHT_SAMPLES = 24;
+const FLIGHT_CLEARANCE = 1.02;
+
+/** 자세 전환의 속도 곡선. */
+const easeTurn = (t: number): number => t * t * (3 - 2 * t);
+
 /**
  * focus user-trigger 한정 radius 배수 (#408 — F1 의존 역전 (c) 부산물).
  *
@@ -259,6 +266,14 @@ function viewToQuaternion({ viewDirection, viewUp }: CameraView): Quaternion {
   return Quaternion.RotationQuaternionFromAxis(Vector3.Cross(u, d), u, d);
 }
 
+function distanceToSegment(point: Vector3, a: Vector3, b: Vector3): number {
+  const ab = b.subtract(a);
+  const lengthSquared = ab.lengthSquared();
+  const along = lengthSquared > 0 ? Vector3.Dot(point.subtract(a), ab) / lengthSquared : 0;
+  const closest = a.add(ab.scaleInPlace(Math.min(1, Math.max(0, along))));
+  return Vector3.Distance(point, closest);
+}
+
 /** 각을 (−π, π] 로 감싼다. */
 function wrapAngle(angle: number): number {
   if (angle > -Math.PI && angle <= Math.PI) return angle;
@@ -324,9 +339,13 @@ export class CameraController {
   /** #1459 §4-5 — 진행 중인 자세 전환과 그 끝 자세. */
   #turn: { animatable: Animatable | null; end: EndPose } | null = null;
 
-  constructor(camera: ArcRotateCamera, scene: Scene) {
+  #obstacles: () => Iterable<Mesh>;
+
+  /** `obstacles` — 전환 도중 카메라가 지나가면 안 되는 천체 (#1530). */
+  constructor(camera: ArcRotateCamera, scene: Scene, obstacles: () => Iterable<Mesh> = () => []) {
     this.camera = camera;
     this.#scene = scene;
+    this.#obstacles = obstacles;
     const easing = new ExponentialEase();
     easing.setEasingMode(EasingFunction.EASINGMODE_EASEOUT);
     this.#easing = easing;
@@ -371,10 +390,18 @@ export class CameraController {
 
   /**
    * #1464 — 개요 복귀 전환이 진행 중인가. 도중에는 카메라가 태양 근처를 지날 수 있는데, 그 순간 거리로 tier 를 다시 정하면
-   * tier 전환이 복귀 애니메이션을 멈춰 개요 거리에 도달하지 못한다 — 매 프레임 tier 재판정은 이 값이 참인 동안 쉬어야 한다.
+   * tier 전환이 복귀 애니메이션을 멈춰 개요 거리에 도달하지 못한다 (재판정은 `isMoving` 이 참인 동안 쉰다).
    */
   get isResetting(): boolean {
     return this.#move?.isReset === true;
+  }
+
+  /**
+   * #1530 — 천체 선택 · 개요 복귀로 카메라가 날아가는 중인가. 출발한 자리의 거리로 tier 를 다시 정하면 비행이 끊겨 엉뚱한 거리에
+   * 멈추므로, 매 프레임 tier 재판정은 이 값이 참인 동안 쉰다.
+   */
+  get isMoving(): boolean {
+    return this.#move !== null;
   }
 
   #currentView(): CameraView {
@@ -491,6 +518,10 @@ export class CameraController {
     }
 
     const targetPos = mesh.absolutePosition.clone();
+    if (endPose && this.#cutIfBlocked(targetPos, desiredRadius, endPose)) {
+      this.#attachFollow(mesh);
+      return;
+    }
 
     // R-Phase #507 — 새 focus 진입 시 기존 follow observer detach. Animation 도중 race 방지 +
     // 이전 mesh 가 dispose 되지 않은 채 attach 잔존하는 경로 차단.
@@ -611,8 +642,7 @@ export class CameraController {
     this.#cancelTurn();
     const orientation = new Quaternion();
     const apply = (t: number) => {
-      const eased = t * t * (3 - 2 * t);
-      Quaternion.SlerpToRef(from, to, eased, orientation);
+      Quaternion.SlerpToRef(from, to, easeTurn(t), orientation);
       const dir = Vector3.Forward().applyRotationQuaternionInPlace(orientation);
       const up = Vector3.Up().applyRotationQuaternionInPlace(orientation);
       const angles = viewDirectionToArcAngles(
@@ -646,6 +676,51 @@ export class CameraController {
       this.#scene,
     );
     this.#turn = { animatable, end };
+  }
+
+  /**
+   * #1530 — 날아가는 길이 천체를 뚫으면 끝 화면으로 바로 바꾸고 `true` 를 돌려준다. 뚫고 지나가면 몇 프레임 동안 그 천체가 화면을
+   * 덮거나 속이 비어 보인다.
+   */
+  #cutIfBlocked(target: Vector3, radius: number, end: EndPose): boolean {
+    if (!this.#isFlightBlocked(target, radius, end)) return false;
+    this.#cancelTurn();
+    // 천체 선택에 따른 tier 전환이 300 ms 동안 radius 를 함께 쓴다 — 남기면 다음 프레임에 덮는다.
+    this.#scene.stopAnimation(this.camera, 'tier-transition-radius');
+    this.camera.target.copyFrom(target);
+    this.#setPose(end.up, end.alpha, end.beta);
+    this.camera.radius = radius;
+    return true;
+  }
+
+  /** 위치 (`#easing`) 와 자세 (`easeTurn`) 가 실제 전환과 같은 속도로 변하는 길을 짧은 선분으로 나눠 천체와의 거리를 잰다. */
+  #isFlightBlocked(target: Vector3, radius: number, end: EndPose): boolean {
+    const startTarget = this.camera.target;
+    const startRadius = this.camera.radius;
+    const from = viewToQuaternion(this.#currentView());
+    const to = viewToQuaternion(end.view);
+    const orientation = new Quaternion();
+    const path: Vector3[] = [];
+    for (let i = 0; i <= FLIGHT_SAMPLES; i += 1) {
+      const t = i / FLIGHT_SAMPLES;
+      const moved = this.#easing.ease(t);
+      Quaternion.SlerpToRef(from, to, easeTurn(t), orientation);
+      const dir = Vector3.Forward().applyRotationQuaternionInPlace(orientation);
+      path.push(
+        Vector3.Lerp(startTarget, target, moved).addInPlace(
+          dir.scaleInPlace(startRadius + (radius - startRadius) * moved),
+        ),
+      );
+    }
+    for (const mesh of this.#obstacles()) {
+      mesh.computeWorldMatrix(true);
+      const center = mesh.absolutePosition;
+      const clearance = resolveMeshVisualRadius(mesh) * FLIGHT_CLEARANCE;
+      for (let i = 1; i < path.length; i += 1) {
+        if (distanceToSegment(center, path[i - 1]!, path[i]!) < clearance) return true;
+      }
+    }
+    return false;
   }
 
   #setPose(up: ViewDirectionLike, alpha: number, beta: number): void {
@@ -687,6 +762,8 @@ export class CameraController {
     // #1390 PR3 — 위 방향을 주지 않으면 기본 (+Y) 이다 (`DEFAULT_CAMERA_*` 각의 기준 축). #1483 — 앱 개요는 황도 북극을 준다.
     const endPose = this.#resolveEndPose(viewDirection, viewUp);
     if (!endPose) this.#applyViewUp(undefined);
+    // 바로 바꾼 뒤에도 아래 전환은 그대로 시작한다 — 같은 명령이 두 번 오는 것을 `isResetting` 으로 거른다.
+    else this.#cutIfBlocked(target, targetRadius, endPose);
 
     const targetTween = Animation.CreateAndStartAnimation(
       'cam-reset-target',

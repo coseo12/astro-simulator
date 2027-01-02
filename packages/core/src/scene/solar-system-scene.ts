@@ -157,7 +157,12 @@ import {
   computeFloatingOriginForTier,
   type Tier,
 } from './tier.js';
-import { runTierTransition } from './tier-transition.js';
+import {
+  computeTargetRadius,
+  rescalePanInertiaForTier,
+  rescaleZoomInertiaForTier,
+  runTierTransition,
+} from './tier-transition.js';
 import { R_PHASE_BODY_ALLOWLIST } from './r-phase-allowlist.js';
 import { getOrbitVisualScale } from './orbit-visual-scale.js';
 import {
@@ -2872,8 +2877,10 @@ export function createSolarSystemScene(
       pendingTierCleanup?.();
       const focusMesh = focusBodyIdForAssert ? meshes.get(focusBodyIdForAssert) : undefined;
       // #1478 — 자유 시점의 줌 crossing. 포커스가 있으면 아래 전환이 target 을 천체에 맞추지만, 없으면 옛 단위 · 옛 원점의
-      // 숫자가 그대로 남아 보던 곳을 잃는다. 전체 보기 (`preserveFocusDistance` 거짓) 는 복귀 이동이 target 을 정한다.
+      // 숫자가 그대로 남아 보던 곳을 잃는다. 천체 선택 · 전체 보기 (`preserveFocusDistance` 거짓) 는 아래에서 radius 와 함께 옮긴다.
       if (!focusMesh && preserveFocusDistance) carryCameraTarget(cam, frameBefore);
+      const targetBefore = cam.target.clone();
+      const radiusBefore = cam.radius;
       // #408 F2 — lock 진입. updateTierByCamera 가 transition 중 no-op.
       tierTransitionInProgress = true;
       pendingTierCleanup = runTierTransition({
@@ -2898,6 +2905,17 @@ export function createSolarSystemScene(
           ? { onInputAttempts: onTierTransitionInputAttempts }
           : {}),
       });
+      // #1530 — 천체를 고르거나 전체 보기로 갈 때는 뒤이은 카메라 이동 (`focusOn` · `reset`) 이 지금 값에서 출발한다. 옛 단위의 숫자를
+      // 남기면 위성 표면 바로 앞이나 수천 AU 밖에서 출발하므로, 직전에 보던 자리를 새 단위로 옮겨 둔다.
+      if (!preserveFocusDistance) {
+        cam.target.copyFrom(targetBefore);
+        carryCameraTarget(cam, frameBefore);
+        cam.radius = computeTargetRadius(radiusBefore, oldScale, newScale);
+        // 직전 휠 · 끌기의 남은 관성은 버린다 (배율 0) — 도착 거리에 더해져 더 가까이 선다.
+        rescaleZoomInertiaForTier(cam, 1, 0);
+        rescalePanInertiaForTier(cam, 1, 0);
+        scene.updateTransformMatrix(true);
+      }
     }
   };
 
@@ -3378,12 +3396,6 @@ export function createSolarSystemScene(
       const highMesh = meshes.get(body.id);
       if (!world || !highMesh) continue;
 
-      // body 의 local 좌표 (m, FO 적용된) — screenCoverageRadius 에 전달할 scene 좌표 basis.
-      // #1366 — `vpArr` · `cameraUpWorld` 가 장면 공간이라 z 를 장면으로 (메시 위치와 같은 식).
-      const localX = world[0] - origin[0];
-      const localY = world[1] - origin[1];
-      const localZ = toSceneZ(world[2] - origin[2]);
-
       // 카메라-body 실세계 거리 (m).
       const dx = world[0] - camWorldX;
       const dy = world[1] - camWorldY;
@@ -3397,14 +3409,23 @@ export function createSolarSystemScene(
       // 재사용. glowMarker=false 경로의 호출 횟수/결과는 기존과 동일 (semantic 불변).
       const bodyScaleVal = bodyScale(body.id);
       const effectiveRadius = body.radius * bodyScaleVal;
-      const coverage = screenCoverageRadius(
-        [localX, localY, localZ],
-        effectiveRadius,
-        sceneUnitPerMeter,
-        vpArr,
-        viewportHeight,
-        cameraUpWorld,
-      );
+      // body 의 local 좌표 (m, FO 적용된) — screenCoverageRadius 에 전달할 scene 좌표 basis.
+      // #1366 — `vpArr` · `cameraUpWorld` 가 장면 공간이라 z 를 장면으로 (메시 위치와 같은 식).
+      const coverageRadiusAt = (at: readonly [number, number, number]) =>
+        screenCoverageRadius(
+          [at[0] - origin[0], at[1] - origin[1], toSceneZ(at[2] - origin[2])],
+          effectiveRadius,
+          sceneUnitPerMeter,
+          vpArr,
+          viewportHeight,
+          cameraUpWorld,
+        );
+      const coverage = coverageRadiusAt(world);
+      // 고른 천체의 위성일 때만 모행성 자리에서도 잰다 (#1530).
+      const parentWorld =
+        body.parentId !== null && body.parentId !== 'sun' && body.parentId === focusBodyIdForAssert
+          ? worldPositions.get(body.parentId)
+          : undefined;
 
       const isFocused = focusBodyIdForAssert === body.id;
       const baselineLevel = lodFromScreenCoverage({
@@ -3421,7 +3442,7 @@ export function createSolarSystemScene(
       // - earth focus + moon (parentId='earth') → low → mid 승격 (사용자 형태 인지 충족)
       // - earth focus + mercury (parentId='sun') → 가드 비활성 (행성 분기 — Q3=(c))
       // - default sun 시점 → 가드 비활성 (Q2=(a) — moonScale 200 의도 보존)
-      // - pxDiameter < 4 → low 유지 (alpha mask Amendment 1 보호, cross-validate 이견 수용 #1)
+      // - 모행성 자리에서 잰 직경 < 4 px → low 유지 (alpha mask Amendment 1 보호, cross-validate 이견 수용 #1 · #1530)
       //
       // 호출 시퀀스: lod.ts 가 baseline 반환 → 본 가드 후처리 → effective level 출력
       // (Split-brain SRP 회피 — lod.ts 입력 무영향, 출력만 후처리). agy 이견 수용 #2.
@@ -3430,6 +3451,7 @@ export function createSolarSystemScene(
         focusedBodyId: focusBodyIdForAssert,
         baselineLodLevel: baselineLevel,
         pxDiameter: coverage * 2,
+        ...(parentWorld ? { pxDiameterAtParent: coverageRadiusAt(parentWorld) * 2 } : {}),
       });
       // #1527 — 고른 천체는 강제에서 뺀다. 무늬 없는 공은 집계에서 mid 로 센다.
       //   공이 표시 점보다 작아지는 거리에서는 점으로 둔다 — 공으로 남기면 1 px 아래로 줄어 사라진다.
