@@ -186,6 +186,10 @@ uniform sampler2D cloudStorm;
 ${ECLIPSE_SHADOW_GLSL}
 ${BODY_TONE_GLSL}
 ${QUICK_NOISE_GLSL}
+// 화소 하나가 무늬 한 칸보다 넓게 덮으면 평균값으로 바꾼다 — 가장자리에서 가는 결이 점선으로 깨지지 않는다 (#1524).
+float cloudGrain(vec3 q, float pixel) {
+  return mix(quickNoise(q), 0.5, smoothstep(0.15, 0.55, pixel));
+}
 
 void main(void) {
   vec3 p = normalize(vLocalPos);
@@ -211,10 +215,17 @@ void main(void) {
   float storm = texture2D(cloudStorm, fieldUv).r;
   vec3 wisp = vec3(p.x, p.y * ${CLOUD_LATITUDE_STRETCH}, p.z) + flow.xyz;
   float big = flow.w;
-  float mid = quickFbm(wisp * 7.5);
+  // facing — 정면 1, 가장자리 0. 비스듬한 곳에서만 부드럽게 한다 (한가운데의 가는 결은 승인된 모습이라 그대로 둔다).
+  vec3 dx = dFdx(p);
+  vec3 dy = dFdy(p);
+  float facing = 2.0 * length(cross(dx, dy)) / (dot(dx, dx) + dot(dy, dy) + 1e-20);
+  float pixel = length(fwidth(wisp)) * (1.0 - smoothstep(0.6, 0.9, facing));
+  vec3 midAt = wisp * 7.5;
+  float mid = 0.55 * cloudGrain(midAt, pixel * 7.5) + 0.30 * cloudGrain(midAt * 2.3, pixel * 17.0)
+    + 0.15 * cloudGrain(midAt * 4.7, pixel * 35.0);
   vec3 smallAt = wisp * 26.0 + 7.0;
-  float small = 0.55 * quickNoise(smallAt) + 0.30 * quickNoise(smallAt * 2.3) + 0.075;
-  float tiny = 0.55 * quickNoise(wisp * 80.0 + 3.0) + 0.225;
+  float small = 0.55 * cloudGrain(smallAt, pixel * 26.0) + 0.30 * cloudGrain(smallAt * 2.3, pixel * 60.0) + 0.075;
+  float tiny = 0.55 * cloudGrain(wisp * 80.0 + 3.0, pixel * 80.0) + 0.225;
   // 적도 수렴대와 중위도 저기압대에 많고 아열대에는 적다.
   float lat = latitude * 57.29578 + (big - 0.5) * 22.0;
   float tropic = (lat - 6.0) / 8.0;
