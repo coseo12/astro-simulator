@@ -79,7 +79,7 @@ export function createBodyMesh(
   // `?surface=off` (surfaceDetail=false) 면 기존 star 단색 emissive 100% 복귀 (§결정 8).
   const surfaceMat = surfaceDetail
     ? body.kind === 'star'
-      ? createSunSurfaceMaterial(scene, body, `${body.id}-surface-mat`)
+      ? createSunSurfaceMaterial(scene, `${body.id}-surface-mat`)
       : createProceduralPlanetMaterial(scene, body, `${body.id}-surface-mat`, surfaceLighting ?? {})
     : null;
   if (surfaceMat) {
@@ -134,7 +134,7 @@ export function createBodyMeshMid(
   // #774 — 항성(star)은 high 와 동일 sun 셰이더 공유 (팝핑 0 — ADR 20260703-774 §결정 6).
   const surfaceMat = surfaceDetail
     ? body.kind === 'star'
-      ? createSunSurfaceMaterial(scene, body, `${body.id}-lod-mid-surface-mat`)
+      ? createSunSurfaceMaterial(scene, `${body.id}-lod-mid-surface-mat`)
       : createProceduralPlanetMaterial(
           scene,
           body,

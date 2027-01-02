@@ -28,6 +28,7 @@ import {
 import type { LoadedCelestialBody } from '../ephemeris/solar-system-loader.js';
 import type { SurfaceLightingArgs } from './body-mesh-factory.js';
 import { BODY_TONE_GLSL } from './body-tone.js';
+import { CLOUD_LATITUDE_STRETCH, createCloudFieldTextures } from './cloud-field.js';
 import { LOG_DEPTH_FRAGMENT_WRITE_GLSL, LOG_DEPTH_VERTEX_Z_GLSL } from './log-depth.js';
 import {
   ECLIPSE_SHADOW_GLSL,
@@ -35,6 +36,7 @@ import {
   initEclipseShadowUniforms,
   SOFT_TERMINATOR_WIDTH,
 } from './procedural-planet-shader.js';
+import { QUICK_NOISE_GLSL } from './quick-noise.js';
 import { computeSpinAngle, EARTH_SPIN_SIGN } from './self-rotation.js';
 import { renderScaleForTier, type Tier } from './tier.js';
 
@@ -80,24 +82,16 @@ export const CLOUD_SHELL_RADIUS_RATIO = 1.01;
 const CLOUD_SHELL_SEGMENTS = 32;
 
 /**
- * 외형 상수 (rendering-only 미학 상수). **D1 사용자 승인 2026-09-11** — 후보 B (`cover 0.5` ·
- * `opacity 0.9`) 와 밤면 구름 밝기 유지 (새 상수 `0`) 가 결정됐다 (#1215 코멘트
- * <https://github.com/coseo12/astro-simulator/issues/1215#issuecomment-5632521560>). 나머지 네 값
- * (sharpness · frequency · detail 2종) 은 승인 캡처가 쓴 값 그대로다.
+ * 외형 상수 (rendering-only 미학 상수). 모습은 #1522 에서 사용자가 승인했다 (2027-01-02).
  *
- *  - `CLOUD_COVER` — fbm 밀도 임계 (smoothstep 하단). 높을수록 구름이 적다.
- *    ⚠️ 가드 (`verify:1202` G6 등) 를 통과시키려고 고르지 않는다 (계약 재조정 2 — C1 클래스 금지).
- *  - `CLOUD_SHARPNESS` — 임계 전이 폭 (smoothstep 폭). 작을수록 가장자리가 딱딱하다.
+ *  - `CLOUD_COVER` — 밀도 임계 (smoothstep 하단). 높을수록 구름이 적다.
+ *  - `CLOUD_SHARPNESS` — 임계 전이 폭. 작을수록 가장자리가 딱딱하다.
  *  - `CLOUD_OPACITY` — 최대 불투명도 (밀도 1 에서의 alpha).
- *  - `CLOUD_FREQUENCY` — 기본 fbm 공간 주파수 (단위 구 좌표 배수).
- *  - `CLOUD_DETAIL_FREQ_RATIO` / `CLOUD_DETAIL_WEIGHT` — 디테일 fbm 의 주파수 배율 / 혼합 비중.
  */
 export const CLOUD_COVER = 0.5;
-export const CLOUD_SHARPNESS = 0.12;
-export const CLOUD_OPACITY = 0.9;
-export const CLOUD_FREQUENCY = 3.0;
-export const CLOUD_DETAIL_FREQ_RATIO = 2.9;
-export const CLOUD_DETAIL_WEIGHT = 0.35;
+export const CLOUD_SHARPNESS = 0.24;
+export const CLOUD_OPACITY = 0.96;
+
 /** 구름 albedo (흰색). 명암은 표면과 같은 광원식이 곱한다. */
 export const CLOUD_COLOR_RGB = { r: 1.0, g: 1.0, b: 1.0 } as const;
 
@@ -158,12 +152,9 @@ void main(void) {
 `;
 
 /**
- * fragment — 밀도 = fbm 임계, 명암 = 표면과 같은 광원식 (HemisphericLight + PointLight 재현).
+ * fragment — 밀도 = 노이즈 임계, 명암 = 표면과 같은 광원식 (HemisphericLight + PointLight 재현).
  *
- * ⚠️ `hash33` / `hash13` / `valueNoise` / `fbm` 본문은 planet · sun · starfield 셰이더와 **텍스트 동일**한
- * 4번째 사본이다 (§A10.4 — 공용 상수 추출은 3 셰이더 최종 GLSL 을 건드려 픽셀 재실측을 부르므로
- * 비-범위). 동일성은 `sun-shader.test.ts` 의 `NOISE_CONTRACT_LINES` 가 묶는다. 5벌째가 되면
- * §A10.14-6 재검토.
+ * 완만한 흐름은 미리 계산한 지도 (`cloud-field.ts`) 에서 읽고, 가는 결만 화소마다 계산한다 (#1522).
  */
 export const CLOUD_FRAGMENT_SHADER = /* glsl */ `
 precision highp float;
@@ -189,46 +180,12 @@ uniform vec3 cloudColor;
 uniform float cloudCover;
 uniform float cloudSharpness;
 uniform float cloudOpacity;
-uniform float cloudFrequency;
-uniform float cloudDetailFreqRatio;
-uniform float cloudDetailWeight;
+// 완만한 흐름의 지도 (cloud-field.ts) — 비켜난 xyz · 큰 덩어리 / 소용돌이 세기.
+uniform sampler2D cloudFlow;
+uniform sampler2D cloudStorm;
 ${ECLIPSE_SHADOW_GLSL}
 ${BODY_TONE_GLSL}
-// 3D hash — sin-free fract-mix (starfield.ts hash33 답습 — swiftshader/tier-c fps 보호).
-vec3 hash33(vec3 p) {
-  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
-  p += dot(p, p.yxz + 33.33);
-  return fract((p.xxy + p.yxx) * p.zyx);
-}
-
-float hash13(vec3 p) {
-  return hash33(p).x;
-}
-
-// 3D value noise — trilinear smoothstep 보간 (starfield.ts valueNoise 답습).
-float valueNoise(vec3 p) {
-  vec3 i = floor(p);
-  vec3 f = fract(p);
-  vec3 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(
-      mix(hash13(i + vec3(0.0, 0.0, 0.0)), hash13(i + vec3(1.0, 0.0, 0.0)), u.x),
-      mix(hash13(i + vec3(0.0, 1.0, 0.0)), hash13(i + vec3(1.0, 1.0, 0.0)), u.x),
-      u.y
-    ),
-    mix(
-      mix(hash13(i + vec3(0.0, 0.0, 1.0)), hash13(i + vec3(1.0, 0.0, 1.0)), u.x),
-      mix(hash13(i + vec3(0.0, 1.0, 1.0)), hash13(i + vec3(1.0, 1.0, 1.0)), u.x),
-      u.y
-    ),
-    u.z
-  );
-}
-
-// 3-옥타브 fbm — procedural-planet-shader.ts 와 텍스트 동일.
-float fbm(vec3 p) {
-  return 0.55 * valueNoise(p) + 0.30 * valueNoise(p * 2.3) + 0.15 * valueNoise(p * 4.7);
-}
+${QUICK_NOISE_GLSL}
 
 void main(void) {
   vec3 p = normalize(vLocalPos);
@@ -240,20 +197,60 @@ void main(void) {
   float ndl = dot(N, uSunDirection);
   float sunFactor = bodySunFactor(ndl, softTerminatorWidth);
   vec3 sunShade = sunIntensity * sunDiffuse * sunFactor;
-  vec3 shade = ambientShade + sunShade;
   // #1360 PR3 결정 R3 (사용자 결정 Q-C (a)) — 일식 그림자. 표면 셰이더와 같은 함수 (ECLIPSE_SHADOW_GLSL 보간 — 사본 아님) ·
   // 같은 합성이다. 구름이 그림자 위에서 밝게 남지 않게 한다. 붉은 빛 항 (ecl.y) 은 월식 전용이라 구름은 쓰지 않는다.
   vec2 ecl = eclipseShadow(N);
+  // 밤 구름은 어둡게 — 주변광을 그대로 받으면 흰 구름이 밤면에서 회색 덩어리로 떠 보인다 (#1522).
+  vec3 shade = ambientShade * mix(0.35, 1.0, smoothstep(-0.25, 0.15, ndl)) + sunShade;
   shade -= sunShade * ecl.x;
 
-  // 밀도 — 저주파 덩어리 + 디테일 결. 디테일 fbm 은 다른 격자 위상을 쓰도록 좌표만 스케일한다.
-  float coarse = fbm(p * cloudFrequency);
-  float detail = fbm(p * (cloudFrequency * cloudDetailFreqRatio));
-  float d = mix(coarse, detail, cloudDetailWeight);
+  // 밀도 (#1522) — 완만한 흐름은 지도에서 읽고, 비튼 좌표 위에 가는 결을 겹친다. 마지막 옥타브들은 화소보다 작아 평균값으로 둔다.
+  float latitude = asin(clamp(p.y, -1.0, 1.0));
+  vec2 fieldUv = vec2(atan(p.z, p.x) * 0.15915494 + 0.5, 0.5 - latitude * 0.31830989);
+  vec4 flow = texture2D(cloudFlow, fieldUv);
+  float storm = texture2D(cloudStorm, fieldUv).r;
+  vec3 wisp = vec3(p.x, p.y * ${CLOUD_LATITUDE_STRETCH}, p.z) + flow.xyz;
+  float big = flow.w;
+  // 화소 하나가 무늬 한 칸보다 넓게 덮으면 평균값 (0.5) 으로 바꾼다 — 가장자리에서 가는 결이 점선으로 깨지지 않는다 (#1524).
+  // facing — 정면 1, 가장자리 0 (의 제곱). 한가운데의 가는 결은 승인된 모습이라 비스듬한 곳에서만 바꾼다.
+  vec3 dx = dFdx(p);
+  vec3 dy = dFdy(p);
+  vec3 area = cross(dx, dy);
+  float spread = dot(dx, dx) + dot(dy, dy) + 1e-20;
+  float facing = 4.0 * dot(area, area) / (spread * spread);
+  float pixel = length(fwidth(wisp)) * (1.0 - smoothstep(0.36, 0.81, facing));
+  vec3 midAt = wisp * 7.5;
+  vec3 midGrain = vec3(quickNoise(midAt), quickNoise(midAt * 2.3), quickNoise(midAt * 4.7));
+  midGrain = mix(midGrain, vec3(0.5), clamp(pixel * vec3(18.75, 42.5, 87.5) - 0.375, 0.0, 1.0));
+  float mid = dot(midGrain, vec3(0.55, 0.30, 0.15));
+  // 적도 수렴대와 중위도 저기압대에 많고 아열대에는 적다.
+  float lat = latitude * 57.29578 + (big - 0.5) * 22.0;
+  float tropic = (lat - 6.0) / 8.0;
+  float dry = (abs(lat) - 23.0) / 10.0;
+  float stormy = (abs(lat) - 54.0) / 15.0;
+  float belts = 0.018 + 0.10 * exp(-tropic * tropic) - 0.11 * exp(-dry * dry) + 0.12 * exp(-stormy * stormy);
+  // 더 가는 결은 결과를 바꿀 수 있는 곳에서만 계산한다 — 가장 커도 (small 0.925 · tiny 0.775) 구름이 생기지 않는 맑은 하늘과,
+  // 전부 평균값이 되는 가장자리는 건너뛴다.
+  bool clearSky = 0.46 * big + 0.30 * mid + 0.211 + belts < cloudCover && mid + big < 0.88 && storm <= 0.0;
+  vec3 fineGrain = vec3(0.5);
+  if (!clearSky && pixel * 65.0 < 1.375) {
+    vec3 smallAt = wisp * 26.0 + 7.0;
+    fineGrain = vec3(quickNoise(smallAt), quickNoise(smallAt * 2.3), quickNoise(wisp * 80.0 + 3.0));
+    fineGrain = mix(fineGrain, vec3(0.5), clamp(pixel * vec3(65.0, 150.0, 200.0) - 0.375, 0.0, 1.0));
+  }
+  float small = 0.55 * fineGrain.x + 0.30 * fineGrain.y + 0.075;
+  float tiny = 0.55 * fineGrain.z + 0.225;
+  float d = 0.46 * big + 0.30 * mid + 0.16 * small + 0.08 * tiny + belts;
   float density = smoothstep(cloudCover, cloudCover + cloudSharpness, d);
+  // 바다 위에 흩어진 작은 뭉게구름
+  float puffs = smoothstep(0.60, 0.74, tiny * 0.55 + small * 0.45) * smoothstep(0.44, 0.58, (mid + big) * 0.5);
+  density = max(density, puffs * 0.55);
+  density *= 0.75 + 0.25 * smoothstep(0.35, 0.65, small * 0.6 + tiny * 0.4);
+  density = clamp(density + storm * smoothstep(0.38, 0.62, mid * 0.6 + small * 0.4) * 0.5, 0.0, 1.0);
 
   // #1445 — 표면과 같은 곡선 (body-tone.ts 보간). rgb 에만 걸고 alpha 는 건드리지 않는다.
-  vec3 col = bodyTone(cloudColor * shade);
+  float thick = 0.80 + 0.20 * smoothstep(0.1, 0.9, density) + (small - 0.5) * 0.22;
+  vec3 col = bodyTone(cloudColor * shade * thick);
   gl_FragColor = vec4(col, density * cloudOpacity);
 
   // log-depth — 없으면 shell 이 표면 바깥에 있어도 지구 표면에 depth 거부돼 사라진다 (§A10.4 실측).
@@ -312,12 +309,10 @@ export function createCloudMaterial(
         'cloudCover',
         'cloudSharpness',
         'cloudOpacity',
-        'cloudFrequency',
-        'cloudDetailFreqRatio',
-        'cloudDetailWeight',
         // #1360 PR3 — 식 그림자 uniform (값은 장면이 `setEclipseShadowUniforms` 로 쓴다).
         ...ECLIPSE_SHADOW_UNIFORM_NAMES,
       ],
+      samplers: ['cloudFlow', 'cloudStorm'],
       needAlphaBlending: true,
     },
   );
@@ -341,9 +336,13 @@ export function createCloudMaterial(
   material.setFloat('cloudCover', CLOUD_COVER);
   material.setFloat('cloudSharpness', CLOUD_SHARPNESS);
   material.setFloat('cloudOpacity', CLOUD_OPACITY);
-  material.setFloat('cloudFrequency', CLOUD_FREQUENCY);
-  material.setFloat('cloudDetailFreqRatio', CLOUD_DETAIL_FREQ_RATIO);
-  material.setFloat('cloudDetailWeight', CLOUD_DETAIL_WEIGHT);
+  const field = createCloudFieldTextures(scene);
+  material.setTexture('cloudFlow', field.flow);
+  material.setTexture('cloudStorm', field.storm);
+  material.onDisposeObservable.addOnce(() => {
+    field.flow.dispose();
+    field.storm.dispose();
+  });
   // #1360 PR3 — 식 그림자 기본값 = 그림자 없음. 일식 시각에는 장면이 지구 표면과 같은 값을 쓴다 (`updateSolarShadow`).
   initEclipseShadowUniforms(material);
 

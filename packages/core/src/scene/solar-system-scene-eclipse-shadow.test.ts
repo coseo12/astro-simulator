@@ -455,9 +455,9 @@ describe('#1360 PR3 — 셰이더 텍스트 (결정 R1 · R3)', () => {
     expect(CLOUD_FRAGMENT_SHADER).toContain('vec2 ecl = eclipseShadow(N);');
     expect(CLOUD_FRAGMENT_SHADER).toContain('shade -= sunShade * ecl.x;');
     expect(CLOUD_FRAGMENT_SHADER).not.toContain('uEclGlow * (');
-    const iShade = CLOUD_FRAGMENT_SHADER.indexOf('vec3 shade = ambientShade + sunShade;');
+    const iShade = CLOUD_FRAGMENT_SHADER.indexOf('vec3 shade = ambientShade * ');
     const iEcl = CLOUD_FRAGMENT_SHADER.indexOf('shade -= sunShade * ecl.x;');
-    const iCol = CLOUD_FRAGMENT_SHADER.indexOf('vec3 col = bodyTone(cloudColor * shade);');
+    const iCol = CLOUD_FRAGMENT_SHADER.indexOf('vec3 col = bodyTone(cloudColor * shade * thick);');
     expect(iShade).toBeGreaterThan(0);
     expect(iEcl).toBeGreaterThan(iShade);
     expect(iCol).toBeGreaterThan(iEcl);

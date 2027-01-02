@@ -22,6 +22,7 @@ import {
   resolveGlowMarker,
   resolveGlowMarkerRestoreEmissiveScale,
   type GlowMarkerInput,
+  resolveGlowMarkerEmissiveScaleForColor,
 } from './glow-marker.js';
 import { LOD_BILLBOARD_ALPHA_MASK_MIN_PX_DIAMETER } from './billboard-alpha-mask.js';
 
@@ -176,5 +177,16 @@ describe('#675 — emissive 원복 분기 (ADR §축 6 매트릭스 4행)', () =
     expect(resolveGlowMarkerRestoreEmissiveScale('satellite')).toBe(0.3);
     expect(resolveGlowMarkerRestoreEmissiveScale('dwarf')).toBe(0.3);
     expect(resolveGlowMarkerRestoreEmissiveScale('comet')).toBe(0.3);
+  });
+});
+
+describe('#1519 — 점의 색이 잘리지 않는 배율', () => {
+  it('태양은 색이 1 을 넘지 않게 낮추고, 다른 천체는 그대로 둔다', () => {
+    const gold = { r: 1, g: 0.69, b: 0.196 };
+    expect(resolveGlowMarkerEmissiveScaleForColor('star', 1.6, gold)).toBe(1);
+    expect(resolveGlowMarkerEmissiveScaleForColor('star', 1.6, { r: 0.5, g: 0.4, b: 0.1 })).toBe(
+      1.6,
+    );
+    expect(resolveGlowMarkerEmissiveScaleForColor('planet', 1.6, gold)).toBe(1.6);
   });
 });

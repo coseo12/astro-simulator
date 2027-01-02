@@ -16,7 +16,7 @@ import { describe, expect, it } from 'vitest';
 import { getSolarSystem } from '../ephemeris/solar-system-loader.js';
 import { BODY_TONE_GLSL } from './body-tone.js';
 import {
-  BAND_SURFACE_TYPES,
+  LANDFORM_SURFACE_TYPES,
   PATTERN_SURFACE_TYPES,
   SurfaceType,
   SURFACE_TYPE_BY_BODY,
@@ -24,11 +24,6 @@ import {
   resolveSurfaceBandParams,
   resolveSurfaceType,
   ROCKY_CONTRAST,
-  DESERT_DETAIL,
-  DESERT_RUST_TINT,
-  GAS_BAND_AMPLITUDE,
-  GAS_BAND_COUNT,
-  GAS_TURBULENCE,
   CRATER_DEPTH,
   CRATER_DENSITY,
   SOFT_TERMINATOR_WIDTH,
@@ -38,27 +33,16 @@ import {
   BIOME_TROPICAL_RGB,
   BIOME_TUNDRA_RGB,
   ICE_COLOR_RGB,
-  BIOME_TEMPERATE_LO,
-  BIOME_TEMPERATE_HI,
-  BIOME_TUNDRA_LO,
-  BIOME_TUNDRA_HI,
-  ICE_LAT_LO,
-  ICE_LAT_HI,
-  BIOME_LAT_JITTER,
   SURFACE_MASK_BY_BODY,
   MASK_WARP_AMP,
   SURFACE_MASK_MIN_DISK_PX,
   DEEP_OCEAN_FACTOR,
-  OCEAN_DEPTH_EDGE_HI,
-  OCEAN_DEPTH_RANGE,
-  OCEAN_DEPTH_MIN_GAP,
   RIM_COLOR_RGB,
   RIM_STRENGTH,
   RIM_FALLOFF,
   RIM_NDL_LO,
   RIM_NDL_HI,
   fbmMirror,
-  oceanDepthMirror,
   surfaceColorMirror,
   lightingShadeMirror,
   luminance709,
@@ -66,33 +50,14 @@ import {
   PLANET_FRAGMENT_SHADER,
 } from './procedural-planet-shader.js';
 
-/** 구면 골든앵글 샘플 (결정적) — 위도/경도 고른 커버리지 (#783 밴드 테스트 공용). */
-function spherePoints(n: number): Array<[number, number, number]> {
-  const pts: Array<[number, number, number]> = [];
-  const ga = Math.PI * (3 - Math.sqrt(5));
-  for (let i = 0; i < n; i++) {
-    const y = 1 - (2 * (i + 0.5)) / n;
-    const r = Math.sqrt(Math.max(1 - y * y, 0));
-    const th = ga * i;
-    pts.push([r * Math.cos(th), y, r * Math.sin(th)]);
-  }
-  return pts;
-}
-
-/** #783 검증용 — GLSL 과 동일 smoothstep (테스트 로컬 미러). */
-function smoothstepMirror(e0: number, e1: number, x: number): number {
-  const t = Math.min(Math.max((x - e0) / Math.max(e1 - e0, 1e-6), 0), 1);
-  return t * t * (3 - 2 * t);
-}
-
 describe('#756 procedural-planet — surfaceType enum ↔ uniform int 매핑 SSoT (ADR §교차검증 이견 수용 2)', () => {
   // #719 교훈 + cross-validate 이견 수용 2 — JS enum 정수가 곧 GLSL `uniform int surfaceType` 값.
   // drift 시 셰이더 분기가 엉뚱한 표면을 그린다 (조용한 회귀). enum 값 고정 + GLSL 분기 정수 정합.
 
-  it('enum 정수 값 고정 (rocky=0 / desert=1 / gas-bands=2 / cratered=3 / ice-giant=4 / volcanic=5 / icy=6 / plain=7)', () => {
+  it('enum 정수 값 고정 (rocky=0 / mars=1 / jupiter=2 / cratered=3 / ice-giant=4 / volcanic=5 / icy=6 / plain=7)', () => {
     expect(SurfaceType.Rocky).toBe(0);
-    expect(SurfaceType.Desert).toBe(1);
-    expect(SurfaceType.GasBands).toBe(2);
+    expect(SurfaceType.Mars).toBe(1);
+    expect(SurfaceType.Jupiter).toBe(2);
     expect(SurfaceType.Cratered).toBe(3);
     // Amendment 12 (#1274) §A12.5 — 별도 enum 값 + 별도 GLSL 분기.
     expect(SurfaceType.IceGiant).toBe(4);
@@ -101,6 +66,13 @@ describe('#756 procedural-planet — surfaceType enum ↔ uniform int 매핑 SSo
     expect(SurfaceType.Icy).toBe(6);
     // #1445 결정 6 — 단색형 (GLSL 분기 없음).
     expect(SurfaceType.Plain).toBe(7);
+    // #1512 — 명왕성 · 카론 (`pluto-surface.ts`).
+    expect(SurfaceType.Pluto).toBe(8);
+    expect(SurfaceType.Charon).toBe(9);
+    // #1517 — 화성 (1) · 목성 (2) · 달은 `mapped-surfaces.ts` 의 고유 지형이다.
+    expect(SurfaceType.Moon).toBe(10);
+    // #1522 — 수성 (`mercury-surface.ts`).
+    expect(SurfaceType.Mercury).toBe(11);
   });
 
   it('GLSL fragment 분기 정수가 enum 값과 정합 (uSurfaceType == 0~6 모두 존재)', () => {
@@ -127,7 +99,7 @@ describe('#756 procedural-planet — surfaceType enum ↔ uniform int 매핑 SSo
     // 횟수 술어는 그 정당한 반복을 회귀로 오판하므로 **집합 술어**로 교체했다 — 가드의 원래 의도
     // (enum 을 늘렸는데 GLSL 분기를 안 늘림 / 그 반대) 는 집합 비교로 그대로 잡힌다.
     const glslValues = new Set(
-      (PLANET_FRAGMENT_SHADER.match(/uSurfaceType\s*==\s*\d/g) ?? []).map((m) =>
+      (PLANET_FRAGMENT_SHADER.match(/uSurfaceType\s*==\s*\d+/g) ?? []).map((m) =>
         Number(m.replace(/\D/g, '')),
       ),
     );
@@ -145,18 +117,23 @@ describe('#756 procedural-planet — SURFACE_TYPE_BY_BODY 테이블 (ADR §결�
   it('등록 집합 정확 단언 (#756 4 body + #1274 IceGiant 2 body + #1419 6 body)', () => {
     expect(SURFACE_TYPE_BY_BODY).toEqual({
       earth: SurfaceType.Rocky,
-      mars: SurfaceType.Desert,
-      jupiter: SurfaceType.GasBands,
-      moon: SurfaceType.Cratered,
+      // #1517 — 경위도로 놓은 고유 지형.
+      mars: SurfaceType.Mars,
+      jupiter: SurfaceType.Jupiter,
+      moon: SurfaceType.Moon,
       uranus: SurfaceType.IceGiant,
       neptune: SurfaceType.IceGiant,
+      // #1522 — 경위도로 놓은 고유 지형.
+      mercury: SurfaceType.Mercury,
       // #1419 ADR `20261030-1419` §5-1.
-      mercury: SurfaceType.Cratered,
       callisto: SurfaceType.Cratered,
       ganymede: SurfaceType.Cratered,
       io: SurfaceType.Volcanic,
       europa: SurfaceType.Icy,
       saturn: SurfaceType.IceGiant,
+      // #1512 — 경위도로 놓은 고유 지형.
+      pluto: SurfaceType.Pluto,
+      charon: SurfaceType.Charon,
     });
   });
 
@@ -169,10 +146,9 @@ describe('#756 procedural-planet — SURFACE_TYPE_BY_BODY 테이블 (ADR §결�
 
   it('비-범위 body 는 미등록 → undefined (무늬 없는 단색)', () => {
     // 비-범위 body 는 테이블 부재로 자동 단색 (명시적 opt-in — #1445 이후 `Plain` 타입). #1419 이후 saturn · io 는 등록됐다 —
-    // venus · titan (가시광 무늬 없음) · pluto (고유 지형) · triton (단색 대조군) 은 제외 (ADR §4 Q1).
+    // venus · titan (가시광 무늬 없음) · triton (단색 대조군) 은 제외 (ADR §4 Q1).
     expect(SURFACE_TYPE_BY_BODY.venus).toBeUndefined();
     expect(SURFACE_TYPE_BY_BODY.titan).toBeUndefined();
-    expect(SURFACE_TYPE_BY_BODY.pluto).toBeUndefined();
     expect(SURFACE_TYPE_BY_BODY.triton).toBeUndefined();
     expect(SURFACE_TYPE_BY_BODY.sun).toBeUndefined();
   });
@@ -240,24 +216,22 @@ describe('#756 procedural-planet — GLSL↔JS 미러 결정성 (#719 SSoT 가�
   it('surfaceColorMirror: 동일 입력 동일 출력 (결정성)', () => {
     const base: [number, number, number] = [0.2, 0.5, 0.8];
     const p: [number, number, number] = [0.3, 0.6, 0.74];
-    expect(surfaceColorMirror(base, SurfaceType.Rocky, p)).toEqual(
-      surfaceColorMirror(base, SurfaceType.Rocky, p),
+    expect(surfaceColorMirror(base, SurfaceType.Cratered, p)).toEqual(
+      surfaceColorMirror(base, SurfaceType.Cratered, p),
     );
   });
 });
 
 describe('#756 procedural-planet — 보라/마젠타 부재 (디자인 루브릭 Originality, ADR §고유 발견 3)', () => {
   // starfield starColorMirror 패턴 — 변조 후 출력 RGB 가 기괴 색역 (R+B 동시 우세 & G 결핍) 미진입.
-  // 실측 자연색 baseColor 위 단조 변조이므로 구조적 보장 — 4 타입 × 다수 표면점으로 전수 확인.
+  // 실측 자연색 baseColor 위 단조 변조이므로 구조적 보장 — 미러가 있는 타입 × 다수 표면점으로 전수 확인.
 
-  // 실측 자연색 base (지구 청록 / 화성 적갈 / 목성 담갈 / 달 회색 근사).
+  // 실측 자연색 base (크레이터형 회색 / 토성 담황 근사). 지구 · 수성은 미러 밖이다 — 지구의 마젠타는 `verify:783` 이 화면에서 본다 (#1522).
   // #1274 — 밴드 타입은 미러에 파라미터를 넘겨야 한다. body 의 런타임 바인딩과 같은 값을 쓰도록
   // `resolveSurfaceBandParams(bodyId, type)` 로 해석한다 (비-밴드 타입은 0 — 미러가 읽지 않는다).
   const BASES: Array<[string, SurfaceType, [number, number, number]]> = [
-    ['earth/rocky', SurfaceType.Rocky, [0.23, 0.45, 0.6]],
-    ['mars/desert', SurfaceType.Desert, [0.7, 0.4, 0.28]],
-    ['jupiter/gas-bands', SurfaceType.GasBands, [0.78, 0.68, 0.55]],
-    ['moon/cratered', SurfaceType.Cratered, [0.55, 0.55, 0.52]],
+    ['callisto/cratered', SurfaceType.Cratered, [0.55, 0.55, 0.52]],
+    ['saturn/ice-giant', SurfaceType.IceGiant, [0.82, 0.72, 0.53]],
     // #1274 — IceGiant (colorHint #B5E3EC / #3F6DA8 근사).
     ['uranus/ice-giant', SurfaceType.IceGiant, [0.71, 0.89, 0.925]],
     ['neptune/ice-giant', SurfaceType.IceGiant, [0.247, 0.427, 0.659]],
@@ -277,7 +251,7 @@ describe('#756 procedural-planet — 보라/마젠타 부재 (디자인 루브�
         const z = Math.sin(t * 0.5) * Math.sin(t);
         const len = Math.hypot(x, y, z) || 1;
         const p: [number, number, number] = [x / len, y / len, z / len];
-        const [r, g, b] = surfaceColorMirror(base, type, p, undefined, bands);
+        const [r, g, b] = surfaceColorMirror(base, type, p, bands);
         // 보라/마젠타 = R 과 B 가 동시에 우세하면서 G 가 결핍 (G < min(R,B)).
         if (g < Math.min(r, b) - 1e-6) violations++;
       }
@@ -291,7 +265,7 @@ describe('#756 procedural-planet — 보라/마젠타 부재 (디자인 루브�
         const p: [number, number, number] = [Math.sin(t), Math.cos(t * 1.3), Math.sin(t * 0.7)];
         const len = Math.hypot(...p) || 1;
         const np: [number, number, number] = [p[0] / len, p[1] / len, p[2] / len];
-        for (const c of surfaceColorMirror(base, type, np, undefined, bands)) {
+        for (const c of surfaceColorMirror(base, type, np, bands)) {
           expect(c).toBeGreaterThanOrEqual(0);
           expect(c).toBeLessThanOrEqual(1);
         }
@@ -308,7 +282,7 @@ describe('#756 procedural-planet — 보라/마젠타 부재 (디자인 루브�
       const p: [number, number, number] = [Math.sin(t), Math.cos(t), Math.sin(t * 0.5)];
       const len = Math.hypot(...p) || 1;
       const np: [number, number, number] = [p[0] / len, p[1] / len, p[2] / len];
-      samples.push(surfaceColorMirror(base, SurfaceType.Rocky, np)[0]);
+      samples.push(surfaceColorMirror(base, SurfaceType.Cratered, np)[0]);
     }
     // 분산이 0 이 아니어야 (변조 존재). max-min 으로 간이 확인.
     const spread = Math.max(...samples) - Math.min(...samples);
@@ -319,11 +293,6 @@ describe('#756 procedural-planet — 보라/마젠타 부재 (디자인 루브�
 describe('#756 procedural-planet — 변조 강도 미학 상수 SSoT (#69 drift 가드)', () => {
   it('변조 강도 상수 박제값 (measurement-first — drift 시 시각 회귀)', () => {
     expect(ROCKY_CONTRAST).toBe(0.35);
-    expect(DESERT_DETAIL).toBe(0.3);
-    expect(DESERT_RUST_TINT).toBe(0.18);
-    expect(GAS_BAND_AMPLITUDE).toBe(0.28);
-    expect(GAS_BAND_COUNT).toBe(9);
-    expect(GAS_TURBULENCE).toBe(0.12);
     expect(CRATER_DEPTH).toBe(0.4);
     expect(CRATER_DENSITY).toBe(14);
   });
@@ -332,14 +301,11 @@ describe('#756 procedural-planet — 변조 강도 미학 상수 SSoT (#69 drift
     // 변조가 1.0 이상이면 base 색이 완전히 묻힘. 디테일 ↔ base 보존 균형 (Visual Fidelity).
     expect(ROCKY_CONTRAST).toBeGreaterThan(0);
     expect(ROCKY_CONTRAST).toBeLessThan(0.5);
-    expect(DESERT_DETAIL).toBeLessThan(0.5);
-    expect(GAS_BAND_AMPLITUDE).toBeLessThan(0.5);
     expect(CRATER_DEPTH).toBeLessThan(0.6);
   });
 
   it('GLSL fragment 에 변조 강도 uniform 선언 존재 (미러와 동기)', () => {
     expect(PLANET_FRAGMENT_SHADER).toContain('uniform float rockyContrast');
-    expect(PLANET_FRAGMENT_SHADER).toContain('uniform float desertDetail');
     expect(PLANET_FRAGMENT_SHADER).toContain('uniform float gasBandAmplitude');
     expect(PLANET_FRAGMENT_SHADER).toContain('uniform float craterDepth');
   });
@@ -354,13 +320,12 @@ describe('#756 procedural-planet — baseColor 데이터 SSoT (ADR §결정 5)',
   it('surfaceColorMirror: 변조 0 근처 입력에서 base 색에 근접 (base 보존 확인)', () => {
     // fbm 이 0.5 근처면 변조 ≈ 0 → base 색 유지 (변조는 base 위 합성, 대체 아님).
     const base: [number, number, number] = [0.4, 0.5, 0.6];
-    // gas-bands 는 sin 밴드라 base 근처 지점이 명확 (latitude=0 + turb 작은 지점).
+    // ice-giant 는 sin 밴드라 base 근처 지점이 명확 (latitude=0 + turb 작은 지점).
     const out = surfaceColorMirror(
       base,
-      SurfaceType.GasBands,
+      SurfaceType.IceGiant,
       [1, 0, 0],
-      undefined,
-      SURFACE_BAND_PARAMS_BY_BODY.jupiter,
+      SURFACE_BAND_PARAMS_BY_BODY.saturn,
     );
     // latitude(y)=0 이면 sin(turb*count*π) ≈ 작음 → base 에 근접 (shade 미적용 미러).
     expect(Math.abs(out[0] - base[0])).toBeLessThan(0.35);
@@ -476,57 +441,6 @@ describe('#775 지구 대륙 mix — ocean ↔ land 색 분리 (ADR §A1.5 DoD 4
   // earth base = 청록 (ocean), land = 올리브-브라운. landMask 로 색조(hue) mix → "바다만" 회귀 해소.
   const EARTH_OCEAN: [number, number, number] = [0.23, 0.45, 0.6];
 
-  it('rocky 대륙 mix — ocean(landMask=0) 깊이 감쇠 + land(landMask=1) 밴드색 둘 다 존재 (#1197 갱신)', () => {
-    // Amendment 3 (#783) 후 land 색은 위도 의존 (biome 3밴드) + 고위도는 극관이 덮는다.
-    // 따라서 박제값 대조는 밴드가 확정되는 latJ 구간으로 조건화한다:
-    //  - ocean: 최심부 대역에서 baseColor 대비 상대 휘도 갭 ≥ OCEAN_DEPTH_MIN_GAP (#1197 D12 갱신)
-    //  - land(tropical): continents ≥ HI && latJ ≤ TEMPERATE_LO → BIOME_TROPICAL_RGB
-    //  - land(temperate): continents ≥ HI && TEMPERATE_HI ≤ latJ ≤ TUNDRA_LO → LAND_COLOR_RGB
-    //
-    // ⚠️ **D12 갱신 (#1197) — 삭제가 아니라 이관·교체다.** 종전 ocean 분기는 「continents ≤ LO 전
-    // 구간에서 ocean === baseColor **정확 일치**」를 요구했고 Amendment 7 이 그 계약을 의도적으로
-    // 깬다 (그 구간에 depth > 0 이 생긴다). 「해안 접점에서 정확히 baseColor」라는 원 계약의 **핵심**
-    // 은 사라지지 않고 아래 `oceanDepthMirror` 직접 호출 테스트 (U3/U4) 로 **이관**됐다 — 그쪽이
-    // 미러를 거치지 않아 `toBe(0)` 정확 비교가 가능하므로 오히려 강해졌다. 이 자리에는 원 계약이
-    // 못 재던 것 (깊이가 실제로 색을 바꾸는가) 을 넣는다.
-    let foundOceanDeep = false;
-    let foundTropical = false;
-    let foundTemperate = false;
-    const oceanBaseLum = luminance709(EARTH_OCEAN);
-    for (const p of spherePoints(4000)) {
-      const continents = fbmMirror(p[0] * 2.4, p[1] * 2.4, p[2] * 2.4);
-      const latJ = Math.abs(p[1]) + (continents - 0.5) * BIOME_LAT_JITTER;
-      const [r, g, b] = surfaceColorMirror(EARTH_OCEAN, SurfaceType.Rocky, p);
-      if (continents <= LAND_THRESHOLD_LO - OCEAN_DEPTH_RANGE && latJ <= ICE_LAT_LO) {
-        // 최심부 (절차 경로 depth = 1) — baseColor 대비 상대 휘도 갭이 하한 이상.
-        expect(1 - luminance709([r, g, b]) / oceanBaseLum).toBeGreaterThanOrEqual(
-          OCEAN_DEPTH_MIN_GAP,
-        );
-        // deep 이 여전히 파랗다 — verify:1119 화면 분류 `b < g` 가 deep 을 육지로 오분류하지 않는다.
-        expect(b).toBeGreaterThan(g);
-        expect(g).toBeGreaterThan(r);
-        foundOceanDeep = true;
-      }
-      if (continents >= LAND_THRESHOLD_HI) {
-        if (latJ <= BIOME_TEMPERATE_LO) {
-          expect(r).toBeCloseTo(BIOME_TROPICAL_RGB.r, 4);
-          expect(g).toBeCloseTo(BIOME_TROPICAL_RGB.g, 4);
-          expect(b).toBeCloseTo(BIOME_TROPICAL_RGB.b, 4);
-          foundTropical = true;
-        } else if (latJ >= BIOME_TEMPERATE_HI && latJ <= BIOME_TUNDRA_LO) {
-          expect(r).toBeCloseTo(LAND_COLOR_RGB.r, 4);
-          expect(g).toBeCloseTo(LAND_COLOR_RGB.g, 4);
-          expect(b).toBeCloseTo(LAND_COLOR_RGB.b, 4);
-          foundTemperate = true;
-        }
-      }
-    }
-    // 지구 표면에 깊은 바다 + 열대 대륙 + 온대 대륙이 모두 존재해야 (mix/밴드가 의미 있음).
-    expect(foundOceanDeep).toBe(true);
-    expect(foundTropical).toBe(true);
-    expect(foundTemperate).toBe(true);
-  });
-
   it('ocean 과 land 가 색조(hue) 다름 — "바다만 밝기 변조" 회귀 해소', () => {
     // ocean 청록 (B 우세) vs land 올리브-브라운 (R/G 우세) — B 채널 우세 관계 역전.
     expect(EARTH_OCEAN[2]).toBeGreaterThan(EARTH_OCEAN[0]); // ocean: B > R
@@ -551,9 +465,8 @@ describe('#775 지구 대륙 mix — ocean ↔ land 색 분리 (ADR §A1.5 DoD 4
 describe('Amendment 1 — 신규 미학 상수 SSoT (#69 drift 가드)', () => {
   it('soft terminator / 육지색 / 임계 박제값 (drift 시 시각 회귀)', () => {
     expect(SOFT_TERMINATOR_WIDTH).toBe(0.12);
-    // #783 튜닝: 올리브 (0.34,0.40,0.24) → 황토 (temperate 밴드 재문서화 — §A3.3 결정 3-b,
-    // DoD 2 적도>중위도 G-share 분리 마진 확보. SSoT 갱신 = 정상 경로).
-    expect(LAND_COLOR_RGB).toEqual({ r: 0.44, g: 0.38, b: 0.23 });
+    // #1522 — 위성 사진 색으로 바꿨다 (사용자 승인 2027-01-02).
+    expect(LAND_COLOR_RGB).toEqual({ r: 0.2, g: 0.235, b: 0.13 });
     expect(LAND_THRESHOLD_LO).toBe(0.48);
     expect(LAND_THRESHOLD_HI).toBe(0.62);
   });
@@ -625,75 +538,7 @@ describe('Amendment 2 (#782) — JS 미러 world normal 계약 (미러 식 불�
 // Amendment 3 (#783) — 지구 극관 + biome 위도 색 변화 (ADR §A3.3 결정 3·4 + §A3.5).
 // ═══════════════════════════════════════════════════════════════════════════════
 
-describe('#783 극관 — 극 위도 ice 수렴 (landMask 양극단 — continents 무관, §A3.3 결정 4 B)', () => {
-  const EARTH_OCEAN: [number, number, number] = [0.23, 0.45, 0.6];
-  // §A3.5 DoD 1 near-white 산식 (/255 → [0,1] 정규화): min(R,G,B) ≥ 140/255 && max−min ≤ 40/255.
-  const NEAR_WHITE_MIN = 140 / 255;
-  const NEAR_WHITE_SPREAD = 40 / 255;
-  const isNearWhite = (rgb: readonly [number, number, number]): boolean =>
-    Math.min(...rgb) >= NEAR_WHITE_MIN && Math.max(...rgb) - Math.min(...rgb) <= NEAR_WHITE_SPREAD;
-
-  it('정확한 남북극 (p = [0,±1,0]) 에서 near-white 수렴 — jitter 최악 경우 포함', () => {
-    // 극점 latRaw=1, latJ = 1 + (continents−0.5)×0.12 ∈ [0.94, 1.06] — iceMask ≥ smoothstep(0.84,0.92,0.94)
-    // = 1.0 (포화) 로 어느 continents 값이든 (ocean/land 무관) near-white 에 수렴한다.
-    for (const pole of [1, -1] as const) {
-      const out = surfaceColorMirror(EARTH_OCEAN, SurfaceType.Rocky, [0, pole, 0]);
-      expect(isNearWhite(out)).toBe(true);
-    }
-  });
-
-  it('근극 위도 (|sin lat| ≥ 0.995) 전 샘플 near-white — ocean/land(landMask 양극단) 모두', () => {
-    // 남북 각각 경도 스캔 — continents 값과 무관하게 (landMask 0/1 어느 쪽이든) 극관이 덮는다.
-    let north = 0;
-    let south = 0;
-    for (let i = 0; i < 64; i++) {
-      const th = (i / 64) * Math.PI * 2;
-      const rho = Math.sqrt(1 - 0.995 * 0.995);
-      for (const sign of [1, -1] as const) {
-        const p: [number, number, number] = [rho * Math.cos(th), sign * 0.995, rho * Math.sin(th)];
-        const out = surfaceColorMirror(EARTH_OCEAN, SurfaceType.Rocky, p);
-        expect(isNearWhite(out)).toBe(true);
-        if (sign > 0) north++;
-        else south++;
-      }
-    }
-    expect(north).toBeGreaterThan(0);
-    expect(south).toBeGreaterThan(0);
-  });
-
-  it('중·저위도 (latJ ≤ ICE_LAT_LO) 는 iceMask = 0 — 극관이 해안선 전이를 침범하지 않음 (Q2 합의)', () => {
-    for (const p of spherePoints(2000)) {
-      const continents = fbmMirror(p[0] * 2.4, p[1] * 2.4, p[2] * 2.4);
-      const latJ = Math.abs(p[1]) + (continents - 0.5) * BIOME_LAT_JITTER;
-      if (latJ > ICE_LAT_LO) continue;
-      expect(smoothstepMirror(ICE_LAT_LO, ICE_LAT_HI, latJ)).toBe(0);
-    }
-  });
-});
-
 describe('#783 biome — 적도 vs 중위도 G-share 순서 (§A3.5 DoD 2 단위축)', () => {
-  const EARTH_OCEAN: [number, number, number] = [0.23, 0.45, 0.6];
-  const gShare = (rgb: readonly [number, number, number]): number =>
-    rgb[1] / Math.max(rgb[0] + rgb[1] + rgb[2], 1e-6);
-
-  it('full-land 픽셀: 적도 밴드 (|sin lat| ≤ 0.15) 평균 G-share > 중위도 밴드 (0.4–0.65)', () => {
-    const eq: number[] = [];
-    const mid: number[] = [];
-    for (const p of spherePoints(6000)) {
-      const continents = fbmMirror(p[0] * 2.4, p[1] * 2.4, p[2] * 2.4);
-      if (continents < LAND_THRESHOLD_HI) continue; // full land 만 (해안 전이 배제)
-      const absY = Math.abs(p[1]);
-      const out = surfaceColorMirror(EARTH_OCEAN, SurfaceType.Rocky, p);
-      if (absY <= 0.15) eq.push(gShare(out));
-      else if (absY >= 0.4 && absY <= 0.65) mid.push(gShare(out));
-    }
-    // 통계 유의성 — 밴드당 표본 최소 확보 (스캔 커버리지 가드).
-    expect(eq.length).toBeGreaterThan(20);
-    expect(mid.length).toBeGreaterThan(20);
-    const mean = (a: number[]): number => a.reduce((s, v) => s + v, 0) / a.length;
-    expect(mean(eq)).toBeGreaterThan(mean(mid));
-  });
-
   it('색 상수 제약: G-share(BIOME_TROPICAL) > G-share(LAND_COLOR=temperate) (§A3.3 결정 3-b)', () => {
     const gs = (c: { r: number; g: number; b: number }): number => c.g / (c.r + c.g + c.b);
     expect(gs(BIOME_TROPICAL_RGB)).toBeGreaterThan(gs(LAND_COLOR_RGB));
@@ -706,80 +551,19 @@ describe('#783 anti-pattern — 신규 색 G ≥ min(R,B) (보라/마젠타 구�
       expect(c.g).toBeGreaterThanOrEqual(Math.min(c.r, c.b));
     }
   });
-
-  it('rocky 미러 전 표면 샘플 G ≥ min(R,B) 위배 0 (mix 결과 포함 — DoD 3 미러축)', () => {
-    const EARTH_OCEAN: [number, number, number] = [0.23, 0.45, 0.6];
-    let violations = 0;
-    for (const p of spherePoints(4000)) {
-      const [r, g, b] = surfaceColorMirror(EARTH_OCEAN, SurfaceType.Rocky, p);
-      if (g < Math.min(r, b) - 1e-6) violations++;
-    }
-    expect(violations).toBe(0);
-  });
 });
 
 describe('#783 상수 SSoT drift 가드 (#69 — 4중 SSoT: 상수/uniforms/바인딩/GLSL + 미러)', () => {
-  it('박제값 (sin-space 위도 임계 — 주석 각도 병기, drift 시 시각 회귀)', () => {
-    expect(BIOME_TROPICAL_RGB).toEqual({ r: 0.2, g: 0.38, b: 0.16 });
-    expect(BIOME_TUNDRA_RGB).toEqual({ r: 0.55, g: 0.56, b: 0.52 });
-    expect(ICE_COLOR_RGB).toEqual({ r: 0.93, g: 0.95, b: 0.96 });
-    expect(BIOME_TEMPERATE_LO).toBe(0.3);
-    expect(BIOME_TEMPERATE_HI).toBe(0.55);
-    expect(BIOME_TUNDRA_LO).toBe(0.72);
-    // #783 measurement-first 튜닝: 출발값 (TUNDRA_HI 0.88 / ICE 0.88·0.96) 은 ice ramp 가
-    // DoD 1 측정 밴드 (≥0.88) 전체와 겹쳐 실측 10.2% 미달 → 0.84/0.84·0.92 하향 (상수 주석 참조).
-    expect(BIOME_TUNDRA_HI).toBe(0.84);
-    expect(ICE_LAT_LO).toBe(0.84);
-    expect(ICE_LAT_HI).toBe(0.92);
-    expect(BIOME_LAT_JITTER).toBe(0.12);
+  it('박제값 (drift 시 시각 회귀 — #1522 사용자 승인 2027-01-02)', () => {
+    expect(BIOME_TROPICAL_RGB).toEqual({ r: 0.215, g: 0.255, b: 0.125 });
+    expect(BIOME_TUNDRA_RGB).toEqual({ r: 0.39, g: 0.365, b: 0.285 });
+    expect(ICE_COLOR_RGB).toEqual({ r: 0.86, g: 0.9, b: 0.95 });
   });
 
-  it('위도 임계 순서 — 밴드 겹침 없이 순차 (tropical → temperate → tundra → ice, Q2 합의)', () => {
-    expect(BIOME_TEMPERATE_LO).toBeGreaterThan(0);
-    expect(BIOME_TEMPERATE_LO).toBeLessThan(BIOME_TEMPERATE_HI);
-    expect(BIOME_TEMPERATE_HI).toBeLessThanOrEqual(BIOME_TUNDRA_LO);
-    expect(BIOME_TUNDRA_LO).toBeLessThan(BIOME_TUNDRA_HI);
-    // 툰드라→극관 연속 전이 (이슈 "툰드라→극관 연결") — TUNDRA_HI 가 ICE_LAT_LO 와 맞닿음.
-    expect(BIOME_TUNDRA_HI).toBeLessThanOrEqual(ICE_LAT_LO);
-    expect(ICE_LAT_LO).toBeLessThan(ICE_LAT_HI);
-    expect(ICE_LAT_HI).toBeLessThanOrEqual(1);
-    // jitter 진폭 (±0.06 요동) 이 밴드 폭을 넘지 않는 합리 범위.
-    expect(BIOME_LAT_JITTER).toBeGreaterThan(0);
-    expect(BIOME_LAT_JITTER).toBeLessThan(0.25);
-  });
-
-  it('GLSL fragment 에 biome/극관 uniform 10종 선언 존재 (미러와 동기)', () => {
+  it('GLSL fragment 에 biome/극관 색 uniform 3종 선언 존재 (미러와 동기)', () => {
     expect(PLANET_FRAGMENT_SHADER).toContain('uniform vec3 biomeTropicalColor');
     expect(PLANET_FRAGMENT_SHADER).toContain('uniform vec3 biomeTundraColor');
     expect(PLANET_FRAGMENT_SHADER).toContain('uniform vec3 iceColor');
-    expect(PLANET_FRAGMENT_SHADER).toContain('uniform float biomeTemperateLo');
-    expect(PLANET_FRAGMENT_SHADER).toContain('uniform float biomeTemperateHi');
-    expect(PLANET_FRAGMENT_SHADER).toContain('uniform float biomeTundraLo');
-    expect(PLANET_FRAGMENT_SHADER).toContain('uniform float biomeTundraHi');
-    expect(PLANET_FRAGMENT_SHADER).toContain('uniform float iceLatLo');
-    expect(PLANET_FRAGMENT_SHADER).toContain('uniform float iceLatHi');
-    expect(PLANET_FRAGMENT_SHADER).toContain('uniform float biomeLatJitter');
-  });
-
-  it('GLSL rocky 분기 식 계약 — §A3.3 결정 3 스케치 그대로 (fbm 신규 호출 0)', () => {
-    // 위도 파라미터 (sin-space) + 기존 continents 재사용 jitter.
-    expect(PLANET_FRAGMENT_SHADER).toContain('float latRaw = abs(p.y)');
-    expect(PLANET_FRAGMENT_SHADER).toContain('(continents - 0.5) * biomeLatJitter');
-    // 2 smoothstep 연쇄 biome mix → landMask mix → iceMask 최종 mix (합성 순서 계약).
-    expect(PLANET_FRAGMENT_SHADER).toContain(
-      'mix(biomeTropicalColor, landColor, smoothstep(biomeTemperateLo, biomeTemperateHi, latJ))',
-    );
-    expect(PLANET_FRAGMENT_SHADER).toContain(
-      'mix(landCol, biomeTundraColor, smoothstep(biomeTundraLo, biomeTundraHi, latJ))',
-    );
-    expect(PLANET_FRAGMENT_SHADER).toContain('smoothstep(iceLatLo, iceLatHi, latJ)');
-    expect(PLANET_FRAGMENT_SHADER).toContain('mix(col, iceColor, iceMask)');
-    // 핵심 예측 "noise +0" — rocky 분기의 fbm 호출은 continents 1회뿐 (결정 3-c 위반 가드).
-    const rockyBranch = PLANET_FRAGMENT_SHADER.slice(
-      PLANET_FRAGMENT_SHADER.indexOf('uSurfaceType == 0'),
-      PLANET_FRAGMENT_SHADER.indexOf('uSurfaceType == 1'),
-    );
-    expect((rockyBranch.match(/fbm\(/g) ?? []).length).toBe(1);
   });
 });
 
@@ -847,128 +631,71 @@ describe('Amendment 4 (#1119) — GLSL 마스크 배선 계약 (§A4.3 결정 3�
     expect(PLANET_FRAGMENT_SHADER).not.toMatch(/maskU\s*=\s*clamp\(/);
   });
 
-  it('텍스처 샘플이 분기 밖 무조건 1회 (§결정 7 — WGSL uniformity + Phase 0 측정 구성)', () => {
+  it('마스크 샘플이 분기 밖 무조건 1회 (§결정 7 — WGSL uniformity + Phase 0 측정 구성)', () => {
     const sampleIndex = PLANET_FRAGMENT_SHADER.indexOf('texture2D(uSurfaceMask');
     expect(sampleIndex).toBeGreaterThan(0);
     // 샘플은 정확히 1회.
-    expect((PLANET_FRAGMENT_SHADER.match(/texture2D\(/g) ?? []).length).toBe(1);
+    expect((PLANET_FRAGMENT_SHADER.match(/texture2D\(uSurfaceMask/g) ?? []).length).toBe(1);
     // 샘플 지점이 표면 타입 dispatch 체인(`else if`) 보다 **앞**에 있어야 한다.
-    const dispatchIndex = PLANET_FRAGMENT_SHADER.indexOf('} else if (uSurfaceType == 1)');
+    const dispatchIndex = PLANET_FRAGMENT_SHADER.indexOf('} else if (uSurfaceType == 4)');
     expect(dispatchIndex).toBeGreaterThan(0);
     expect(sampleIndex).toBeLessThan(dispatchIndex);
     // 샘플이 uMaskEnabled 분기 안에 들어가면 안 된다 (소스 전체에 그런 if 자체가 없어야 함).
     expect(PLANET_FRAGMENT_SHADER).not.toMatch(/if\s*\(\s*uMaskEnabled/);
   });
 
-  it('landMask = mix(절차, 마스크, uMaskEnabled) — 0 이면 Amendment 3 식으로 정확히 복귀', () => {
+  it('landMask = mix(절차, 마스크, uMaskEnabled) — 0 이면 절차 대륙으로 복귀', () => {
     expect(PLANET_FRAGMENT_SHADER).toContain(
       'float proceduralMask = smoothstep(landThresholdLo, landThresholdHi, continents)',
     );
     expect(PLANET_FRAGMENT_SHADER).toContain(
-      'float landMask = mix(proceduralMask, maskLand, uMaskEnabled)',
+      'float landMask = mix(proceduralMask, coastline, uMaskEnabled)',
     );
   });
 
-  it('fbm 총 호출 수 — 소스 전체에서 9회 (rocky 1 + desert 1 + gas 1 + ice-giant 1 + cratered 1 + volcanic 1 + icy 2 + 정의부 1)', () => {
-    // §결정 5 "noise 샘플 ±0" 불변식. 마스크 도입이 fbm 을 새로 부르면 이 수가 늘어난다.
-    // #1274 §A12.6 — ice-giant 분기 (4) 가 gas-bands 식 사본으로 1회를 더한다 (5 → 6). 한 draw 는
-    // 한 분기만 진입하므로 draw 당 호출 수는 불변이다 (U9 가 인자 문자열까지 박제).
-    // #1419 §5-4 — volcanic (5) 1회 · icy (6) 2회를 더한다 (6 → 9). 기존 분기의 draw 당 호출 수는 불변이다.
-    expect((PLANET_FRAGMENT_SHADER.match(/fbm\(/g) ?? []).length).toBe(9);
+  it('fbm 총 호출 수 — 소스 전체에서 22회 (정의부 1 포함)', () => {
+    // §결정 5 "noise 샘플 ±0" 불변식. 마스크 도입이 fbm 을 새로 부르면 이 수가 늘어난다. 한 draw 는 한 분기만
+    // 진입하므로 다른 타입의 draw 당 비용은 그대로다 (U9 가 공유 분기의 인자 문자열까지 박제).
+    const calls = {
+      definition: 1,
+      cratered: 1,
+      iceGiant: 1,
+      volcanic: 1,
+      icy: 2,
+      pluto: 3,
+      charon: 3,
+      // #1517
+      mars: 3,
+      jupiter: 4,
+      moon: 3,
+    };
+    const expected = Object.values(calls).reduce((a, b) => a + b, 0);
+    expect(expected).toBe(22);
+    // 지구 · 수성은 같은 값을 더 싸게 내는 `quickFbm` 을 쓴다 (#1522) — 대소문자로 갈린다.
+    expect((PLANET_FRAGMENT_SHADER.match(/\bfbm\(/g) ?? []).length).toBe(expected);
   });
 
   it('continents 는 rocky 전용 분기 안에서만 계산 (mars/jupiter/moon fragment 비용 불변)', () => {
     expect(PLANET_FRAGMENT_SHADER).toMatch(
-      /float continents = 0\.0;\s*\n\s*if \(uSurfaceType == 0\) \{\s*\n\s*continents = fbm\(p \* 2\.4\);\s*\n\s*\}/,
+      /float continents = 0\.0;\s*\n\s*if \(uSurfaceType == 0\) \{\s*\n\s*continents = quickFbm\(p \* 2\.4\);\s*\n\s*\}/,
     );
   });
 });
 
-describe('Amendment 4 (#1119) — JS 미러 마스크 경로 (§A4.4 핵심 예측 "uMaskEnabled=0 픽셀 동일")', () => {
-  const base: readonly [number, number, number] = [0.23, 0.45, 0.6];
-
-  it('mask 미전달 == enabled 0 == Amendment 3 결과 (부동소수 완전 일치)', () => {
-    for (const p of spherePoints(64)) {
-      const legacy = surfaceColorMirror(base, SurfaceType.Rocky, p);
-      const explicitOff = surfaceColorMirror(base, SurfaceType.Rocky, p, {
-        enabled: 0,
-        sample: 1,
-      });
-      expect(explicitOff).toEqual(legacy);
-    }
-  });
-
-  it('enabled=1 이면 마스크 샘플이 landMask 를 지배 (sample 0 = 바다 / 1 = 육지)', () => {
-    // 극관 밴드를 피하려고 저위도 점만 쓴다 (iceMask 가 색을 덮으면 비교가 무의미).
-    const equator = spherePoints(64).filter((p) => Math.abs(p[1]) < 0.2);
-    expect(equator.length).toBeGreaterThan(4);
-    // ⚠️ **D12 클래스 갱신 (#1197)** — 계약이 이 테스트도 깬다 (계약 D12 열거 2건 밖의 3번째다).
-    // 종전 ocean 분기는 `sample=0` 에서 「baseColor **정확 일치**」를 요구했는데 Amendment 7 이
-    // 그 지점에 depth > 0 을 넣는다. 삭제하지 않고, 이 테스트가 **원래 재던 축** (마스크 샘플이
-    // landMask 를 지배하는가) 을 그대로 유지하도록 술어만 「baseColor 파생 청록」으로 갱신한다.
-    let oceanLike = 0;
-    let landLike = 0;
-    for (const p of equator) {
-      const ocean = surfaceColorMirror(base, SurfaceType.Rocky, p, { enabled: 1, sample: 0 });
-      const land = surfaceColorMirror(base, SurfaceType.Rocky, p, { enabled: 1, sample: 1 });
-      // sample=0 → ocean 은 baseColor **파생** (성분별 감쇠 계수 ∈ (0,1] 곱) — 색은 여전히 청록
-      // (B > G) 이고 각 성분이 baseColor 를 넘지 않는다.
-      const derived =
-        ocean[2] > ocean[1] && ocean[0] <= base[0] + 1e-9 && ocean[2] <= base[2] + 1e-9;
-      if (derived) oceanLike++;
-      // sample=1 → 육지색이므로 B < G (바다 청록의 반대).
-      if (land[2] < land[1]) landLike++;
-    }
-    expect(oceanLike).toBe(equator.length);
-    expect(landLike).toBe(equator.length);
-  });
-
-  it('마스크 경로도 보라/마젠타 0 (R>G && B>G 동시 우세 부재 — §A3.5 DoD 3 유지)', () => {
-    let violations = 0;
-    for (const p of spherePoints(200)) {
-      for (const sample of [0, 0.25, 0.5, 0.75, 1]) {
-        const [r, g, b] = surfaceColorMirror(base, SurfaceType.Rocky, p, { enabled: 1, sample });
-        if (r > g && b > g) violations++;
-      }
-    }
-    expect(violations).toBe(0);
-  });
-
-  it('비-rocky 타입은 mask 인자를 무시한다 (분기 격리 — 비-rocky body 픽셀 불변)', () => {
-    // #1274 §A12.9 — 타입 목록을 하드코딩하지 않고 enum 에서 Rocky 를 뺀 집합으로 (drift 0).
-    // #1419 — 패턴 타입 (volcanic · icy) 은 미러 범위 밖이라 throw 한다 (아래 별도 단언) — 여기서 뺀다.
-    const nonRocky = Object.values(SurfaceType).filter(
-      (v): v is SurfaceType =>
-        typeof v === 'number' && v !== SurfaceType.Rocky && !PATTERN_SURFACE_TYPES.has(v),
-    );
-    for (const type of PATTERN_SURFACE_TYPES) {
-      expect(() => surfaceColorMirror(base, type, [0, 1, 0])).toThrow(/미러 범위 밖/);
-    }
-    expect(nonRocky.length).toBeGreaterThan(0);
-    for (const type of nonRocky) {
-      // #1274 — 밴드 타입은 파라미터 필수. 그 타입으로 등록된 첫 body 의 행을 쓴다.
-      const bodyOfType = Object.keys(SURFACE_TYPE_BY_BODY).find(
-        (id) => SURFACE_TYPE_BY_BODY[id] === type,
-      );
-      const bands =
-        BAND_SURFACE_TYPES.has(type) && bodyOfType !== undefined
-          ? SURFACE_BAND_PARAMS_BY_BODY[bodyOfType]
-          : undefined;
-      for (const p of spherePoints(32)) {
-        expect(surfaceColorMirror(base, type, p, { enabled: 1, sample: 1 }, bands)).toEqual(
-          surfaceColorMirror(base, type, p, undefined, bands),
-        );
-      }
+describe('surfaceColorMirror — 미러가 없는 타입은 조용히 단색을 돌려주지 않고 던진다', () => {
+  it('지구 · 패턴 · 고유 지형 타입', () => {
+    // #1522 — 지구의 미러를 뺐다 (지역 지도는 텍스처라 JS 로 옮긴 식이 화면과 갈라진다).
+    const outOfMirror = [SurfaceType.Rocky, ...PATTERN_SURFACE_TYPES, ...LANDFORM_SURFACE_TYPES];
+    expect(outOfMirror.length).toBeGreaterThan(1);
+    for (const type of outOfMirror) {
+      expect(() => surfaceColorMirror([0.23, 0.45, 0.6], type, [0, 1, 0])).toThrow(/미러 범위 밖/);
     }
   });
 });
 
 describe('Amendment 7 (#1197) — 바다 깊이 색 상수 SSoT (#69 drift 가드 — U1/U2)', () => {
   it('U1 — 박제값 (drift 시 시각 회귀)', () => {
-    expect(DEEP_OCEAN_FACTOR).toEqual({ r: 0.35, g: 0.45, b: 0.62 });
-    expect(OCEAN_DEPTH_EDGE_HI).toBe(0.68);
-    expect(OCEAN_DEPTH_RANGE).toBe(0.32);
-    expect(OCEAN_DEPTH_MIN_GAP).toBe(0.4);
+    expect(DEEP_OCEAN_FACTOR).toEqual({ r: 0.11, g: 0.198, b: 0.365 });
   });
 
   it('U2 — DEEP_OCEAN_FACTOR 제약 4종 (§A7.3 결정 3)', () => {
@@ -987,80 +714,6 @@ describe('Amendment 7 (#1197) — 바다 깊이 색 상수 SSoT (#69 drift 가�
     // ④ b > r — 색조 이동이 실재한다 (#775 「순수 스칼라 어둡게」 회귀 차단, architect 추가).
     expect(b).toBeGreaterThan(r);
   });
-
-  it('OCEAN_DEPTH_RANGE < LAND_THRESHOLD_LO (절차 경로 edge 반전 부재 + 양끝 갭 확보)', () => {
-    // 절차 경로 edges = (LO − RANGE, LO) = (0.16, 0.48). RANGE < LO 라 continents = 0 에서
-    // depth 가 1 에 도달한다 (D4 양끝 갭). 동시에 edge0 < edge1 이라 smoothstep 이 well-defined.
-    expect(OCEAN_DEPTH_RANGE).toBeLessThan(LAND_THRESHOLD_LO);
-    expect(OCEAN_DEPTH_RANGE).toBeGreaterThan(0);
-    // 마스크 경로 edges = (EDGE_HI − RANGE, EDGE_HI) 도 같은 조건.
-    expect(OCEAN_DEPTH_EDGE_HI - OCEAN_DEPTH_RANGE).toBeGreaterThanOrEqual(0);
-  });
-});
-
-describe('Amendment 7 (#1197) — oceanDepthMirror 계약 (D3/D4 — 미러 직접 호출)', () => {
-  it('U3 — 절차 경로 해안 접점 depth 정확히 0 (D3)', () => {
-    // uMaskEnabled = 0 → 앵커 = LAND_THRESHOLD_LO. continents == LO 는 램프 상단이라 depth = 0.
-    expect(oceanDepthMirror(LAND_THRESHOLD_LO, 0, 0)).toBe(0);
-    // 램프 위쪽 (육지 방향) 도 0 (clamp).
-    expect(oceanDepthMirror(LAND_THRESHOLD_HI, 0, 0)).toBe(0);
-  });
-
-  it('U4 — 마스크 경로 해안 접점 (landMask = 1) depth 정확히 0 — 임의 continents 8종 (D3)', () => {
-    // 결정 2 의 해안 감쇠 `*= (1 - landMask)` 가 마스크 경로에서 D3 을 기하학적으로 참으로 만든다.
-    for (const c of [0, 0.1, 0.2, 0.3, 0.36, 0.5, 0.68, 1]) {
-      expect(oceanDepthMirror(c, 1, 1)).toBe(0);
-    }
-  });
-
-  it('U5 — 해안 감쇠 실재: landMask 가 클수록 depth 가 작다 (결정 2)', () => {
-    expect(oceanDepthMirror(0.3, 0.5, 1)).toBeLessThan(oceanDepthMirror(0.3, 0, 1));
-  });
-
-  it('경로별 앵커 분리 — 같은 continents 에서 마스크 경로 depth 가 절차 경로보다 크다 (결정 1)', () => {
-    // 마스크 경로 앵커 (0.68) 가 절차 경로 앵커 (0.48) 보다 높아 램프가 오른쪽으로 밀린다.
-    // 이 분리가 없으면 M2 (실제 바다의 59.78% 가 depth 0) 로 신호가 붕괴한다.
-    for (const c of [0.36, 0.45, 0.5, 0.6]) {
-      expect(oceanDepthMirror(c, 0, 1)).toBeGreaterThan(oceanDepthMirror(c, 0, 0));
-    }
-  });
-
-  it('U6 — continents LO → 0 9단계 단조 비증가 + 양끝 상대 휘도 갭 ≥ OCEAN_DEPTH_MIN_GAP (D4)', () => {
-    const base: readonly [number, number, number] = [0.2314, 0.4784, 0.7098]; // earth #3B7AB5
-    const lums: number[] = [];
-    const STEPS = 9;
-    for (let i = 0; i < STEPS; i++) {
-      const c = LAND_THRESHOLD_LO * (1 - i / (STEPS - 1)); // LO → 0
-      const depth = oceanDepthMirror(c, 0, 0);
-      const rgb: [number, number, number] = [
-        base[0] * (1 + (DEEP_OCEAN_FACTOR.r - 1) * depth),
-        base[1] * (1 + (DEEP_OCEAN_FACTOR.g - 1) * depth),
-        base[2] * (1 + (DEEP_OCEAN_FACTOR.b - 1) * depth),
-      ];
-      lums.push(luminance709(rgb));
-    }
-    expect(lums).toHaveLength(STEPS);
-    for (let i = 1; i < STEPS; i++) {
-      const prev = lums[i - 1] as number;
-      const cur = lums[i] as number;
-      expect(cur).toBeLessThanOrEqual(prev);
-    }
-    const first = lums[0] as number;
-    const last = lums[STEPS - 1] as number;
-    expect(1 - last / first).toBeGreaterThanOrEqual(OCEAN_DEPTH_MIN_GAP);
-  });
-
-  it('depth 는 항상 [0,1] (clamp — 곱 감쇠가 색역을 벗어나지 않는 전제)', () => {
-    for (const enabled of [0, 1]) {
-      for (const c of [-1, 0, 0.16, 0.36, 0.5, 0.68, 1, 2]) {
-        for (const lm of [0, 0.5, 1]) {
-          const d = oceanDepthMirror(c, lm, enabled);
-          expect(d).toBeGreaterThanOrEqual(0);
-          expect(d).toBeLessThanOrEqual(1);
-        }
-      }
-    }
-  });
 });
 
 /**
@@ -1074,64 +727,40 @@ const FRAGMENT_CODE_ONLY = PLANET_FRAGMENT_SHADER.split('\n')
   .join('\n');
 
 describe('Amendment 7 (#1197) — GLSL 배선 계약 (U7/U8/U9 구조 변이 차단)', () => {
-  it('U7 — 깊이 식 3줄 + uniform 선언이 박제 그대로', () => {
-    expect(PLANET_FRAGMENT_SHADER).toContain(
-      'float depthEdgeHi = mix(landThresholdLo, oceanDepthEdgeHi, uMaskEnabled)',
-    );
-    expect(PLANET_FRAGMENT_SHADER).toContain(
-      'float oceanDepth = 1.0 - smoothstep(depthEdgeHi - oceanDepthRange, depthEdgeHi, continents)',
-    );
-    expect(PLANET_FRAGMENT_SHADER).toContain('oceanDepth *= 1.0 - landMask');
-    expect(PLANET_FRAGMENT_SHADER).toContain(
+  it('U7 — 바다색의 소스는 baseColor 하나고 깊이 감쇠를 곱한다', () => {
+    expect(FRAGMENT_CODE_ONLY).toContain(
       'vec3 oceanCol = baseColor * mix(vec3(1.0), deepOceanFactor, oceanDepth)',
     );
-    expect(PLANET_FRAGMENT_SHADER).toContain('mix(oceanCol, landCol, landMask)');
-    expect(PLANET_FRAGMENT_SHADER).toContain('uniform vec3 deepOceanFactor');
-    expect(PLANET_FRAGMENT_SHADER).toContain('uniform float oceanDepthEdgeHi');
-    expect(PLANET_FRAGMENT_SHADER).toContain('uniform float oceanDepthRange');
-    // M4 — 스케치의 감소 edge 형 (edge0 >= edge1, GLSL 명세상 undefined) 은 쓰지 않는다.
-    // 주석이 그 형태를 **인용** 하므로 실행 코드 사본으로 잰다 (raw 소스면 주석이 자기 자신을 매칭).
-    expect(FRAGMENT_CODE_ONLY).not.toContain('smoothstep(landThresholdLo, 0.0');
-    // 양성 대조 — 사본이 실제로 코드를 담고 있다 (빈 문자열 상대의 공허한 통과 차단).
-    expect(FRAGMENT_CODE_ONLY).toContain(
-      'smoothstep(landThresholdLo, landThresholdHi, continents)',
-    );
+    expect(FRAGMENT_CODE_ONLY).toContain('mix(oceanCol, landCol, landMask)');
+    expect(FRAGMENT_CODE_ONLY).toContain('uniform vec3 deepOceanFactor');
   });
 
   it('U8 — iceMask mix 가 rocky 분기의 **마지막** mix (신규 mix 가 뒤로 끼어들지 않음 — D8)', () => {
-    const iceIdx = FRAGMENT_CODE_ONLY.indexOf('col = mix(col, iceColor, iceMask)');
+    const iceIdx = FRAGMENT_CODE_ONLY.indexOf(
+      'col = mix(col, iceColor * (1.0 + fine * 0.18), iceMask)',
+    );
     expect(iceIdx).toBeGreaterThan(0);
-    // 깊이 mix 3종은 전부 iceMask mix **앞**에 있어야 한다.
+    // 바다 · 육지 mix 는 전부 iceMask mix **앞**에 있어야 한다.
     for (const marker of [
-      'float depthEdgeHi = mix(',
       'vec3 oceanCol = baseColor * mix(',
       'col = mix(oceanCol, landCol, landMask)',
     ]) {
       expect(FRAGMENT_CODE_ONLY.indexOf(marker)).toBeLessThan(iceIdx);
     }
-    // rocky 분기 종료 (desert dispatch) 까지 남은 구간에 col 재대입이 없어야 한다.
-    const dispatchIdx = FRAGMENT_CODE_ONLY.indexOf('} else if (uSurfaceType == 1)');
+    // rocky 분기 종료 (다음 dispatch) 까지 남은 구간에 col 재대입이 없어야 한다.
+    const dispatchIdx = FRAGMENT_CODE_ONLY.indexOf('} else if (uSurfaceType == 4)');
     expect(dispatchIdx).toBeGreaterThan(iceIdx);
     const tail = FRAGMENT_CODE_ONLY.slice(
-      iceIdx + 'col = mix(col, iceColor, iceMask)'.length,
+      iceIdx + 'col = mix(col, iceColor * (1.0 + fine * 0.18), iceMask)'.length,
       dispatchIdx,
     );
     expect(tail).not.toContain('col =');
   });
 
-  it('U9 — 신규 noise/텍스처 샘플 0: fbm 인자 문자열까지 박제 + texture2D 1회 (D11)', () => {
-    // 계수가 아니라 **호출 인자 문자열까지** 박제한다 (계수만 세면 인자 교체를 못 잡는다).
-    for (const call of ['fbm(p * 2.4)', 'fbm(p * 3.6)', 'fbm(p * 5.0)']) {
-      const hits = PLANET_FRAGMENT_SHADER.split(call).length - 1;
-      expect(hits).toBe(1);
+  it('U9 — 공유 분기의 fbm 인자 · 마스크 샘플은 그대로다 (D11)', () => {
+    for (const call of ['quickFbm(p * 2.4)', '(fbm(p * 4.0)', '(fbm(p * 5.0)']) {
+      expect(PLANET_FRAGMENT_SHADER.split(call).length - 1, call).toBe(1);
     }
-    // #1274 §A12.6 — `fbm(p * 4.0)` 은 gas-bands (2) · ice-giant (4) 두 분기에 1회씩 = 2. 한 draw 는
-    // 한 분기만 진입하므로 draw 당 fbm 호출은 그대로 1회다 (분기 4 = 분기 2 식의 사본, §A12.5).
-    expect(PLANET_FRAGMENT_SHADER.split('fbm(p * 4.0)').length - 1).toBe(2);
-    // 정의부 1 + 호출 5 = 6 (Amendment 4 의 5 + ice-giant 분기 1) + #1419 volcanic 1 · icy 2 = 9.
-    // 신규 3회는 패턴 분기 안에만 있다 — 인자 문자열은 #1419 테스트 (procedural-planet-surface-catalog) 가 박제.
-    expect((PLANET_FRAGMENT_SHADER.match(/fbm\(/g) ?? []).length).toBe(9);
-    expect((PLANET_FRAGMENT_SHADER.match(/texture2D\(/g) ?? []).length).toBe(1);
     expect(PLANET_FRAGMENT_SHADER).toContain('texture2D(uSurfaceMask, vec2(maskU, maskV))');
   });
 });
@@ -1178,7 +807,7 @@ describe('Amendment 8 (#1202) — rim GLSL 배선 계약 (D1/D5, ADR §A8.4·A8.
     const rockyOccurrences = FRAGMENT_CODE_ONLY.split('if (uSurfaceType == 0) {').length - 1;
     expect(rockyOccurrences).toBe(2);
     const rockyIdx = FRAGMENT_CODE_ONLY.lastIndexOf('if (uSurfaceType == 0) {');
-    const dispatchIdx = FRAGMENT_CODE_ONLY.indexOf('} else if (uSurfaceType == 1)');
+    const dispatchIdx = FRAGMENT_CODE_ONLY.indexOf('} else if (uSurfaceType == 4)');
     const rimCalcIdx = FRAGMENT_CODE_ONLY.indexOf('rim = rimStrength * rimFall * rimLight');
     const compositeIdx = FRAGMENT_CODE_ONLY.indexOf('col += rimColor * rim');
     expect(rockyIdx).toBeGreaterThan(0);
@@ -1219,11 +848,11 @@ describe('Amendment 8 (#1202) — rim GLSL 배선 계약 (D1/D5, ADR §A8.4·A8.
     }
   });
 
-  it('U14 — rim 은 신규 noise/텍스처 샘플을 쓰지 않는다 (D5 — U9 총계 불변의 국소 근거)', () => {
-    const rockyStart = FRAGMENT_CODE_ONLY.indexOf('vec3 viewDir = normalize(cameraPosition');
+  it('U14 — rim 은 신규 noise/텍스처 샘플을 쓰지 않는다 (D5)', () => {
+    const rockyStart = FRAGMENT_CODE_ONLY.indexOf('float rimGeom');
     const rimBlock = FRAGMENT_CODE_ONLY.slice(
       rockyStart,
-      FRAGMENT_CODE_ONLY.indexOf('} else if (uSurfaceType == 1)'),
+      FRAGMENT_CODE_ONLY.indexOf('} else if (uSurfaceType == 4)'),
     );
     expect(rimBlock.length).toBeGreaterThan(0);
     expect(rimBlock).not.toContain('fbm(');
@@ -1236,7 +865,7 @@ describe('Amendment 8 (#1202) — rim GLSL 배선 계약 (D1/D5, ADR §A8.4·A8.
 describe('Amendment 8 (#1202) — rim 미학 상수 SSoT + 정의역 불변식 (#69 drift 가드)', () => {
   it('U15 — 박제값 (drift 시 시각 회귀 — 값 변경 시 verify:1202 재측정 의무)', () => {
     expect(RIM_COLOR_RGB).toEqual({ r: 0.35, g: 0.55, b: 1.0 });
-    expect(RIM_STRENGTH).toBe(0.35); // #1445 — 0.5 에서 낮춤 (노출에 맞춤)
+    expect(RIM_STRENGTH).toBe(0.525);
     expect(RIM_FALLOFF).toBe(3.0);
     expect(RIM_NDL_LO).toBe(-0.25);
     expect(RIM_NDL_HI).toBe(0.15);

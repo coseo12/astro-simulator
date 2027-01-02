@@ -101,36 +101,43 @@ const MIN_DAY_LIT_LUM = 0.15;
 /** `browser-verify-1202-atmosphere-rim.mjs` `MIN_PHASE_ALPHA_DEG` 와 정의·값 동일 (측정 불가 4). */
 const MIN_PHASE_ALPHA_DEG = 10;
 
-// ── 임계 — 계약 도출 규칙: D1 승인 파라미터 (g1) baseline ÷ 3 (§A8.8 · §A10.11 1/3 관례) ─────────
+// ── 임계 — 계약 도출 규칙: 승인된 모습의 baseline ÷ 3 (§A8.8 · §A10.11 1/3 관례) ─────────
+// #1522 (사용자 승인 2027-01-02) 에서 T_NIGHT · T_DARK · K_OCC · NI_land · NI_sea 를 같은 규칙으로 다시 구했다.
+// 불빛이 도시에만 모여 NI 평균 기여가 `0.02187 → 0.003932` 로 줄었다. 그만큼 밝기 쪽 검사는 느슨해졌다.
+// 측정 조건: 로컬 swiftshader (`SWIFTSHADER=1`) · 1280×720 · `next dev` · JD 2451808.0 · core = `1c0632c3` 빌드 · 3 회 동일.
+// 아래 g1 측정 기록은 바꾸지 않은 세 값 (NI · DI · 구름 낀 육지) 의 근거로 남긴다.
 // baseline [실측]: D1 승인 파라미터 g1 (#1226 코멘트 5663330554) · headless chromium `--use-angle=swiftshader`
 // (`SWIFTSHADER=1`) · 1280×720 · `next dev` · `packages/core` = `e39b6d9` (#1228 fix 포함) 빌드 · JD 2451808.0 ·
 // DOM 숨김 · `MODE=profile` **5회 — 다섯 실행이 아래 판정량 전 항목에서 동일 (산포 `0`)**. **로컬** swiftshader 에
 // 한한다 — CI 렌더러 (GitHub Actions ubuntu headless) 와의 동일성은 미확인이다 (`verify:1215` 는 소수 4~5 자리
 // 차이를 실측했다). 원자료: `docs/reports/1226-night-lights/phase2/baseline/`.
 // `null` 로 되돌리면 MODE=profile 외에서 fail-closed (throw → exit 1).
-/** D2 · D7 (1) 하한 = baseline NI 평균 기여 `0.02187` ÷ 3. 비교: mid 정착 쌍 `0.021659` (D7 (1) 여유 2.97배). */
-const T_NIGHT = 0.00729;
-/** D4 하한 = baseline NI_land 불빛 ON/OFF 변화 없는 비율 `0.8404` ÷ 3 = `0.280133`. */
-const T_DARK = 0.28013;
+/** D2 · D7 (1) 하한 = baseline NI 평균 기여 `0.003932` ÷ 3. 비교: mid 정착 쌍 `0.003299`. */
+const T_NIGHT = 0.00131;
+/** D4 하한 = baseline NI_land 불빛 ON/OFF 변화 없는 비율 `0.594694` ÷ 3 = `0.198231`. */
+const T_DARK = 0.19823;
 /**
- * D6 = baseline 감쇠율 `(1 − R_baseline)` ÷ 3. `R_baseline = 0.026925 / 0.038502 = 0.699314` → `0.300686 / 3
- * = 0.100229`. 판정 `R ≤ 1 − K_OCC = 0.89977`.
+ * D6 = baseline 감쇠율 `(1 − R_baseline)` ÷ 3. `R_baseline = 0.755127` → `0.244873 / 3 = 0.081624`.
+ * 판정 `R ≤ 1 − K_OCC = 0.91838`.
  */
-const K_OCC = 0.10023;
+const K_OCC = 0.08162;
 /** 측정 불가 2 — ⌊baseline NI N `7225` ÷ 3⌋. rotate ON 쌍 NI `5740` 도 이 하한 위다. */
 const MIN_EXPECTED_NIGHT = 2408;
 /** 측정 불가 2 — ⌊baseline DI N `7225` ÷ 3⌋. */
 const MIN_EXPECTED_DAY = 2408;
-/** 측정 불가 2 (D2 · D4 · D6) — ⌊baseline NI_land N `4104` ÷ 3⌋. */
-const MIN_EXPECTED_NIGHT_LAND = 1368;
-/** 측정 불가 2 (D5) — ⌊baseline NI_sea N `3121` ÷ 3⌋. */
-const MIN_EXPECTED_NIGHT_SEA = 1040;
+/** 측정 불가 2 (D2 · D4 · D6) — ⌊baseline NI_land N `3807` ÷ 3⌋. */
+const MIN_EXPECTED_NIGHT_LAND = 1269;
+/** 측정 불가 2 (D5) — ⌊baseline NI_sea N `3417` ÷ 3⌋. */
+const MIN_EXPECTED_NIGHT_SEA = 1139;
 /** 측정 불가 7 (D6 양성 대조 — §A11.10 보강 2) — ⌊baseline NI_land P4≠P2 `2083` ÷ 3⌋. */
 const MIN_EXPECTED_CLOUDED_LAND = 694;
 
 // ── 게이트 맵 주입 (§A11 공통 레시피 — `docs/reports/1226-night-lights/README.md`) ──────────────
 const GATE_AMBIENT = 1;
-/** 증폭 게이트 맵 — `R > 0` ⇔ `landMask · (1 − iceMask) ≥ 약 0.5/255²` (§A11.10). */
+/**
+ * 증폭 게이트 맵 — `R > 0` ⇔ `landMask · (1 − iceMask) · (육지 색의 R) ≥ 약 0.5/255²` (§A11.10).
+ * #1522 부터 숲 · 초원 · 모래 색이 셰이더에 적혀 있어 육지의 R 이 1 이 아니다 (숲 0.09). 육지와 바다를 가르는 데는 충분하다.
+ */
 const GATE_AMBIENT_AMPLIFIED = 255;
 const gateFloats = (amb) => [
   ['sunIntensity', 0],

@@ -136,14 +136,14 @@ const DISK_SAMPLE_RADIUS = 0.95;
 
 const SURFACE_BODIES = [
   { id: 'earth', type: 'rocky' },
-  { id: 'mars', type: 'desert' },
-  { id: 'jupiter', type: 'gas-bands' },
-  { id: 'moon', type: 'cratered' },
+  { id: 'mars', type: 'mars' },
+  { id: 'jupiter', type: 'jupiter' },
+  { id: 'moon', type: 'moon' },
   // #1274 D4 — 얼음 거성 (ADR 756 Amendment 12). 판정식 · HF_ENTROPY_MARGIN 무변경 (새 임계 0).
   { id: 'uranus', type: 'ice-giant' },
   { id: 'neptune', type: 'ice-giant' },
   // #1419 — 지구 밖 6 body (ADR 20261030-1419 §6). 판정식 · HF_ENTROPY_MARGIN 무변경 (새 임계 0).
-  { id: 'mercury', type: 'cratered' },
+  { id: 'mercury', type: 'mercury' },
   { id: 'callisto', type: 'cratered' },
   { id: 'ganymede', type: 'cratered' },
   { id: 'io', type: 'volcanic' },

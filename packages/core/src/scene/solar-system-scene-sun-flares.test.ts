@@ -130,15 +130,28 @@ describe('#1428 PR2 — 태양 플레어 장면 통합', () => {
     expect(u._vectors4Arrays.flareParams).toEqual(want.params);
   });
 
-  it('플레어 끔 (미지정) · 흑점 켬: flareCount 0 · 흑점 uniform 은 흑점 단독 기록기와 같다', () => {
+  it('플레어 끔 (미지정) · 흑점 켬: flareCount 0 · 흑점 uniform 은 흑점 단독 기록기 중 카메라에 보이는 것이다', () => {
     const f = makeScene({ sunspots: true });
     f.handles.updateAt(JD_FLARES);
     const u = sunUniforms(f);
     const spots = new Array<number>(4 * SUNSPOT_MAX).fill(0);
     const n = writeSunspotUniforms(JD_FLARES, spots);
     expect(u._floats.flareCount).toBe(0);
-    expect(u._floats.spotCount).toBe(n);
-    expect(u._vectors4Arrays.spots).toEqual(spots);
+    // #1519 — 뒷면 흑점은 올리지 않는다. 카메라를 향한 반구의 흑점은 모두 있어야 한다.
+    const at = (list: number[], i: number) => list.slice(4 * i, 4 * i + 4);
+    const uploaded = u._vectors4Arrays.spots!;
+    const count = u._floats.spotCount!;
+    const keys = Array.from({ length: count }, (_, i) => at(uploaded, i).join());
+    const all = Array.from({ length: n }, (_, i) => at(spots, i));
+    expect(all.map((spot) => spot.join()).filter((key) => keys.includes(key))).toEqual(keys);
+    const view = f.scene
+      .activeCamera!.globalPosition.subtract(f.scene.getMeshByName('sun')!.position)
+      .normalize();
+    const facing = all.filter((v) => v[0]! * view.x + v[1]! * view.y + v[2]! * view.z > 0);
+    for (const spot of facing) expect(keys).toContain(spot.join());
+    expect(facing.length).toBeGreaterThan(0);
+    expect(count).toBeLessThan(n);
+    expect(uploaded.slice(4 * count).every((v) => v === 0)).toBe(true);
     expect(u._vectors4Arrays.flareParams!.every((v) => v === 0)).toBe(true);
   });
 
@@ -151,6 +164,43 @@ describe('#1428 PR2 — 태양 플레어 장면 통합', () => {
     expect(sunUniforms(f)._vectors4Arrays.flareParams).toEqual(expectedFlares(JD_FLARES).params);
     f.handles.setFlaresVisible(false);
     expect(sunUniforms(f)._floats.flareCount).toBe(0);
+  });
+
+  it('#1519 — 1초에 1달이면 활동 영역만 꺼지고 흑점은 남는다. 느려지면 돌아온다', () => {
+    const f = makeScene({ sunspots: true });
+    const clock = { jd: JD_FLARES, ms: 1000 };
+    play(f, clock, 5, 1);
+    expect(sunUniforms(f)._floats.activityVisibility).toBe(1);
+    play(f, clock, 30, 1);
+    expect(sunUniforms(f)._floats.activityVisibility).toBe(0);
+    expect(sunUniforms(f)._floats.spotVisibility).toBe(1);
+    play(f, clock, 0, 1);
+    expect(sunUniforms(f)._floats.activityVisibility).toBe(1);
+  });
+
+  it('#1519 — 정지한 채 위 · 아래에서 시점을 한 바퀴씩 돌리면 보이는 흑점과 개수가 따라 바뀐다', () => {
+    const f = makeScene({ sunspots: true });
+    f.handles.updateAt(JD_FLARES);
+    const camera = f.scene.activeCamera as ArcRotateCamera;
+    const seen = new Set<string>();
+    const counts = new Set<number>();
+    for (let k = 0; k < 16; k++) {
+      camera.alpha = (k * Math.PI) / 4;
+      // 한 높이에서만 돌면 반대쪽 극 가까이의 흑점은 지평선 너머에 남는다.
+      camera.beta = k < 8 ? Math.PI / 3 : (2 * Math.PI) / 3;
+      camera.getViewMatrix(true);
+      f.handles.runFramePass();
+      const u = sunUniforms(f);
+      const spots = Array.from({ length: SUNSPOT_MAX }, (_, i) =>
+        u._vectors4Arrays.spots!.slice(4 * i, 4 * i + 4),
+      ).filter((spot) => spot[3]! > 0);
+      expect(u._floats.spotCount).toBe(spots.length);
+      counts.add(spots.length);
+      for (const spot of spots) seen.add(spot.join());
+    }
+    expect(counts.size).toBeGreaterThan(1);
+    const all = new Array<number>(4 * SUNSPOT_MAX).fill(0);
+    expect(seen.size).toBe(writeSunspotUniforms(JD_FLARES, all));
   });
 
   it('결정 3 — 플레어 감쇠: 1h 재생 가시도 1 · 1d 재생 0 · 일시정지 1 복귀 (흑점 가시도는 1d 에서 1)', () => {

@@ -4,15 +4,15 @@
  *  1. 생성기 — 결정성 (골든 값) · 진입부 jd 가드 · 차등 자전 (흑점과 같은 `ω`) · 자정 경계 연속 (lookback) · 상한 여유.
  *  2. envelope — 모든 밝기 전이 ≥ 0.5 일 (감쇠 계수 `c = 1` 의 근거 — 결정 3).
  *  3. 기하 — 고정 크기 버퍼 · 비활성 슬롯 퇴화 (밝기 0 · 면적 0) · 발자국 · 꼭대기 반경.
- *  4. 리본 측 방향 미러 — 평행 입력에서 유한값 (§교차검증 합의 1).
- *  5. GLSL 정적 계약 — switch 부재 · 시간 uniform 부재 · `gl_FragDepth` 기록 · 선언 일관성 · varying 쌍 (§교차검증 이견 3).
- *  6. D2 표본 — 1900~2100 · 7.3 일 간격에서 기본 카메라 기준 꼭대기가 림 밖인 홍염이 1 개 이상인 표본 비율 (기록용 — 새 임계 0).
+ *  4. GLSL 정적 계약 — switch 부재 · 시간 uniform 부재 · `gl_FragDepth` 기록 · 선언 일관성 · varying 쌍 (§교차검증 이견 3).
+ *  5. D2 표본 — 1900~2100 · 7.3 일 간격에서 기본 카메라 기준 꼭대기가 림 밖인 홍염이 1 개 이상인 표본 비율 (기록용 — 새 임계 0).
  */
 import { describe, expect, it } from 'vitest';
 import { J2000_JD } from '@astro-simulator/shared';
 import { LOG_DEPTH_FRAGMENT_WRITE_GLSL } from './log-depth.js';
 import { SUNSPOT_JD_RANGE_DAYS, sunspotOmegaDegPerDay } from './sunspots.js';
 import {
+  PROMINENCE_BASE_R,
   PROMINENCE_ERUPTION_DAYS,
   PROMINENCE_ERUPTION_FADE_START_FRACTION,
   PROMINENCE_LIFE_MAX_DAYS,
@@ -21,7 +21,6 @@ import {
   PROMINENCE_MIN_TRANSITION_DAYS,
   PROMINENCE_RISE_FRACTION,
   PROMINENCE_SEGMENTS,
-  PROMINENCE_SIDE_EPS,
   PROMINENCE_SLOT_LOOKBACK_DAYS,
   PROMINENCE_VERTEX_COUNT,
   PROMINENCE_VERTICES_PER_LOOP,
@@ -37,7 +36,6 @@ import {
   prominenceApex,
   prominenceBrightness,
   prominenceHeightScale,
-  prominenceRibbonSideMirror,
   writeProminenceGeometry,
 } from './sun-prominences.js';
 
@@ -59,12 +57,12 @@ describe('#1428 sun-prominences — 생성기 (D3 · D9)', () => {
     expect(n).toBe(6);
     expect(Array.from(a.idSlot.subarray(0, n))).toEqual([5192, 5195, 5197, 5199, 5200, 5201]);
     const golden: ReadonlyArray<readonly [number, number, number, number]> = [
-      [-11.414864, 517.45712, 0.280238, 0.110177],
-      [-12.125271, 439.84291, 0.313513, 1],
-      [17.669362, 434.232488, 0.244533, 1],
-      [10.237728, 200.523469, 0.222775, 1],
-      [-10.545696, 278.526902, 0.273664, 1],
-      [15.851278, 253.508283, 0.219433, 0.620105],
+      [-11.414864, 517.45712, 0.196924, 0.110177],
+      [-12.125271, 439.84291, 0.232973, 1],
+      [17.669362, 434.232488, 0.158244, 1],
+      [10.237728, 200.523469, 0.134673, 1],
+      [-10.545696, 278.526902, 0.189803, 1],
+      [15.851278, 253.508283, 0.159418, 0.620105],
     ];
     golden.forEach(([lat, lon, h, br], i) => {
       expect(a.latDeg[i]).toBeCloseTo(lat, 5);
@@ -211,7 +209,7 @@ describe('#1428 sun-prominences — 고정 크기 정점 버퍼 (§교차검증 
     const refs = { ...buffers };
     writeProminenceGeometry(list, n, buffers);
     expect(buffers.positions).toBe(refs.positions);
-    expect(buffers.params.length).toBe(PROMINENCE_VERTEX_COUNT * 3);
+    expect(buffers.params.length).toBe(PROMINENCE_VERTEX_COUNT * 2);
     const radiusAt = (v: number) =>
       Math.hypot(
         buffers.positions[v * 3]!,
@@ -220,70 +218,31 @@ describe('#1428 sun-prominences — 고정 크기 정점 버퍼 (§교차검증 
       );
     for (let i = 0; i < n; i++) {
       const base = i * PROMINENCE_VERTICES_PER_LOOP;
-      // 발자국 (s = 0 · 1) 은 태양 표면 (Float32 버퍼 — 6 자리) · 꼭대기는 1 + 높이 근처 (기울기만큼 낮다 — cos(0.4) 이상).
-      expect(radiusAt(base)).toBeCloseTo(1, 6);
+      // 커튼 아래는 전부 표면 바로 안쪽, 위의 양 끝 (발자국) 은 표면 (Float32 버퍼 — 6 자리).
+      for (let k = 0; k < PROMINENCE_VERTICES_PER_LOOP; k += 2)
+        expect(radiusAt(base + k)).toBeCloseTo(PROMINENCE_BASE_R, 6);
+      expect(radiusAt(base + 1)).toBeCloseTo(1, 6);
       expect(radiusAt(base + PROMINENCE_VERTICES_PER_LOOP - 1)).toBeCloseTo(1, 6);
       const apex = [0, 0, 0];
       prominenceApex(list, i, apex);
       const apexR = Math.hypot(apex[0]!, apex[1]!, apex[2]!);
       expect(apexR).toBeGreaterThan(1 + list.heightR[i]! * Math.cos(0.4) - 1e-3);
       expect(apexR).toBeLessThanOrEqual(1 + list.heightR[i]! + 1e-9);
-      // 리본 측 ±1 · 밝기 = envelope × 가닥 결 (≤ 1).
-      expect(buffers.params[base * 3]).toBe(-1);
-      expect(buffers.params[(base + 1) * 3]).toBe(1);
-      expect(buffers.params[base * 3 + 1]).toBeLessThanOrEqual(1);
+      // 커튼 높이 0 · 1, 밝기 = envelope × 가닥 결 (≤ 1).
+      expect(buffers.params[base * 2]).toBe(0);
+      expect(buffers.params[(base + 1) * 2]).toBe(1);
+      expect(buffers.params[base * 2 + 1]).toBeLessThanOrEqual(1);
     }
     for (let i = n; i < PROMINENCE_MAX; i++) {
       for (let v = 0; v < PROMINENCE_VERTICES_PER_LOOP; v++) {
-        const o = (i * PROMINENCE_VERTICES_PER_LOOP + v) * 3;
         expect(radiusAt(i * PROMINENCE_VERTICES_PER_LOOP + v)).toBe(0);
-        expect(buffers.params[o + 1]).toBe(0); // 밝기 0
-        expect(buffers.params[o + 2]).toBe(0); // 반폭 0 — 두 측 정점이 같은 점 (면적 0)
+        expect(buffers.params[(i * PROMINENCE_VERTICES_PER_LOOP + v) * 2 + 1]).toBe(0);
       }
     }
     // 개수가 줄면 남는 슬롯이 다시 퇴화한다.
     writeProminenceGeometry(list, 0, buffers);
     expect(buffers.positions.every((x) => x === 0)).toBe(true);
     expect(buffers.positions).toBe(refs.positions);
-  });
-});
-
-describe('#1428 sun-prominences — 리본 측 방향 미러 (결정 1 · §교차검증 합의 1)', () => {
-  const finite = (v: readonly number[]) => v.every((x) => Number.isFinite(x));
-  const len = (v: readonly number[]) => Math.hypot(v[0]!, v[1]!, v[2]!);
-  const dot = (a: readonly number[], b: readonly number[]) =>
-    a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
-
-  it('일반 입력 — 단위 길이 · 접선 · 시선과 수직', () => {
-    const t = [0.3, 1, -0.2] as const;
-    const v = [1, 0.1, 0.4] as const;
-    const s = prominenceRibbonSideMirror(t, v, [0, 0, 1]);
-    expect(len(s)).toBeCloseTo(1, 9);
-    expect(dot(s, t)).toBeCloseTo(0, 9);
-    expect(dot(s, v)).toBeCloseTo(0, 9);
-  });
-
-  it('평행 입력 (다리가 시선과 나란함) — NaN 이 아니라 반경 기저로 유한한 단위 벡터', () => {
-    for (const scale of [1, 1e-8, 5e6]) {
-      const t = [0, 0, 2 * scale] as const;
-      const v = [0, 0, -3] as const;
-      const s = prominenceRibbonSideMirror(t, v, [1, 0, 0.5]);
-      expect(finite(s), `scale ${scale}`).toBe(true);
-      expect(len(s)).toBeCloseTo(1, 9);
-      expect(dot(s, v)).toBeCloseTo(0, 9);
-    }
-    // 문턱 바로 아래 (사잇각이 아주 작음) 도 같은 경로.
-    const tiny = Math.sqrt(PROMINENCE_SIDE_EPS) / 10;
-    expect(finite(prominenceRibbonSideMirror([tiny, 0, 1], [0, 0, 1], [0, 1, 0]))).toBe(true);
-  });
-
-  it('완전 퇴화 (접선 0 · 반경도 시선과 나란함) — 0 벡터 (폭 0 리본), NaN 아님', () => {
-    const s = prominenceRibbonSideMirror([0, 0, 0], [0, 0, 1], [0, 0, 0]);
-    expect(finite(s)).toBe(true);
-    expect(len(s)).toBe(0);
-    const s2 = prominenceRibbonSideMirror([0, 0, 1], [0, 0, 1], [0, 0, 1]);
-    expect(finite(s2)).toBe(true);
-    expect(len(s2)).toBe(0);
   });
 });
 
@@ -300,23 +259,6 @@ function declared(src: string, qualifier: 'attribute' | 'uniform' | 'varying'): 
 describe('#1428 sun-prominences — GLSL 정적 계약 (D9 · §교차검증 이견 3)', () => {
   const vs = stripGlslComments(SUN_PROMINENCE_VERTEX_SHADER);
   const fs = stripGlslComments(SUN_PROMINENCE_FRAGMENT_SHADER);
-
-  it('정점 셰이더 리본 측 방향 — 평행 특이점 대체 기저 · 안전 정규화 (합의 1, JS 미러와 같은 식)', () => {
-    // 주석을 지운 텍스트로 판정한다 — 분기를 주석으로 막아도 포함 검사가 통과하지 않게.
-    expect(vs).toMatch(/vec3 side = cross\(t, v\);/);
-    expect(vs).toMatch(
-      /if \(dot\(side, side\) < SIDE_EPS\) \{\s*side = cross\(safeNormalize\(position\), v\);\s*\}/,
-    );
-    expect(vs).toMatch(/side = safeNormalize\(side\);/);
-    expect(vs).toMatch(/return v \* inversesqrt\(max\(dot\(v, v\), SIDE_EPS_MIN\)\);/);
-    // 대체 기저 분기가 측 방향 계산과 리본 펼침 사이에 있다 (순서).
-    const iCross = vs.indexOf('vec3 side = cross(t, v);');
-    const iBranch = vs.indexOf('if (dot(side, side) < SIDE_EPS)');
-    const iSpread = vs.indexOf('vec3 p = center + side');
-    expect(iCross).toBeGreaterThanOrEqual(0);
-    expect(iBranch).toBeGreaterThan(iCross);
-    expect(iSpread).toBeGreaterThan(iBranch);
-  });
 
   it('switch 부재 (WGSL 변환) · 시간 · jd uniform 부재 (#782 규약)', () => {
     for (const src of [vs, fs]) {

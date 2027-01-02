@@ -199,9 +199,9 @@ const ROTATE_OFF_QUERY = '&rotate=off';
 
 const SURFACE_BODIES = [
   { id: 'earth', type: 'rocky' },
-  { id: 'mars', type: 'desert' },
-  { id: 'jupiter', type: 'gas-bands' },
-  { id: 'moon', type: 'cratered' },
+  { id: 'mars', type: 'mars' },
+  { id: 'jupiter', type: 'jupiter' },
+  { id: 'moon', type: 'moon' },
   // #1419 — Volcanic · Icy 대표 (밤면 누설 축, ADR 20261030-1419 §6). 판정식 · 임계 무변경.
   { id: 'io', type: 'volcanic' },
   { id: 'europa', type: 'icy' },

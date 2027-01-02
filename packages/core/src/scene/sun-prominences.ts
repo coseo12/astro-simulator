@@ -1,7 +1,9 @@
 /**
  * #1428 — 태양 홍염: 태양면 고정 3D 루프 메시 (ADR `docs/decisions/20261107-1428-solar-flares-prominences.md` 결정 1 · 3 · 5 · 7).
  *
- * 홍염 전체 = 메시 1개 (`sun-prominences`) · GLSL `ShaderMaterial` 1개 (draw call +1). 루프 하나 = 리본 (곡선 점 `분절 + 1` 개 × 측 2).
+ * 홍염 전체 = 메시 1개 (`sun-prominences`) · GLSL `ShaderMaterial` 1개 (draw call +1). 홍염 하나 = 표면에서 루프 곡선까지 세운
+ * **커튼** (곡선 점 `분절 + 1` 개 × 위 · 아래 2). fragment 가 커튼 면에 반경 방향의 가는 실과 꼭대기의 아치를 그린다
+ * (#1519 · ADR `20270102-1519-golden-sun.md` — 그 전에는 카메라를 향하는 굵은 리본이었다).
  *
  * ## 세 부분 (흑점 모듈과 같은 분리 — ADR 1412 결정 2)
  *
@@ -9,14 +11,14 @@
  *    일 슬롯 `d = floor(jd − J2000)` 마다 mulberry32 (`seedActivityRng(d, PROMINENCE_SEED_SALT)`), 신생률은 흑점의 사이클 모양
  *    (`activeSolarCycles` · `cycleShape`) 과 정온 하한, 위도는 흑점과 같은 활동대 (`activityBandCentroidDeg` · `activityBandWidthDeg`),
  *    경도는 차등 자전 `sunspotOmegaDegPerDay`. 흑점 목록과는 **독립**이다 (Q9).
- *  - 기하 기록기 {@link writeProminenceGeometry} — 목록 → 고정 크기 정점 버퍼 (곡선 점 · 접선 · 리본 측 · 밝기 · 반폭).
+ *  - 기하 기록기 {@link writeProminenceGeometry} — 목록 → 고정 크기 정점 버퍼 (커튼의 위 · 아래 점 · 밝기).
  *    태양면 → 장면 변환은 `heliographicToScene` (거울상 함정 — 데이터 좌표에서 기저를 만든다, ADR 1412 결정 2).
  *  - 메시 {@link createSunProminences} — 기준계 · 가시성 · 셰이더.
  *
  * ## 갱신 위상 (결정 1 · 3)
  *
- * 곡선 점은 jd 의 함수라 **시간 위상** (`updateAt`) 이 정점 버퍼를 갱신한다 — 일시정지 중에는 갱신 0. 카메라 정렬 (리본 펼침) 은
- * 정점 셰이더가 하므로 카메라만 움직이는 프레임에 CPU 갱신이 없다. 감쇠 가시도 (`uVisibility`) 는 프레임 위상이 쓴다.
+ * 곡선 점은 jd 의 함수라 **시간 위상** (`updateAt`) 이 정점 버퍼를 갱신한다 — 일시정지 중에는 갱신 0. 감쇠 가시도
+ * (`uVisibility`) 는 프레임 위상이 쓴다.
  * 셰이더에 시간 · jd uniform 이 없다 (#782 규약 · ADR 774 재검토 조건 3).
  *
  * ## 기준계 계약 (ADR 1335 결정 2 그대로)
@@ -33,7 +35,7 @@
  *
  * 렌더러 종류를 모른다 — 소프트웨어 렌더 게이트는 web 책임 (결정 5). switch 금지 (WGSL 변환 — if-else 만).
  *
- * ⚠️ 표시 근사: 홍염 위치 · 높이 · 개수 · 수명은 **통계 모델**이다 (받아들인 비용 3). 높이 0.20~0.32 R 은 실제 범위
+ * ⚠️ 표시 근사: 홍염 위치 · 높이 · 개수 · 수명은 **통계 모델**이다 (받아들인 비용 3). 높이 0.11~0.24 R 은 실제 범위
  * (0.015~0.15 R) 를 과장한 값이다 (Q8 — Visual Fidelity). 형태 상수는 아래 한곳 (rendering-only SSoT) 에 있다 — 최종값은 D-T2 육안.
  */
 import {
@@ -48,6 +50,7 @@ import {
 import { J2000_JD } from '@astro-simulator/shared';
 import type { BodyReferenceFrame } from './belt-particles.js';
 import { LOG_DEPTH_FRAGMENT_WRITE_GLSL } from './log-depth.js';
+import { SUN_NOISE_GLSL } from './sun-noise.js';
 import {
   SOLAR_CYCLE_MAX_ACTIVE,
   SUNSPOT_JD_RANGE_DAYS,
@@ -70,9 +73,9 @@ export const PROMINENCE_MAX = 16;
 /** 루프 하나의 분절 수 (곡선 점 = 분절 + 1). POC 값. */
 export const PROMINENCE_SEGMENTS = 40;
 
-/** 꼭대기 높이 범위 [R] — Q8 (POC 범위, 과장값). 균등 분포. */
-export const PROMINENCE_HEIGHT_MIN_R = 0.2;
-export const PROMINENCE_HEIGHT_MAX_R = 0.32;
+/** 꼭대기 높이 범위 [R] — 과장값 (승인 시안). 균등 분포. */
+export const PROMINENCE_HEIGHT_MIN_R = 0.11;
+export const PROMINENCE_HEIGHT_MAX_R = 0.24;
 /** 발자국 간격 범위 [° 경도] (POC 8~14°). 균등 분포. */
 export const PROMINENCE_FOOT_SEPARATION_MIN_DEG = 8;
 export const PROMINENCE_FOOT_SEPARATION_MAX_DEG = 14;
@@ -110,9 +113,8 @@ export const PROMINENCE_ERUPTION_HEIGHT_FACTOR = 3.2;
 /** 감쇠 실효 주파수 계수 `c` [cycles/일] = `1/(2T)`, T = 최소 전이 (ADR 1428 축 4 표 — 홍염 1 /일). */
 export const PROMINENCE_CYCLES_PER_DAY = 1 / (2 * PROMINENCE_MIN_TRANSITION_DAYS);
 
-/** 리본 반폭 [R] (POC 0.035). 양끝 가늘기: 반폭 × (`TAPER_BASE` + (1 − `TAPER_BASE`) · sin(π s)). */
-export const PROMINENCE_HALF_WIDTH_R = 0.035;
-export const PROMINENCE_TAPER_BASE = 0.6;
+/** 커튼 아래쪽이 놓이는 반경 [R] — 표면보다 살짝 안쪽이라 밑동이 떠 보이지 않는다. */
+export const PROMINENCE_BASE_R = 0.99;
 /** 가닥 결 (루프에 붙은 정적 밝기 변조) — `BASE + A1 sin(2π(F1 s + φ1)) + A2 sin(2π(F2 s + φ2))` (POC 값). */
 export const PROMINENCE_THREAD_BASE = 0.75;
 export const PROMINENCE_THREAD_AMP_1 = 0.15;
@@ -120,22 +122,8 @@ export const PROMINENCE_THREAD_FREQ_1 = 3;
 export const PROMINENCE_THREAD_AMP_2 = 0.1;
 export const PROMINENCE_THREAD_FREQ_2 = 7;
 
-/** H-α 적색 (선형 RGB — 삭제안과 같은 색, ADR 결정 1 출발값). */
-export const PROMINENCE_RGB: readonly [number, number, number] = [1.0, 0.32, 0.22];
-/** 리본 중심 피크 세기 (ALPHA_ADD 가산량 — POC 0.85). */
-export const PROMINENCE_PEAK_ALPHA = 0.85;
-/** 리본 단면 `exp(−K v²)` 의 K (POC 2.5). */
-export const PROMINENCE_ACROSS_FALLOFF = 2.5;
-/** 림 경계 페더 — `smoothstep(1, 1 + 이 값, ρ)` (POC 0.015). */
-export const PROMINENCE_LIMB_FEATHER_RHO = 0.015;
-
-/**
- * 리본 측 방향 평행 특이점 문턱 (§교차검증 합의 1) — 단위 접선 × 단위 시선의 제곱 길이가 이 값보다 작으면 (사잇각 약 0.06° 이하 [계산] — `asin(√1e-6)`)
- * 대체 기저 `cross(radial, v)` 로 바꾼다. 정규화 하한 {@link PROMINENCE_SIDE_EPS_MIN} 은 0 벡터를 NaN 대신 0 으로 만든다.
- */
-export const PROMINENCE_SIDE_EPS = 1e-6;
-export const PROMINENCE_SIDE_EPS_MIN = 1e-12;
-
+/** 홍염 색 (H-α 를 금빛 태양에 맞춘 주황빛 붉은색 · ALPHA_ADD 가산량 — 승인 시안). */
+export const PROMINENCE_RGB: readonly [number, number, number] = [1.05, 0.441, 0.189];
 /** 슬롯 난수열 salt (흑점 0x1412 와 다른 값 — 결정 1). */
 export const PROMINENCE_SEED_SALT = 0x1428;
 /** 슬롯 lookback [일] — 흑점 생성기 규약 `⌈최장 수명⌉ + 2` (§교차검증 합의 3). */
@@ -143,8 +131,7 @@ export const PROMINENCE_SLOT_LOOKBACK_DAYS = Math.ceil(PROMINENCE_LIFE_MAX_DAYS)
 
 /** 메시 이름 (진단이 이 이름으로 찾는다). */
 export const SUN_PROMINENCES_MESH_NAME = 'sun-prominences';
-/** 커스텀 정점 속성 이름 — 곡선 접선 · 리본 매개변수 `(측 ±1, 밝기, 반폭 [R])`. 곡선 점은 표준 `position`. */
-export const PROMINENCE_TANGENT_KIND = 'promTangent';
+/** 커스텀 정점 속성 `(커튼 높이 — 아래 0 · 위 1, 밝기)`. 커튼 점은 표준 `position`. */
 export const PROMINENCE_PARAMS_KIND = 'promParams';
 const SHADER_NAME = 'sunProminence';
 
@@ -344,25 +331,22 @@ export function generateProminences(jd: number, out: ProminenceList): number {
 // 기하 기록기 — 목록 → 고정 크기 정점 버퍼 (§교차검증 합의 2)
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** 정점 버퍼 3 종 (고정 길이 {@link PROMINENCE_VERTEX_COUNT} × 3). */
+/** 정점 버퍼 2 종 (고정 길이 — 정점 {@link PROMINENCE_VERTEX_COUNT} 개). */
 export interface ProminenceVertexBuffers {
-  /** 곡선 점 — 태양 중심 기준 · R 단위 (장면 좌표 방향). */
+  /** 커튼 점 — 태양 중심 기준 · R 단위 (장면 좌표 방향). 정점당 3. */
   positions: Float32Array;
-  /** 곡선 접선 (정규화 전 — 셰이더가 정규화). */
-  tangents: Float32Array;
-  /** `(리본 측 ±1, 밝기, 반폭 [R])`. */
+  /** `(커튼 높이 0 · 1, 밝기)`. 정점당 2. */
   params: Float32Array;
 }
 
 export function createProminenceVertexBuffers(): ProminenceVertexBuffers {
   return {
     positions: new Float32Array(PROMINENCE_VERTEX_COUNT * 3),
-    tangents: new Float32Array(PROMINENCE_VERTEX_COUNT * 3),
-    params: new Float32Array(PROMINENCE_VERTEX_COUNT * 3),
+    params: new Float32Array(PROMINENCE_VERTEX_COUNT * 2),
   };
 }
 
-/** 고정 인덱스 버퍼 — 루프마다 분절 × 삼각형 2 (정점 순서: 곡선 점 k 의 측 −1, +1). */
+/** 고정 인덱스 버퍼 — 루프마다 분절 × 삼각형 2 (정점 순서: 곡선 점 k 의 아래, 위). */
 export function buildProminenceIndices(): Uint32Array {
   const indices = new Uint32Array(PROMINENCE_MAX * PROMINENCE_SEGMENTS * 6);
   let w = 0;
@@ -381,7 +365,7 @@ export function buildProminenceIndices(): Uint32Array {
   return indices;
 }
 
-/** 곡선 점 scratch (루프 1개 — 접선 차분에 이웃 점이 필요하다). */
+/** 곡선 점 scratch (루프 1개). */
 const curve = new Float64Array(POINTS_PER_LOOP * 3);
 const foot1 = new Float64Array(3);
 const foot2 = new Float64Array(3);
@@ -426,7 +410,7 @@ function writeLoopCurve(list: ProminenceList, i: number): void {
   }
 }
 
-/** 곡선 점 k 의 밝기 (envelope × 가닥 결) 와 반폭 [R] (양끝 가늘기). */
+/** 곡선 점 k 의 밝기 결. */
 function threadFactor(list: ProminenceList, i: number, s: number): number {
   return (
     PROMINENCE_THREAD_BASE +
@@ -438,58 +422,39 @@ function threadFactor(list: ProminenceList, i: number, s: number): number {
 }
 
 /**
- * 목록 → 정점 버퍼 (할당 0). 슬롯 `i < count` 는 루프 i, 나머지 슬롯은 **밝기 0 + 모든 정점을 같은 점 (원점) · 반폭 0 으로 퇴화**
- * (면적 0 삼각형 — fragment 없음, §교차검증 합의 2). 인덱스 버퍼 · 버퍼 길이는 바뀌지 않는다.
+ * 목록 → 정점 버퍼 (할당 0). 슬롯 `i < count` 는 루프 i, 나머지 슬롯은 **밝기 0 + 모든 정점이 원점** (면적 0 삼각형 —
+ * fragment 없음, §교차검증 합의 2). 인덱스 버퍼 · 버퍼 길이는 바뀌지 않는다.
  */
 export function writeProminenceGeometry(
   list: ProminenceList,
   count: number,
   buffers: ProminenceVertexBuffers,
 ): void {
-  const { positions, tangents, params } = buffers;
+  const { positions, params } = buffers;
   const n = Math.min(count, PROMINENCE_MAX);
   for (let i = 0; i < PROMINENCE_MAX; i++) {
-    const loopBase = i * PROMINENCE_VERTICES_PER_LOOP;
-    if (i >= n) {
-      for (let v = 0; v < PROMINENCE_VERTICES_PER_LOOP; v++) {
-        const o = (loopBase + v) * 3;
-        positions[o] = 0;
-        positions[o + 1] = 0;
-        positions[o + 2] = 0;
-        tangents[o] = 0;
-        tangents[o + 1] = 0;
-        tangents[o + 2] = 0;
-        params[o] = v % 2 === 0 ? -1 : 1;
-        params[o + 1] = 0;
-        params[o + 2] = 0;
-      }
-      continue;
-    }
-    writeLoopCurve(list, i);
-    const bright = list.brightness[i]!;
+    const active = i < n;
+    if (active) writeLoopCurve(list, i);
     for (let k = 0; k < POINTS_PER_LOOP; k++) {
-      const s = k / PROMINENCE_SEGMENTS;
-      const k0 = Math.max(k - 1, 0);
-      const k1 = Math.min(k + 1, PROMINENCE_SEGMENTS);
-      const tx = curve[k1 * 3]! - curve[k0 * 3]!;
-      const ty = curve[k1 * 3 + 1]! - curve[k0 * 3 + 1]!;
-      const tz = curve[k1 * 3 + 2]! - curve[k0 * 3 + 2]!;
-      const b = bright * threadFactor(list, i, s);
-      const halfWidth =
-        PROMINENCE_HALF_WIDTH_R *
-        (PROMINENCE_TAPER_BASE + (1 - PROMINENCE_TAPER_BASE) * Math.sin(Math.PI * s));
-      for (let side = 0; side < 2; side++) {
-        const o = (loopBase + k * 2 + side) * 3;
-        positions[o] = curve[k * 3]!;
-        positions[o + 1] = curve[k * 3 + 1]!;
-        positions[o + 2] = curve[k * 3 + 2]!;
-        tangents[o] = tx;
-        tangents[o + 1] = ty;
-        tangents[o + 2] = tz;
-        params[o] = side === 0 ? -1 : 1;
-        params[o + 1] = b;
-        params[o + 2] = halfWidth;
-      }
+      const x = active ? curve[k * 3]! : 0;
+      const y = active ? curve[k * 3 + 1]! : 0;
+      const z = active ? curve[k * 3 + 2]! : 0;
+      // 아래 점은 곡선 점 바로 밑의 표면이다 (곡선 점은 늘 |p| ≥ 1).
+      const toBase = active ? PROMINENCE_BASE_R / Math.hypot(x, y, z) : 0;
+      const bright = active
+        ? list.brightness[i]! * threadFactor(list, i, k / PROMINENCE_SEGMENTS)
+        : 0;
+      const v = i * PROMINENCE_VERTICES_PER_LOOP + k * 2;
+      positions[v * 3] = x * toBase;
+      positions[v * 3 + 1] = y * toBase;
+      positions[v * 3 + 2] = z * toBase;
+      positions[v * 3 + 3] = x;
+      positions[v * 3 + 4] = y;
+      positions[v * 3 + 5] = z;
+      params[v * 2] = 0;
+      params[v * 2 + 1] = bright;
+      params[v * 2 + 2] = 1;
+      params[v * 2 + 3] = bright;
     }
   }
 }
@@ -508,87 +473,33 @@ export function prominenceApex(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 리본 측 방향 JS 미러 (결정 1 · §교차검증 합의 1 — 셰이더와 같은 식)
-// ─────────────────────────────────────────────────────────────────────────────
-
-type Vec3 = readonly [number, number, number];
-
-function safeNormalizeMirror(x: number, y: number, z: number): [number, number, number] {
-  const k = 1 / Math.sqrt(Math.max(x * x + y * y + z * z, PROMINENCE_SIDE_EPS_MIN));
-  return [x * k, y * k, z * k];
-}
-
-/**
- * 리본 측 방향 — 정점 셰이더 `ribbonSide` 와 같은 식. 접선 `t` · 시선 `view` (카메라 → 정점) 를 정규화한 뒤 `cross(t, v)`,
- * 제곱 길이 < `SIDE_EPS` 면 `cross(radial, v)` (`radial` = 곡선 점 방향), 마지막에 `inversesqrt(max(·, SIDE_EPS_MIN))` 정규화.
- * 둘 다 퇴화하면 0 벡터 (폭 0 리본) — NaN 이 아니다 (D9).
- */
-export function prominenceRibbonSideMirror(
-  t: Vec3,
-  view: Vec3,
-  radial: Vec3,
-): [number, number, number] {
-  const tn = safeNormalizeMirror(t[0], t[1], t[2]);
-  const vn = safeNormalizeMirror(view[0], view[1], view[2]);
-  let sx = tn[1] * vn[2] - tn[2] * vn[1];
-  let sy = tn[2] * vn[0] - tn[0] * vn[2];
-  let sz = tn[0] * vn[1] - tn[1] * vn[0];
-  if (sx * sx + sy * sy + sz * sz < PROMINENCE_SIDE_EPS) {
-    const rn = safeNormalizeMirror(radial[0], radial[1], radial[2]);
-    sx = rn[1] * vn[2] - rn[2] * vn[1];
-    sy = rn[2] * vn[0] - rn[0] * vn[2];
-    sz = rn[0] * vn[1] - rn[1] * vn[0];
-  }
-  return safeNormalizeMirror(sx, sy, sz);
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // 셰이더
 // ─────────────────────────────────────────────────────────────────────────────
 
-const glslFloat = (n: number): string => n.toExponential(6);
-
 /**
- * 정점 셰이더. `position` = 곡선 점 (태양 중심 기준 · R 단위). 세계 좌표 = `uSunCenter + uSunRadius · position` (mesh 변환 미사용 —
- * `viewProjection` 만 쓴다). 측 방향은 카메라 위치로 매 draw 계산한다 (결정 1 — 카메라만 움직이는 프레임에 CPU 갱신 0).
+ * 정점 셰이더. `position` = 커튼 점 (태양 중심 기준 · R 단위). 세계 좌표 = `uSunCenter + uSunRadius · position` (mesh 변환 미사용 —
+ * `viewProjection` 만 쓴다).
  */
 export const SUN_PROMINENCE_VERTEX_SHADER = /* glsl */ `
 precision highp float;
 
 attribute vec3 position;
-attribute vec3 ${PROMINENCE_TANGENT_KIND};
-attribute vec3 ${PROMINENCE_PARAMS_KIND};
+attribute vec2 ${PROMINENCE_PARAMS_KIND};
 
 uniform mat4 viewProjection;
-uniform vec3 cameraPosition;
 uniform vec3 uSunCenter;
 uniform float uSunRadius;
 
 varying vec3 vWorldPos;
-varying vec2 vRibbon;
+varying vec3 vSunPos;
+varying vec2 vCurtain;
 varying float vFragmentDepth;
 
-const float SIDE_EPS = ${glslFloat(PROMINENCE_SIDE_EPS)};
-const float SIDE_EPS_MIN = ${glslFloat(PROMINENCE_SIDE_EPS_MIN)};
-
-// 0 벡터는 NaN 대신 0 으로 (§교차검증 합의 1 — 안전 정규화).
-vec3 safeNormalize(vec3 v) {
-  return v * inversesqrt(max(dot(v, v), SIDE_EPS_MIN));
-}
-
 void main(void) {
-  vec3 center = uSunCenter + uSunRadius * position;
-  vec3 t = safeNormalize(${PROMINENCE_TANGENT_KIND});
-  vec3 v = safeNormalize(center - cameraPosition);
-  vec3 side = cross(t, v);
-  // 평행 특이점 — 다리가 시선과 나란하면 외적이 0 이다. 반경 방향 기저로 바꾼다 (둘 다 퇴화하면 폭 0 리본).
-  if (dot(side, side) < SIDE_EPS) {
-    side = cross(safeNormalize(position), v);
-  }
-  side = safeNormalize(side);
-  vec3 p = center + side * (${PROMINENCE_PARAMS_KIND}.x * ${PROMINENCE_PARAMS_KIND}.z * uSunRadius);
+  vec3 p = uSunCenter + uSunRadius * position;
   vWorldPos = p;
-  vRibbon = vec2(${PROMINENCE_PARAMS_KIND}.x, ${PROMINENCE_PARAMS_KIND}.y);
+  vSunPos = position;
+  vCurtain = ${PROMINENCE_PARAMS_KIND};
   vec4 clip = viewProjection * vec4(p, 1.0);
   gl_Position = clip;
   vFragmentDepth = 1.0 + clip.w;
@@ -603,7 +514,8 @@ export const SUN_PROMINENCE_FRAGMENT_SHADER = /* glsl */ `
 precision highp float;
 
 varying vec3 vWorldPos;
-varying vec2 vRibbon;
+varying vec3 vSunPos;
+varying vec2 vCurtain;
 varying float vFragmentDepth;
 
 uniform vec3 cameraPosition;
@@ -612,11 +524,7 @@ uniform float uSunRadius;
 uniform float logDepthConstant;
 uniform vec3 uProminenceColor;
 uniform float uVisibility;
-
-const float PEAK_ALPHA = ${glslFloat(PROMINENCE_PEAK_ALPHA)};
-const float ACROSS_FALLOFF = ${glslFloat(PROMINENCE_ACROSS_FALLOFF)};
-const float LIMB_FEATHER = ${glslFloat(PROMINENCE_LIMB_FEATHER_RHO)};
-
+${SUN_NOISE_GLSL}
 void main(void) {
   vec3 r = normalize(vWorldPos - cameraPosition);
   vec3 toSun = uSunCenter - cameraPosition;
@@ -627,20 +535,28 @@ void main(void) {
   if (rho < 1.0) {
     discard;
   }
-  float across = exp(-ACROSS_FALLOFF * vRibbon.x * vRibbon.x);
-  float edge = smoothstep(1.0, 1.0 + LIMB_FEATHER, rho);
-  vec3 col = uProminenceColor * (PEAK_ALPHA * vRibbon.y * across * edge * uVisibility);
-  gl_FragColor = vec4(col, 1.0);
+  // 무늬 좌표는 태양 기준 위치다 — 세계 좌표는 값이 커서 가까이 볼 때 정밀도가 모자란다.
+  vec3 q = vSunPos;
+  float hq = max(length(q), 1e-6);
+  float v = vCurtain.x;
+  // 실 — 반경 방향으로 서고 살짝 흔들린다.
+  vec3 tq = (q / hq + 0.03 * valueNoise3(q * 9.0)) * 70.0;
+  float thread = 0.6 * valueNoise(tq + vec3(hq * 9.0)) + 0.4 * valueNoise(tq * 2.3 + vec3(hq * 14.0));
+  float strand = smoothstep(0.34, 0.74, thread);
+  // 몸통은 아래가 짙고 위로 가며 성기다. 꼭대기 가까이에 밝은 아치가 걸린다. 둘 다 꼭대기에서 0 이라 커튼 끝이 잘려 보이지 않는다.
+  float topFade = 1.0 - smoothstep(0.80, 1.0, v);
+  float body = topFade * (1.0 - smoothstep(0.35, 0.92, v + 0.5 * (valueNoise(tq * 0.8) - 0.5)))
+    * (0.25 + 0.75 * smoothstep(0.25, 0.7, valueNoise(q * 14.0 + 5.0)));
+  float av = (v - 0.66 + 0.55 * (valueNoise(q * 17.0) - 0.5) + 0.2 * (valueNoise(q * 44.0) - 0.5)) / 0.10;
+  float arch = exp(-av * av) * topFade;
+  float glow = strand * body * (0.55 + 0.45 * (1.0 - v)) + 0.55 * arch * (0.35 + 0.65 * thread);
+  gl_FragColor = vec4(uProminenceColor * (vCurtain.y * glow * uVisibility), 1.0);
   ${LOG_DEPTH_FRAGMENT_WRITE_GLSL}
 }
 `;
 
 /** `ShaderMaterial` 선언 목록 — 셰이더 선언과의 일관성은 단위 테스트가 단언한다 (§교차검증 이견 3). */
-export const SUN_PROMINENCE_ATTRIBUTES: readonly string[] = [
-  'position',
-  PROMINENCE_TANGENT_KIND,
-  PROMINENCE_PARAMS_KIND,
-];
+export const SUN_PROMINENCE_ATTRIBUTES: readonly string[] = ['position', PROMINENCE_PARAMS_KIND];
 export const SUN_PROMINENCE_UNIFORMS: readonly string[] = [
   'viewProjection',
   // Babylon 표준 auto-bind — bind 단계에서 scene.activeCamera.globalPosition (코로나 선례).
@@ -709,8 +625,7 @@ export function createSunProminences(
 
   const mesh = new Mesh(SUN_PROMINENCES_MESH_NAME, scene);
   mesh.setVerticesData('position', buffers.positions, true, 3);
-  mesh.setVerticesData(PROMINENCE_TANGENT_KIND, buffers.tangents, true, 3);
-  mesh.setVerticesData(PROMINENCE_PARAMS_KIND, buffers.params, true, 3);
+  mesh.setVerticesData(PROMINENCE_PARAMS_KIND, buffers.params, true, 2);
   mesh.setIndices(buildProminenceIndices());
   // 정점 셰이더가 세계 위치를 정하므로 (R 단위 곡선 점) bounding 은 무의미 — 컬링 대상에서 뺀다.
   mesh.alwaysSelectAsActiveMesh = true;
@@ -733,7 +648,7 @@ export function createSunProminences(
   material.setFloat('uVisibility', 1);
   material.alphaMode = Constants.ALPHA_ADD;
   material.disableDepthWrite = true;
-  // 리본 감김은 시선에 따라 뒤집힌다 — 컬링을 끈다.
+  // 커튼은 앞뒤에서 다 보인다 — 컬링을 끈다.
   material.backFaceCulling = false;
   mesh.material = material;
 
@@ -742,7 +657,6 @@ export function createSunProminences(
     count = generateProminences(clockJd, list);
     writeProminenceGeometry(list, count, buffers);
     mesh.updateVerticesData('position', buffers.positions);
-    mesh.updateVerticesData(PROMINENCE_TANGENT_KIND, buffers.tangents);
     mesh.updateVerticesData(PROMINENCE_PARAMS_KIND, buffers.params);
     return count;
   };

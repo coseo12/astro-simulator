@@ -8,15 +8,11 @@
  * 변이 주입 (PR 기록): ① 밴드 테이블 행 1개 삭제 ② 비-밴드 body 행 1개 추가 — 둘 다 아래 「불변식」
  * 테스트가 FAIL 해야 한다.
  */
-import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ArcRotateCamera, NullEngine, Scene, Vector3 } from '@babylonjs/core';
 import type { LoadedCelestialBody } from '../ephemeris/solar-system-loader.js';
 import {
   BAND_SURFACE_TYPES,
-  GAS_BAND_AMPLITUDE,
-  GAS_BAND_COUNT,
-  GAS_TURBULENCE,
   SURFACE_BAND_PARAMS_BY_BODY,
   SURFACE_TYPE_BY_BODY,
   SurfaceType,
@@ -42,47 +38,13 @@ describe('#1274 D1 — 밴드 테이블 ↔ 밴드 타입 body 불변식 (양방
     expect(sorted(Object.keys(SURFACE_BAND_PARAMS_BY_BODY))).toEqual(sorted(derived));
   });
 
-  it('정확한 집합 — 밴드 타입 {GasBands, IceGiant} · 밴드 행 {jupiter, neptune, saturn, uranus} (#1274 PR2 · #1419)', () => {
-    expect([...BAND_SURFACE_TYPES].sort()).toEqual([SurfaceType.GasBands, SurfaceType.IceGiant]);
+  it('정확한 집합 — 밴드 타입 {IceGiant} · 밴드 행 {neptune, saturn, uranus} (목성은 #1517 에서 고유 지형)', () => {
+    expect([...BAND_SURFACE_TYPES].sort()).toEqual([SurfaceType.IceGiant]);
     expect(sorted(Object.keys(SURFACE_BAND_PARAMS_BY_BODY))).toEqual([
-      'jupiter',
       'neptune',
       'saturn',
       'uranus',
     ]);
-  });
-
-  it('jupiter 행 값 == 기존 밴드 상수 (값 동일 — 참조 여부는 아래 소스 정적 검사)', () => {
-    expect(SURFACE_BAND_PARAMS_BY_BODY.jupiter).toEqual({
-      amplitude: GAS_BAND_AMPLITUDE,
-      count: GAS_BAND_COUNT,
-      turbulence: GAS_TURBULENCE,
-    });
-  });
-
-  it('jupiter 행은 GAS_BAND_* 식별자를 참조한다 — 리터럴 사본 금지 (소스 정적 검사, volt #69)', () => {
-    // 숫자 원시값은 런타임에서 「참조」와 「사본」을 구분할 수 없다 (PR #1276 리뷰 R1 — 리터럴 사본
-    // 변이가 위 값 동일 테스트를 통과했다). 그래서 선언 소스에서 jupiter 행의 우변을 직접 읽는다.
-    const src = readFileSync(new URL('./procedural-planet-shader.ts', import.meta.url), 'utf8');
-    const table = src.match(/export const SURFACE_BAND_PARAMS_BY_BODY[^=]*=\s*\{([\s\S]*?)\n\};/);
-    // 주석을 지운 뒤 jupiter 행이 정확히 1개인지 단언한다 — 주석 속 예시가 실제 행 대신 매칭되지 않게.
-    const tableBody = (table?.[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-    expect(tableBody.trim()).not.toBe('');
-    const rows = [...tableBody.matchAll(/\bjupiter:\s*\{([^}]*)\}/g)];
-    expect(rows).toHaveLength(1);
-    const rowBody = rows[0]?.[1] ?? '';
-    expect(rowBody).not.toBe('');
-    const fields = Object.fromEntries(
-      rowBody
-        .split(',')
-        .map((part) => part.split(':').map((t) => t.trim()))
-        .filter((kv) => kv.length === 2 && kv[0] !== ''),
-    );
-    expect(fields).toEqual({
-      amplitude: 'GAS_BAND_AMPLITUDE',
-      count: 'GAS_BAND_COUNT',
-      turbulence: 'GAS_TURBULENCE',
-    });
   });
 
   it('등록된 전 body 가 해석된다 — 밴드 타입은 자기 행, 비-밴드 타입은 0', () => {
@@ -104,9 +66,7 @@ describe('#1274 D1 — 누락 · 초과 시 throw (기본값 fallback 금지)', 
   const ROW: SurfaceBandParams = { amplitude: 0.1, count: 3, turbulence: 0.05 };
 
   it('누락 — 밴드 타입인데 행이 없으면 throw', () => {
-    expect(() => resolveSurfaceBandParams('jupiter', SurfaceType.GasBands, {})).toThrow(
-      /행이 없다/,
-    );
+    expect(() => resolveSurfaceBandParams('saturn', SurfaceType.IceGiant, {})).toThrow(/행이 없다/);
   });
 
   it('초과 — 비-밴드 타입인데 행이 있으면 throw', () => {
@@ -116,13 +76,13 @@ describe('#1274 D1 — 누락 · 초과 시 throw (기본값 fallback 금지)', 
   });
 
   it('프로토타입 키 (`toString` 등) 를 행으로 읽지 않는다 — 누락이 그대로 throw', () => {
-    expect(() => resolveSurfaceBandParams('toString', SurfaceType.GasBands, {})).toThrow(
+    expect(() => resolveSurfaceBandParams('toString', SurfaceType.IceGiant, {})).toThrow(
       /행이 없다/,
     );
   });
 
   it('주입 테이블의 행을 그대로 돌려준다 (해석 함수가 테이블 인자를 실제로 쓴다)', () => {
-    expect(resolveSurfaceBandParams('x', SurfaceType.GasBands, { x: ROW })).toBe(ROW);
+    expect(resolveSurfaceBandParams('x', SurfaceType.IceGiant, { x: ROW })).toBe(ROW);
   });
 });
 
@@ -131,22 +91,21 @@ describe('#1274 §A12.4 계약 6 — surfaceColorMirror 밴드 인자화', () =>
   const p: readonly [number, number, number] = [0.3, 0.6, 0.74];
 
   it('밴드 타입에 bands 미전달 시 throw (상수 fallback 없음)', () => {
-    expect(() => surfaceColorMirror(base, SurfaceType.GasBands, p)).toThrow(/bands 인자가 없다/);
+    expect(() => surfaceColorMirror(base, SurfaceType.IceGiant, p)).toThrow(/bands 인자가 없다/);
   });
 
-  it('미러가 인자를 실제로 쓴다 — amplitude 0 이면 정확히 baseColor, jupiter 행이면 다르다', () => {
-    const flat = surfaceColorMirror(base, SurfaceType.GasBands, p, undefined, {
+  it('미러가 인자를 실제로 쓴다 — amplitude 0 이면 정확히 baseColor, saturn 행이면 다르다', () => {
+    const flat = surfaceColorMirror(base, SurfaceType.IceGiant, p, {
       amplitude: 0,
-      count: GAS_BAND_COUNT,
-      turbulence: GAS_TURBULENCE,
+      count: 9,
+      turbulence: 0.12,
     });
     expect(flat).toEqual(base);
     const banded = surfaceColorMirror(
       base,
-      SurfaceType.GasBands,
+      SurfaceType.IceGiant,
       p,
-      undefined,
-      SURFACE_BAND_PARAMS_BY_BODY.jupiter,
+      SURFACE_BAND_PARAMS_BY_BODY.saturn,
     );
     expect(banded).not.toEqual(base);
   });
@@ -202,24 +161,6 @@ describe('#1274 — 밴드 uniform 바인딩이 해석 함수를 따른다 (Null
           turbulence: floats.gasTurbulence,
         }).toEqual({ ...expected });
       }
-    } finally {
-      scene.dispose();
-      engine.dispose();
-    }
-  });
-
-  it('jupiter 는 기존 상수, 비-밴드 body 는 0 (종전 「전 body 에 목성 상수」 상속 해소)', () => {
-    const engine = new NullEngine();
-    const scene = new Scene(engine);
-    scene.activeCamera = new ArcRotateCamera('cam', 0, Math.PI / 2, 50, Vector3.Zero(), scene);
-    try {
-      const amp = (id: string): number | undefined => {
-        const body = { id, colorHint: { hex: '#808080' } } as unknown as LoadedCelestialBody;
-        const m = createProceduralPlanetMaterial(scene, body, `${id}-amp-mat`);
-        return (m as unknown as { _floats: Record<string, number> })._floats.gasBandAmplitude;
-      };
-      expect(amp('jupiter')).toBe(GAS_BAND_AMPLITUDE);
-      expect(amp('earth')).toBe(0);
     } finally {
       scene.dispose();
       engine.dispose();

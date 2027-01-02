@@ -14,12 +14,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  NIGHT_LIGHT_CLUSTER_HI,
-  NIGHT_LIGHT_CLUSTER_LO,
-  NIGHT_LIGHT_CLUSTER_MIX,
   NIGHT_LIGHT_COLOR_RGB,
-  NIGHT_LIGHT_DENSITY_HI,
-  NIGHT_LIGHT_DENSITY_LO,
   NIGHT_LIGHT_FREQUENCY,
   NIGHT_LIGHT_STRENGTH,
   NIGHT_LIGHT_TWILIGHT_WIDTH,
@@ -37,30 +32,15 @@ const CODE = PLANET_FRAGMENT_SHADER.split('\n')
 const MAX_FREQUENCY = 98;
 
 describe('#1226 N1 — D1 승인 상수 (g1) · 정의역 불변식', () => {
-  it('승인값 박제 — #1226 코멘트 5663330554 (값 변경 시 verify:1226 임계 재도출 의무)', () => {
+  it('승인값 박제 — 색 · 세기 · 황혼은 #1226, 주파수는 #1522 (값 변경 시 verify:1226 임계 재도출 의무)', () => {
     expect(NIGHT_LIGHT_STRENGTH).toBe(0.9);
     expect(NIGHT_LIGHT_COLOR_RGB).toEqual({ r: 1.0, g: 0.72, b: 0.38 });
     expect(NIGHT_LIGHT_TWILIGHT_WIDTH).toBe(0.12);
-    expect(NIGHT_LIGHT_FREQUENCY).toBe(48);
-    expect(NIGHT_LIGHT_DENSITY_LO).toBe(0.55);
-    expect(NIGHT_LIGHT_DENSITY_HI).toBe(0.72);
-    expect(NIGHT_LIGHT_CLUSTER_MIX).toBe(0.5);
-    expect(NIGHT_LIGHT_CLUSTER_LO).toBe(0.52);
-    expect(NIGHT_LIGHT_CLUSTER_HI).toBe(0.6);
+    expect(NIGHT_LIGHT_FREQUENCY).toBe(62);
   });
 
   it('twilightWidth > 0 (smoothstep(−W, 0, ndl) 의 edge0 < edge1)', () => {
     expect(NIGHT_LIGHT_TWILIGHT_WIDTH).toBeGreaterThan(0);
-  });
-
-  it('분포 · 군집 게이트 smoothstep 정의역 — LO < HI', () => {
-    expect(NIGHT_LIGHT_DENSITY_LO).toBeLessThan(NIGHT_LIGHT_DENSITY_HI);
-    expect(NIGHT_LIGHT_CLUSTER_LO).toBeLessThan(NIGHT_LIGHT_CLUSTER_HI);
-  });
-
-  it('군집 게이트는 continents 치역 (0, 1) 안 — 밖이면 게이트가 상수가 된다', () => {
-    expect(NIGHT_LIGHT_CLUSTER_LO).toBeGreaterThan(0);
-    expect(NIGHT_LIGHT_CLUSTER_HI).toBeLessThan(1);
   });
 
   it('max(color) × strength ≤ 1 (§A11.15 조건 2) · 색 채널 ∈ [0,1]', () => {
@@ -72,11 +52,9 @@ describe('#1226 N1 — D1 승인 상수 (g1) · 정의역 불변식', () => {
     }
   });
 
-  it('0 < frequency ≤ 98 · clusterMix ∈ [0,1] · strength > 0', () => {
+  it('0 < frequency ≤ 98 · strength > 0', () => {
     expect(NIGHT_LIGHT_FREQUENCY).toBeGreaterThan(0);
     expect(NIGHT_LIGHT_FREQUENCY).toBeLessThanOrEqual(MAX_FREQUENCY);
-    expect(NIGHT_LIGHT_CLUSTER_MIX).toBeGreaterThanOrEqual(0);
-    expect(NIGHT_LIGHT_CLUSTER_MIX).toBeLessThanOrEqual(1);
     expect(NIGHT_LIGHT_STRENGTH).toBeGreaterThan(0);
   });
 });
@@ -91,18 +69,14 @@ describe('#1226 N2 — resolveNightLightStrength (OFF = strength 0)', () => {
 });
 
 describe('#1226 N3 — GLSL 배치 (§A11.3)', () => {
-  it('박제 형태 — nightFactor · 게이트 (γ) · 분포 · 군집 게이트 · lights · 합성', () => {
+  it('박제 형태 — nightFactor · 게이트 (γ) · 도시 지도 · lights · 합성', () => {
     expect(CODE).toContain(
       'float nightFactor = 1.0 - smoothstep(-nightLightTwilightWidth, 0.0, ndl)',
     );
     expect(CODE).toContain('float lightGate = landMask * (1.0 - iceMask) * uMaskEnabled');
-    expect(CODE).toContain(
-      'float lightDensity = smoothstep(nightLightLo, nightLightHi, valueNoise(p * nightLightFrequency))',
-    );
-    expect(CODE).toContain('lightDensity *= mix(1.0, continents, nightLightClusterMix)');
-    expect(CODE).toContain(
-      'lightDensity *= smoothstep(nightLightClusterLo, nightLightClusterHi, continents)',
-    );
+    // #1522 — 분포는 도시 지도의 A 채널이 정한다.
+    expect(CODE).toContain('float city = max(0.06, earthRegions(lonLat + edge * 0.5).a)');
+    expect(CODE).toContain('float lightDensity = city * (dots * 1.28 + glow * 0.24)');
     expect(CODE).toContain('lights = nightLightStrength * nightFactor * lightGate * lightDensity');
     expect(CODE).toContain('col = clamp(bodyTone(col) + nightLightColor * lights, 0.0, 1.0);');
   });
@@ -112,11 +86,11 @@ describe('#1226 N3 — GLSL 배치 (§A11.3)', () => {
     expect(CODE).not.toContain('hash13(floor(p * nightLightFrequency))');
   });
 
-  it('연산은 rocky 분기 안 (iceMask mix 뒤 · desert dispatch 앞), 초기화는 분기 앞', () => {
+  it('연산은 rocky 분기 안 (iceMask mix 뒤 · 다음 dispatch 앞), 초기화는 분기 앞', () => {
     const rockyIdx = CODE.lastIndexOf('if (uSurfaceType == 0) {');
-    const iceIdx = CODE.indexOf('col = mix(col, iceColor, iceMask)');
+    const iceIdx = CODE.indexOf('col = mix(col, iceColor * (1.0 + fine * 0.18), iceMask)');
     const calcIdx = CODE.indexOf('lights = nightLightStrength');
-    const dispatchIdx = CODE.indexOf('} else if (uSurfaceType == 1)');
+    const dispatchIdx = CODE.indexOf('} else if (uSurfaceType == 4)');
     // #1274 리뷰 B1 라운드 2 — 우변까지 완전 일치 (접두 indexOf 는 `= 0.05` 를 초기화로 인정했다).
     const initIdx = CODE.search(/\bfloat\s+lights\s*=\s*0\.0\s*;/);
     expect(initIdx).toBeGreaterThan(0);
@@ -132,7 +106,7 @@ describe('#1226 N3 — GLSL 배치 (§A11.3)', () => {
     const lightsIdx = CODE.indexOf(
       'col = clamp(bodyTone(col) + nightLightColor * lights, 0.0, 1.0);',
     );
-    const dispatchIdx = CODE.indexOf('} else if (uSurfaceType == 1)');
+    const dispatchIdx = CODE.indexOf('} else if (uSurfaceType == 4)');
     expect(lightsIdx).toBeGreaterThan(dispatchIdx);
     expect(lightsIdx).toBeGreaterThan(shadeIdx);
     expect(lightsIdx).toBeGreaterThan(rimIdx);
@@ -140,17 +114,12 @@ describe('#1226 N3 — GLSL 배치 (§A11.3)', () => {
     expect(CODE).not.toContain('mix(col, nightLightColor');
   });
 
-  it('uniform 9종 GLSL 선언', () => {
+  it('uniform 4종 GLSL 선언', () => {
     for (const decl of [
       'uniform float nightLightStrength',
       'uniform vec3 nightLightColor',
       'uniform float nightLightTwilightWidth',
       'uniform float nightLightFrequency',
-      'uniform float nightLightLo',
-      'uniform float nightLightHi',
-      'uniform float nightLightClusterMix',
-      'uniform float nightLightClusterLo',
-      'uniform float nightLightClusterHi',
     ]) {
       expect(PLANET_FRAGMENT_SHADER).toContain(decl);
     }
@@ -158,10 +127,10 @@ describe('#1226 N3 — GLSL 배치 (§A11.3)', () => {
 });
 
 describe('#1226 N4 — 입력 공간 · noise 사본 (계약 D8 · §A11.8)', () => {
-  it('분포 입력은 p (vLocalPos 파생) 와 continents (p 파생 fbm) 뿐이다 — painted-on', () => {
+  it('분포 입력은 p (vLocalPos 파생) 뿐이다 — painted-on', () => {
     expect(CODE).toContain('vec3 p = normalize(vLocalPos)');
-    expect(CODE).toContain('valueNoise(p * nightLightFrequency)');
-    expect(CODE).toContain('continents = fbm(p * 2.4)');
+    expect(CODE).toContain('cityDots(p, nightLightFrequency,');
+    expect(CODE).toContain('vec2 lonLat = vec2(atan(p.z, p.x) * 57.29578, lat)');
     // vWorldPos 는 여전히 varying 선언 1 + viewDir 1 (U11 과 같은 계수 — 불빛이 새지 않았다).
     expect(CODE.split('vWorldPos').length - 1).toBe(2);
   });

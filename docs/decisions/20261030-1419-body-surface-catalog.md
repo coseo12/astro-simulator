@@ -78,6 +78,12 @@
 | charon    |      `0.42` | 대부분 회색, 북극에 붉은 영역                                                                                                                                                            | **제외 (후속)** — 극관 색조 축이 별도로 필요, 노출 낮음                                          |
 | enceladus |       `1.0` | 백색 얼음                                                                                                                                                                                | **제외** — 반경 252 km · disk `24.6 px`                                                          |
 
+> **2027-01-01 부기 (#1512)** — pluto · charon 의 제외를 풀었다. 지형을 경위도로 놓아 이미지 파일 없이 그린다: [ADR 20270101-1512](20270101-1512-pluto-surface.md).
+>
+> **2027-01-01 부기 (#1517)** — 달은 크레이터 분기를 쓰지 않는다: [ADR 20270101-1517](20270101-1517-mars-jupiter-moon-surface.md).
+>
+> **2027-01-02 부기 (#1522)** — 수성도 크레이터 분기를 쓰지 않는다: [ADR 20270102-1522](20270102-1522-earth-mercury-surface.md).
+
 출처:
 
 - 기하 알베도 — NASA NSSDC Planetary Fact Sheets: [Jovian satellites](https://nssdc.gsfc.nasa.gov/planetary/factsheet/joviansatfact.html) (visual geometric albedo) · [Saturnian satellites](https://nssdc.gsfc.nasa.gov/planetary/factsheet/saturniansatfact.html) · [Pluto/Charon](https://nssdc.gsfc.nasa.gov/planetary/factsheet/plutofact.html) · [Mercury](https://nssdc.gsfc.nasa.gov/planetary/factsheet/mercuryfact.html) · [Venus](https://nssdc.gsfc.nasa.gov/planetary/factsheet/venusfact.html) · [Moon](https://nssdc.gsfc.nasa.gov/planetary/factsheet/moonfact.html) (`0.12`)

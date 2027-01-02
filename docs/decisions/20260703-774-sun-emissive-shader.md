@@ -1,6 +1,7 @@
 # ADR 20260703-774 — 태양 emissive 절차 표면 셰이더 (granulation / limb darkening / 색온도 그라데이션)
 
 - **상태**: Accepted (cross-validate 2026-07-03)
+- **일부 대체 (2027-01-02)**: [ADR 20270102-1519](20270102-1519-golden-sun.md) 가 표면의 색과 무늬 (주연 감광 계수 · 쌀알 무늬 · `colorHint` 바탕색) 를 바꿨다. 나머지 결정은 유효하다
 - **날짜**: 2026-07-03
 - **결정자**: architect (sub-agent), 이슈 [#774](https://github.com/coseo12/astro-simulator/issues/774)
 - **관련**: #756 (절차적 행성 표면 셰이더 — 본 ADR 의 직접 선행), #782 (self-rotation + 광원 world normal 옵션 e), #675 (glow pixel marker), #738 (starfield)

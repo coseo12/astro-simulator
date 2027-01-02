@@ -7,6 +7,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import { getSolarSystem } from '../ephemeris/solar-system-loader.js';
+import { JUPITER_BRANCH_GLSL } from './mapped-surfaces.js';
+import { MERCURY_BRANCH_GLSL } from './mercury-surface.js';
+import { PLUTO_TINTS } from './pluto-surface.js';
 import {
   BODY_SUN_LAMBERT_MIX,
   BODY_TONE_GLSL,
@@ -20,7 +23,6 @@ import { hexToColor3 } from './color-utils.js';
 import {
   BIOME_TROPICAL_RGB,
   BIOME_TUNDRA_RGB,
-  DESERT_DETAIL,
   ICE_COLOR_RGB,
   LAND_COLOR_RGB,
   PLANET_FRAGMENT_SHADER,
@@ -133,7 +135,7 @@ describe('#1445 GLSL — 표면 · 구름이 같은 문자열을 보간한다', 
   });
 
   it('구름은 rgb 에만 곡선을 걸고 alpha 는 밀도 × 불투명도 그대로다', () => {
-    expect(CLOUD_FRAGMENT_SHADER).toContain('vec3 col = bodyTone(cloudColor * shade);');
+    expect(CLOUD_FRAGMENT_SHADER).toContain('vec3 col = bodyTone(cloudColor * shade * thick);');
     expect(CLOUD_FRAGMENT_SHADER).toContain('gl_FragColor = vec4(col, density * cloudOpacity);');
   });
 });
@@ -168,7 +170,7 @@ describe('#1445 §4-1 포화 상한의 전제 — 표면 색 최댓값 ≤ 1.15'
       for (let i = 0; i < SAMPLES; i++) {
         max = Math.max(
           max,
-          maxChannel(surfaceColorMirror(half, type, spherePoint(i), undefined, bands, crater)),
+          maxChannel(surfaceColorMirror(half, type, spherePoint(i), bands, crater)),
         );
       }
       return max / HALF;
@@ -181,23 +183,43 @@ describe('#1445 §4-1 포화 상한의 전제 — 표면 색 최댓값 ≤ 1.15'
       if (type === null) continue;
       const base = rgb(hexToColor3(body.colorHint?.hex ?? '#888888'));
       switch (type) {
-        case SurfaceType.GasBands:
         case SurfaceType.IceGiant:
         case SurfaceType.Cratered:
           maxima[body.id] = sampled(base, type, body.id);
           break;
         case SurfaceType.Rocky:
-          // 바다는 baseColor 감쇠, 육지 · 극관은 아래 색들의 mix — 볼록 결합이라 최댓값이 끝점을 넘지 않는다.
+          // #1522 — 가장 밝은 육지는 모래다. 밝은 모래 0.74 는 중간 결 (`medium`) 이 낮은 곳에만 있고, 결이 높으면
+          // 어두운 모래 0.62 쪽으로 간다 — 셰이더의 그 관계를 그대로 훑는다 (`broad` 는 가장 밝아지는 −0.5).
           maxima[body.id] = Math.max(
-            ...[
-              base,
-              ...[LAND_COLOR_RGB, BIOME_TROPICAL_RGB, BIOME_TUNDRA_RGB, ICE_COLOR_RGB].map(rgb),
-            ].map(maxChannel),
+            ...Array.from({ length: 101 }, (_, i) => {
+              const medium = i / 100 - 0.5;
+              const t = Math.min(Math.max((medium - 0.3 + 0.02) / 0.26, 0), 1);
+              const sand = 0.74 - 0.12 * t * t * (3 - 2 * t);
+              return sand * (1 + medium * 0.45 + 0.5 * 0.55 + 0.275 * 0.4);
+            }),
+            maxChannel(rgb(ICE_COLOR_RGB)) * 1.09,
+            ...[base, rgb(LAND_COLOR_RGB), rgb(BIOME_TROPICAL_RGB), rgb(BIOME_TUNDRA_RGB)].map(
+              maxChannel,
+            ),
           );
           break;
-        case SurfaceType.Desert:
-          // R · B 는 GLSL 이 [0, 1] 로 자르고 G 는 결 진폭만 곱한다.
-          maxima[body.id] = Math.max(1, base[1] * (1 + DESERT_DETAIL));
+        // 고유 지형 (`mapped-surfaces.ts`) — 가장 밝은 색 × 결 진폭의 위쪽 끝 (노이즈 `±0.5`).
+        case SurfaceType.Mars:
+          // 밝은 먼지 0.70 × (1 + 0.30 + 0.11) · 극관 0.93 × 1.06.
+          maxima[body.id] = Math.max(0.7 * 1.41, 0.93 * 1.06);
+          break;
+        case SurfaceType.Jupiter:
+          // 셰이더가 마지막에 1 로 자른다.
+          expect(JUPITER_BRANCH_GLSL.trimEnd().endsWith('col = min(col, vec3(1.0));')).toBe(true);
+          maxima[body.id] = 1;
+          break;
+        case SurfaceType.Mercury:
+          expect(MERCURY_BRANCH_GLSL.trimEnd().endsWith('col = min(col, vec3(1.0));')).toBe(true);
+          maxima[body.id] = 1;
+          break;
+        case SurfaceType.Moon:
+          // 고지 0.625 × (1 + 0.34 + 0.11) × 크레이터 테두리 2겹 (1 + 2 × 0.35 × 0.24) · 광조 0.86 은 섞기만 한다.
+          maxima[body.id] = 0.625 * 1.45 * 1.168;
           break;
         case SurfaceType.Volcanic:
         case SurfaceType.Icy: {
@@ -205,6 +227,22 @@ describe('#1445 §4-1 포화 상한의 전제 — 표면 색 최댓값 ≤ 1.15'
           maxima[body.id] = Math.max(...[base, rgb(p.accentA), rgb(p.accentB)].map(maxChannel));
           break;
         }
+        case SurfaceType.Pluto: {
+          // 결 노이즈는 색마다 진폭이 다르다 — 모든 색에 가장 큰 밝은 쪽 진폭 (0.35) 을 걸어 위로 어림한다.
+          // 어두운 지대는 진폭이 크지만 (1.85 배) 색 배율이 0.36 이라 여기 들지 않는다.
+          const tinted = (t: Rgb): number =>
+            maxChannel([base[0] * t[0], base[1] * t[1], base[2] * t[2]]);
+          const { midLatitude, north, pale, sputnik } = PLUTO_TINTS;
+          maxima[body.id] = Math.max(
+            ...[midLatitude, north, pale].map((t) => tinted(t) * 1.35),
+            tinted(sputnik) * 1.04,
+          );
+          break;
+        }
+        case SurfaceType.Charon:
+          // 결 진폭 최대 `1 + (0.5 + 0.5) × 0.6`. 붉은 얼룩은 모든 채널이 base 보다 어둡다.
+          maxima[body.id] = maxChannel(base) * 1.6;
+          break;
         case SurfaceType.Plain:
           maxima[body.id] = maxChannel(base);
           break;

@@ -3,7 +3,7 @@
  *
  * 검증 축 (ADR §DoD 5):
  *   1. 테이블 집합 — 크레이터 · 패턴 테이블 키 == 소비 타입 body (양방향) + 정확한 집합.
- *   2. 불변식 — §5-A 동결값 · `depth` 범위 `−1 ≤ depth < 1` · 보조색 `[0,1]` · 달 행 = 기존 상수 참조.
+ *   2. 불변식 — §5-A 동결값 · `depth` 범위 `−1 ≤ depth < 1` · 보조색 `[0,1]`.
  *   3. 누락 · 초과 · 타입 불일치 시 throw (기본값 fallback 금지).
  *   4. Icy `lineCount` 정수 `0 ≤ n ≤ 12` (GLSL 루프 상한 상수와 같은 값).
  *   5. 정적 분석 — GLSL 루프 상수 상한 · uniform 4중 SSoT · 예약어 · 분기 수식 · 밤면 자체 발광 없음.
@@ -22,7 +22,7 @@ import {
   CRATER_DEPTH_MIN,
   CRATER_TERRAIN_AMP,
   ICY_MAX_LINE_COUNT,
-  MOON_CRATER_PARAMS,
+  NEUTRAL_CRATER_PARAMS,
   PATTERN_SURFACE_TYPES,
   PLANET_FRAGMENT_SHADER,
   SURFACE_CRATER_PARAMS_BY_BODY,
@@ -64,7 +64,7 @@ describe('#1419 테이블 집합 — 소비 타입 body 만 행을 가진다 (�
     const derived = bodiesOfType((t) => t === SurfaceType.Cratered);
     expect(derived.length).toBeGreaterThan(0);
     expect(sorted(Object.keys(SURFACE_CRATER_PARAMS_BY_BODY))).toEqual(sorted(derived));
-    expect(sorted(derived)).toEqual(['callisto', 'ganymede', 'mercury', 'moon']);
+    expect(sorted(derived)).toEqual(['callisto', 'ganymede']);
   });
 
   it('keys(SURFACE_PATTERN_PARAMS_BY_BODY) == { id | type ∈ {Volcanic, Icy} } · 정확한 집합', () => {
@@ -83,13 +83,13 @@ describe('#1419 테이블 집합 — 소비 타입 body 만 행을 가진다 (�
     }
   });
 
-  it('등록 body 전건이 throw 없이 해석된다 — 비-Cratered 는 달 값 · 비-패턴은 null', () => {
+  it('등록 body 전건이 throw 없이 해석된다 — 비-Cratered 는 중립값 · 비-패턴은 null', () => {
     const entries = Object.entries(SURFACE_TYPE_BY_BODY);
     for (const [id, type] of entries) {
       const crater = resolveSurfaceCraterParams(id, type);
       const pattern = resolveSurfacePatternParams(id, type);
       if (type === SurfaceType.Cratered) expect(crater).toBe(SURFACE_CRATER_PARAMS_BY_BODY[id]);
-      else expect(crater).toBe(MOON_CRATER_PARAMS);
+      else expect(crater).toBe(NEUTRAL_CRATER_PARAMS);
       if (PATTERN_SURFACE_TYPES.has(type)) expect(pattern).toBe(SURFACE_PATTERN_PARAMS_BY_BODY[id]);
       else expect(pattern).toBeNull();
     }
@@ -97,14 +97,7 @@ describe('#1419 테이블 집합 — 소비 타입 body 만 행을 가진다 (�
 });
 
 describe('#1419 §5-A 동결값 (사용자 결정 2026-10-30 — 안 1)', () => {
-  it('크레이터 3 body', () => {
-    expect(SURFACE_CRATER_PARAMS_BY_BODY.mercury).toEqual({
-      density: 14,
-      depth: 0.4,
-      terrainAmp: 0.15,
-      regionAmp: 0.12,
-      regionFreq: 2.0,
-    });
+  it('크레이터 2 body', () => {
     expect(SURFACE_CRATER_PARAMS_BY_BODY.callisto).toEqual({
       density: 22,
       depth: -0.7,
@@ -142,9 +135,8 @@ describe('#1419 §5-A 동결값 (사용자 결정 2026-10-30 — 안 1)', () => 
     });
   });
 
-  it('달 행 == 기존 상수 · regionAmp 0', () => {
-    expect(SURFACE_CRATER_PARAMS_BY_BODY.moon).toBe(MOON_CRATER_PARAMS);
-    expect(MOON_CRATER_PARAMS).toEqual({
+  it('비-Cratered 중립값 == #1419 이전 바인딩 · regionAmp 0', () => {
+    expect(NEUTRAL_CRATER_PARAMS).toEqual({
       density: CRATER_DENSITY,
       depth: CRATER_DEPTH,
       terrainAmp: CRATER_TERRAIN_AMP,
@@ -153,29 +145,6 @@ describe('#1419 §5-A 동결값 (사용자 결정 2026-10-30 — 안 1)', () => 
     });
     // #1419 이전 GLSL 리터럴 값 그대로 (추출 시 값 불변).
     expect(CRATER_TERRAIN_AMP).toBe(0.15);
-  });
-
-  it('달 행은 기존 상수 식별자를 참조한다 — 리터럴 사본 금지 (소스 정적 검사, volt #69)', () => {
-    // 숫자 원시값은 런타임에서 참조와 사본을 구분할 수 없다 (PR #1276 리뷰 R1) — 선언 소스를 읽는다.
-    const src = readFileSync(new URL('./procedural-planet-shader.ts', import.meta.url), 'utf8');
-    const decl = src.match(
-      /export const MOON_CRATER_PARAMS[^=]*=\s*Object\.freeze\(\{([\s\S]*?)\}\);/,
-    );
-    const body = (decl?.[1] ?? '').replace(/\/\/.*$/gm, '');
-    expect(body.trim()).not.toBe('');
-    const fields = Object.fromEntries(
-      body
-        .split(',')
-        .map((part) => part.split(':').map((t) => t.trim()))
-        .filter((kv) => kv.length === 2 && kv[0] !== ''),
-    );
-    expect(fields).toMatchObject({
-      density: 'CRATER_DENSITY',
-      depth: 'CRATER_DEPTH',
-      terrainAmp: 'CRATER_TERRAIN_AMP',
-    });
-    const table = src.match(/export const SURFACE_CRATER_PARAMS_BY_BODY[^=]*=\s*\{([\s\S]*?)\n\};/);
-    expect(table?.[1] ?? '').toMatch(/\n\s*moon:\s*MOON_CRATER_PARAMS,/);
   });
 });
 
@@ -309,7 +278,10 @@ describe('#1419 정적 분석 — GLSL 분기 계약 (§5-4)', () => {
     expect(icy).toContain('if (float(i) >= patternParams.w) break;');
     // 루프 조건에 uniform 이 들어가면 상수 상한 계약이 깨진다.
     expect(icy).not.toMatch(/for \([^)]*patternParams/);
-    expect(FRAGMENT_CODE.match(/for \(/g) ?? []).toHaveLength(1);
+    // 나머지 루프 (달의 크레이터 2겹, #1517) 도 상한이 정수 리터럴이다.
+    const loops = FRAGMENT_CODE.match(/for \(/g) ?? [];
+    expect(loops).toHaveLength(2);
+    expect(FRAGMENT_CODE.match(/for \(int i = 0; i < \d+; i\+\+\)/g)).toHaveLength(loops.length);
   });
 
   it('GLSL 예약어를 지역 변수명으로 쓰지 않는다 (M4 — `patch` 컴파일 실패)', () => {
@@ -470,12 +442,12 @@ describe('#1419 바인딩 — 등록 body 전건의 uniform == 해석 함수 결
     }
   });
 
-  it('비-Cratered body 의 크레이터 uniform = #1419 이전 바인딩 (달 상수)', () => {
+  it('비-Cratered body 의 크레이터 uniform = #1419 이전 바인딩', () => {
     const engine = new NullEngine();
     const scene = new Scene(engine);
     scene.activeCamera = new ArcRotateCamera('cam', 0, Math.PI / 2, 50, Vector3.Zero(), scene);
     try {
-      for (const id of ['earth', 'mars', 'jupiter', 'uranus', 'neptune', 'saturn']) {
+      for (const id of ['earth', 'mars', 'jupiter', 'moon', 'uranus', 'neptune', 'saturn']) {
         const body = { id, colorHint: { hex: '#808080' } } as unknown as LoadedCelestialBody;
         const s = createProceduralPlanetMaterial(
           scene,
