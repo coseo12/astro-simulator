@@ -180,6 +180,7 @@ import {
   type ScreenPoint,
 } from './body-screen-projection.js';
 import {
+  GLOW_MARKER_ACTIVATION_PX_DIAMETER,
   GLOW_MARKER_DEFAULT_SATELLITE_RATIO,
   resolveGlowMarker,
   resolveGlowMarkerEmissiveScaleForColor,
@@ -940,7 +941,7 @@ export interface SolarSystemSceneOptions {
    *
    * 동작 (true 일 때): `SURFACE_TYPE_BY_BODY` 테이블 등록 body (등록 집합 = 그 테이블의 키) 의
    * high/mid variant 머티리얼을 절차 ShaderMaterial 로 교체 (base color = colorHint.hex 위 변조).
-   * low (billboard) + tier-c (`forceOverride:'low'`) 는 자동 단색 (별도 코드 0 — ADR §결정 3).
+   * low (billboard) + tier-c (`forceOverride:'low'`, 고른 천체 제외 #1527) 는 자동 단색 (ADR §결정 3).
    * 미등록 body 는 같은 셰이더의 `Plain` 타입 (무늬 없음, #1445). ADR `docs/decisions/20260628-756-procedural-planet-surface.md`.
    */
   surfaceDetail?: boolean;
@@ -3431,7 +3432,13 @@ export function createSolarSystemScene(
         pxDiameter: coverage * 2,
       });
       // #1527 — 고른 천체는 강제에서 뺀다. 무늬 없는 공은 집계에서 mid 로 센다.
-      const look = lodOverride !== 'auto' && pickedBodyId === body.id ? pickedBodyLook : undefined;
+      //   공이 표시 점보다 작아지는 거리에서는 점으로 둔다 — 공으로 남기면 1 px 아래로 줄어 사라진다.
+      const look =
+        lodOverride !== 'auto' &&
+        pickedBodyId === body.id &&
+        coverage * 2 >= GLOW_MARKER_ACTIVATION_PX_DIAMETER
+          ? pickedBodyLook
+          : undefined;
       const nextVariant: LodVariant =
         look === undefined ? guardedLevel : look === 'plain' ? 'plain' : 'high';
       const nextLevel: LodLevel = nextVariant === 'plain' ? 'mid' : nextVariant;
@@ -4182,6 +4189,7 @@ export function createSolarSystemScene(
     for (const variant of [
       midVariants.get(CLOUD_LAYER_BODY_ID),
       lowVariants.get(CLOUD_LAYER_BODY_ID),
+      plainVariants.get(CLOUD_LAYER_BODY_ID),
     ]) {
       if (variant) hostFamilies.registerMember(variant, layer.host, HOST_FAMILY_RANK);
     }

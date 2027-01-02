@@ -678,7 +678,7 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
     // #677 이 막는 것은 **순서 race** 다 — capability `.then` 과 handler 등록 중 어느 쪽이
     // 먼저 끝나는지가 비결정적이라는 것. 그걸 실제로 덮는 것은 #677 fix 의 **2중 경로**다
     // (위 tier-c 분기: `__gpuTierForceLod` 플래그 + `coreRef.current?.command(...)`). 두 순서가
-    // 모두 덮인다 — capability 가 먼저면 command 가 no-op 이고 아래 `resolveLodWithTierForce`
+    // 모두 덮인다 — capability 가 먼저면 command 가 no-op 이고 아래 `applyLodWithTierForce`
     // 가 **매 진입마다** 플래그를 재참조해 적용하며, handler 가 먼저면 command 가 먹는다
     // (`coreRef.current = instance` 는 `:351` 의 **동기** 대입이라 그 시점 이후 항상 유효하다).
     // ⚠️ 그래서 그 2중 경로는 **중복이 아니다**. 한쪽을 지우면 #677 이 재발한다.
@@ -938,7 +938,7 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
         const starfieldVisible = resolveStarfieldVisible(starsParamVisible, !isSoftwareRenderer);
         // #756 — 절차적 행성 표면 셰이더 기본 ON + `?surface=off` 옵트아웃 (ADR 20260628-756 §결정 4).
         // starfield 와 달리 전체화면 fill 이 아닌 body 표면만 → tier-c 는 forceOverride:'low' 가
-        // 자동 우회 (low variant = 단색, 별도 software 감지 불필요 — ADR §결정 3).
+        // 자동 우회 (low variant = 단색, 고른 천체 제외 #1527. 별도 software 감지 불필요 — ADR §결정 3).
         const surfaceParam = new URLSearchParams(window.location.search).get('surface');
         const surfaceVisible = parseSurfaceVisible(surfaceParam);
         // #782 — 행성 self-rotation (자전) 기본 ON + `?rotate=off` 옵트아웃 (ADR 20260628-756 §A2.3 결정 7).
