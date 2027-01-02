@@ -390,10 +390,18 @@ export class CameraController {
 
   /**
    * #1464 — 개요 복귀 전환이 진행 중인가. 도중에는 카메라가 태양 근처를 지날 수 있는데, 그 순간 거리로 tier 를 다시 정하면
-   * tier 전환이 복귀 애니메이션을 멈춰 개요 거리에 도달하지 못한다 — 매 프레임 tier 재판정은 이 값이 참인 동안 쉬어야 한다.
+   * tier 전환이 복귀 애니메이션을 멈춰 개요 거리에 도달하지 못한다 (재판정은 `isMoving` 이 참인 동안 쉰다).
    */
   get isResetting(): boolean {
     return this.#move?.isReset === true;
+  }
+
+  /**
+   * #1530 — 천체 선택 · 개요 복귀로 카메라가 날아가는 중인가. 출발한 자리의 거리로 tier 를 다시 정하면 비행이 끊겨 엉뚱한 거리에
+   * 멈추므로, 매 프레임 tier 재판정은 이 값이 참인 동안 쉰다.
+   */
+  get isMoving(): boolean {
+    return this.#move !== null;
   }
 
   #currentView(): CameraView {
@@ -510,7 +518,10 @@ export class CameraController {
     }
 
     const targetPos = mesh.absolutePosition.clone();
-    if (endPose) this.#cutIfBlocked(targetPos, desiredRadius, endPose);
+    if (endPose && this.#cutIfBlocked(targetPos, desiredRadius, endPose)) {
+      this.#attachFollow(mesh);
+      return;
+    }
 
     // R-Phase #507 — 새 focus 진입 시 기존 follow observer detach. Animation 도중 race 방지 +
     // 이전 mesh 가 dispose 되지 않은 채 attach 잔존하는 경로 차단.
@@ -668,15 +679,18 @@ export class CameraController {
   }
 
   /**
-   * #1530 — 날아가는 길이 천체를 뚫으면 끝 화면으로 바로 바꾼다 (예: 보름 무렵 지구 → 달). 뚫고 지나가면 몇 프레임 동안 그 천체가 화면을
+   * #1530 — 날아가는 길이 천체를 뚫으면 끝 화면으로 바로 바꾸고 `true` 를 돌려준다. 뚫고 지나가면 몇 프레임 동안 그 천체가 화면을
    * 덮거나 속이 비어 보인다.
    */
-  #cutIfBlocked(target: Vector3, radius: number, end: EndPose): void {
-    if (!this.#isFlightBlocked(target, radius, end)) return;
+  #cutIfBlocked(target: Vector3, radius: number, end: EndPose): boolean {
+    if (!this.#isFlightBlocked(target, radius, end)) return false;
     this.#cancelTurn();
+    // 천체 선택에 따른 tier 전환이 300 ms 동안 radius 를 함께 쓴다 — 남기면 다음 프레임에 덮는다.
+    this.#scene.stopAnimation(this.camera, 'tier-transition-radius');
     this.camera.target.copyFrom(target);
     this.#setPose(end.up, end.alpha, end.beta);
     this.camera.radius = radius;
+    return true;
   }
 
   /** 위치 (`#easing`) 와 자세 (`easeTurn`) 가 실제 전환과 같은 속도로 변하는 길을 짧은 선분으로 나눠 천체와의 거리를 잰다. */
@@ -699,6 +713,7 @@ export class CameraController {
       );
     }
     for (const mesh of this.#obstacles()) {
+      mesh.computeWorldMatrix(true);
       const center = mesh.absolutePosition;
       const clearance = resolveMeshVisualRadius(mesh) * FLIGHT_CLEARANCE;
       for (let i = 1; i < path.length; i += 1) {
@@ -747,6 +762,7 @@ export class CameraController {
     // #1390 PR3 — 위 방향을 주지 않으면 기본 (+Y) 이다 (`DEFAULT_CAMERA_*` 각의 기준 축). #1483 — 앱 개요는 황도 북극을 준다.
     const endPose = this.#resolveEndPose(viewDirection, viewUp);
     if (!endPose) this.#applyViewUp(undefined);
+    // 바로 바꾼 뒤에도 아래 전환은 그대로 시작한다 — 같은 명령이 두 번 오는 것을 `isResetting` 으로 거른다.
     else this.#cutIfBlocked(target, targetRadius, endPose);
 
     const targetTween = Animation.CreateAndStartAnimation(

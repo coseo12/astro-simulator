@@ -407,6 +407,30 @@ describe('#1530 — 날아가는 길이 천체를 뚫으면 바로 도착한다'
     expect(distances.at(-1)).toBeCloseTo(20, 3);
   });
 
+  it('바로 도착한 뒤에는 움직이는 위성을 곧장 따라간다', () => {
+    const { scene, camera, moon, controller } = setup(-15, 0);
+    controller.focusOn({ mesh: moon, radius: 5, ...FRONT });
+    expect(controller.isMoving).toBe(false);
+    moon.position.y = 6;
+    renderFrames(scene, 1);
+    expect(camera.target.equals(moon.position)).toBe(true);
+  });
+
+  it('날아가는 동안 `isMoving` 이 참이고, 풀릴 때는 이미 도착해 있다', () => {
+    const { scene, camera, moon, controller } = setup(0, 15);
+    const radiusWhenFree: number[] = [];
+    scene.onBeforeRenderObservable.add(() => {
+      if (!controller.isMoving) {
+        radiusWhenFree.push(Vector3.Distance(camera.globalPosition, camera.target));
+      }
+    });
+    controller.focusOn({ mesh: moon, radius: 5, ...FRONT });
+    expect(controller.isMoving).toBe(true);
+    renderFrames(scene, SETTLE_FRAMES);
+    expect(radiusWhenFree.length).toBeGreaterThan(0);
+    for (const r of radiusWhenFree) expect(r).toBeCloseTo(5, 3);
+  });
+
   it('길이 비어 있으면 지금 자리에서 날아간다', () => {
     const { scene, camera, moon, controller } = setup(0, 15);
     controller.focusOn({ mesh: moon, radius: 5, ...FRONT });

@@ -157,7 +157,12 @@ import {
   computeFloatingOriginForTier,
   type Tier,
 } from './tier.js';
-import { computeTargetRadius, runTierTransition } from './tier-transition.js';
+import {
+  computeTargetRadius,
+  rescalePanInertiaForTier,
+  rescaleZoomInertiaForTier,
+  runTierTransition,
+} from './tier-transition.js';
 import { R_PHASE_BODY_ALLOWLIST } from './r-phase-allowlist.js';
 import { getOrbitVisualScale } from './orbit-visual-scale.js';
 import {
@@ -2872,7 +2877,7 @@ export function createSolarSystemScene(
       pendingTierCleanup?.();
       const focusMesh = focusBodyIdForAssert ? meshes.get(focusBodyIdForAssert) : undefined;
       // #1478 — 자유 시점의 줌 crossing. 포커스가 있으면 아래 전환이 target 을 천체에 맞추지만, 없으면 옛 단위 · 옛 원점의
-      // 숫자가 그대로 남아 보던 곳을 잃는다. 전체 보기 (`preserveFocusDistance` 거짓) 는 복귀 이동이 target 을 정한다.
+      // 숫자가 그대로 남아 보던 곳을 잃는다. 천체 선택 · 전체 보기 (`preserveFocusDistance` 거짓) 는 아래에서 radius 와 함께 옮긴다.
       if (!focusMesh && preserveFocusDistance) carryCameraTarget(cam, frameBefore);
       const targetBefore = cam.target.clone();
       const radiusBefore = cam.radius;
@@ -2906,6 +2911,9 @@ export function createSolarSystemScene(
         cam.target.copyFrom(targetBefore);
         carryCameraTarget(cam, frameBefore);
         cam.radius = computeTargetRadius(radiusBefore, oldScale, newScale);
+        // 직전 휠 · 끌기의 남은 관성은 버린다 (배율 0) — 도착 거리에 더해져 더 가까이 선다.
+        rescaleZoomInertiaForTier(cam, 1, 0);
+        rescalePanInertiaForTier(cam, 1, 0);
         scene.updateTransformMatrix(true);
       }
     }
