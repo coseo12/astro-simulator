@@ -186,6 +186,8 @@ export function disposeEarthRegionTexture(scene: Scene): void {
 
 /** 늘 눈에 덮인 곳 — 그린란드와 높은 산줄기. */
 const GREENLAND: Spot = [-41, 73.5, 27 * Math.cos((73.5 * Math.PI) / 180), 11.5, 1];
+/** 위도가 높아지며 넓어지는 북쪽 끝 — 타원 하나로는 두 모서리가 남는다. 빙하가 많은 엘즈미어섬 동쪽도 덮는다. */
+const GREENLAND_NORTH: Spot = [-46, 81, 36 * Math.cos((81 * Math.PI) / 180), 5.5, 1];
 const SNOWY_RANGES: readonly { spot: Spot; warp: number; soft: number }[] = [
   { spot: [84, 31, 12 * Math.cos((31 * Math.PI) / 180), 2.2, 1], warp: 0.35, soft: 0.6 }, // 히말라야
   { spot: [-71, -42, 2 * Math.cos((42 * Math.PI) / 180), 11, 0.7], warp: 0.2, soft: 0.5 }, // 안데스 남부
@@ -207,8 +209,10 @@ vec4 earthRegions(vec2 lonLat) {
 float cityDots(vec3 p, float k, float keep) {
   vec3 q = p * k;
   vec3 r = hash33(floor(q));
-  float d = length(fract(q) - (0.25 + 0.5 * r.zxy));
-  return step(1.0 - keep, r.x) * (1.0 - smoothstep(0.05, 0.16 + 0.22 * r.y, d)) * (0.5 + r.y);
+  // 점이 칸 밖으로 나가면 곧게 잘리므로 중심을 반지름만큼 안쪽에 둔다.
+  float radius = 0.16 + 0.22 * r.y;
+  float d = length(fract(q) - mix(vec3(radius), vec3(1.0 - radius), r.zxy));
+  return step(1.0 - keep, r.x) * (1.0 - smoothstep(0.05, radius, d)) * (0.5 + r.y);
 }`;
 
 /**
@@ -248,7 +252,7 @@ export const EARTH_BRANCH_GLSL = /* glsl */ `
     vec3 oceanCol = baseColor * mix(vec3(1.0), deepOceanFactor, oceanDepth);
     col = mix(oceanCol, landCol, landMask);
     // 눈과 얼음 — 그린란드 · 남극 · 북극해 · 높은 산줄기
-    float iceMask = ${spotTerm(GREENLAND, 0.25, 0.12)} * landMask;
+    float iceMask = max(${spotTerm(GREENLAND, 0.25, 0.12)}, ${spotTerm(GREENLAND_NORTH, 0.25, 0.12)}) * landMask;
     // 남극 둘레의 바다는 해안 가까이만 언다. 마스크가 없으면 (로딩 중 · 실패 · 원거리) 해안을 모르므로 전부 언다.
     float southShore = mix(1.0, mix(smoothstep(0.02, 0.30, maskLand), 1.0, landMask), uMaskEnabled);
     iceMask = max(iceMask, smoothstep(62.0, 66.0, -lat + medium * 6.0) * southShore);
@@ -269,8 +273,12 @@ ${snowyRanges}
     float lightGate = landMask * (1.0 - iceMask) * uMaskEnabled;
     float city = max(0.06, earthRegions(lonLat + edge * 0.5).a);
     float glow = smoothstep(0.02, 0.30, fine + medium * 0.5 + city * 0.16);
-    float dots = cityDots(p, nightLightFrequency, 0.20 + 0.55 * city)
-      + 0.8 * cityDots(p, nightLightFrequency * 1.9, 0.15 + 0.65 * city);
+    // 낮과 바다에서는 점을 계산하지 않는다 (곱해져 0 이 된다).
+    float dots = 0.0;
+    if (nightFactor * lightGate > 0.0) {
+      dots = cityDots(p, nightLightFrequency, 0.20 + 0.55 * city)
+        + 0.8 * cityDots(p, nightLightFrequency * 1.9, 0.15 + 0.65 * city);
+    }
     float lightDensity = city * (dots * 1.28 + glow * 0.24);
     lights = nightLightStrength * nightFactor * lightGate * lightDensity;
 
