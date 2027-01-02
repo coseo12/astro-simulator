@@ -186,7 +186,7 @@ export function disposeEarthRegionTexture(scene: Scene): void {
 
 /** 늘 눈에 덮인 곳 — 그린란드와 높은 산줄기. */
 const GREENLAND: Spot = [-41, 73.5, 27 * Math.cos((73.5 * Math.PI) / 180), 11.5, 1];
-/** 위도가 높아지며 넓어지는 북쪽 끝 — 타원 하나로는 두 모서리가 남는다. */
+/** 위도가 높아지며 넓어지는 북쪽 끝 — 타원 하나로는 두 모서리가 남는다. 빙하가 많은 엘즈미어섬 동쪽도 덮는다. */
 const GREENLAND_NORTH: Spot = [-46, 81, 36 * Math.cos((81 * Math.PI) / 180), 5.5, 1];
 const SNOWY_RANGES: readonly { spot: Spot; warp: number; soft: number }[] = [
   { spot: [84, 31, 12 * Math.cos((31 * Math.PI) / 180), 2.2, 1], warp: 0.35, soft: 0.6 }, // 히말라야

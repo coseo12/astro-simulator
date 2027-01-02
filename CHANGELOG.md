@@ -10,7 +10,7 @@ Semantic Versioning을 따른다.
 - **[#1512] 명왕성 · 카론 표면** ([#1512](https://github.com/coseo12/astro-simulator/issues/1512)). 명왕성에 하트 · 적도의 적갈색 띠 · 누런 북극이, 카론에 북극의 붉은 얼룩이 생긴다. 지형의 위치는 NASA 뉴허라이즌스 지도에서 읽었고 윤곽은 단순하게 다듬었다. ADR [`20270101-1512`](docs/decisions/20270101-1512-pluto-surface.md).
 - **[#1517] 화성 · 목성 · 달 표면** ([#1517](https://github.com/coseo12/astro-simulator/issues/1517)). 화성에 어두운 지대 · 마리네리스 협곡 · 극관이, 목성에 위도별 띠와 대적점이, 달에 바다와 밝은 광조 크레이터가 실제 자리에 생긴다. 윤곽은 단순하게 다듬었다. 화성으로 처음 이동할 때의 순간 멈춤은 67 ms 로 v0.118.0 (73 ms) 과 비슷하다. ADR [`20270101-1517`](docs/decisions/20270101-1517-mars-jupiter-moon-surface.md).
 - **[#1519] 금빛 태양** ([#1519](https://github.com/coseo12/astro-simulator/issues/1519)). 태양 표면에 그물 무늬 · 어두운 줄 · 밝은 활동 영역이 생기고, 회색 코로나는 금빛 빛무리로, 분홍 띠 홍염은 표면에서 솟는 커튼으로 바뀐다. 자외선 관측 사진을 본뜬 표시 색이고 눈에 보이는 태양의 색은 아니다. ADR [`20270102-1519`](docs/decisions/20270102-1519-golden-sun.md).
-- **[#1522] 지구 · 수성 표면** ([#1522](https://github.com/coseo12/astro-simulator/issues/1522)). 지구에 사하라 · 아마존 · 그린란드가 제자리에 생기고, 밤 불빛은 사람이 많이 사는 곳에 모이며, 구름이 저기압처럼 감긴다. 수성은 햇빛에 그늘지는 충돌구와 밝은 줄기로 덮인다. ADR [`20270102-1522`](docs/decisions/20270102-1522-earth-mercury-surface.md).
+- **[#1522] 지구 · 수성 표면** ([#1522](https://github.com/coseo12/astro-simulator/issues/1522)). 지구에 사하라 · 아마존 · 그린란드가 제자리에 생기고, 밤 불빛은 사람이 많이 사는 곳에 모이며, 구름이 저기압처럼 감긴다. 수성은 햇빛에 그늘지는 충돌구와 밝은 줄기로 덮인다. ADR [`20270102-1522`](docs/decisions/20270102-1522-earth-mercury-surface.md). 가장자리 구름이 점선으로 깨지던 것 · 그린란드 북쪽 끝 · 밤 불빛이 곧게 잘리던 것은 [#1524](https://github.com/coseo12/astro-simulator/issues/1524) 에서 고쳤다.
 
 ### Fixed
 

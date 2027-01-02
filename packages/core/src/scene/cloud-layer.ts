@@ -186,10 +186,6 @@ uniform sampler2D cloudStorm;
 ${ECLIPSE_SHADOW_GLSL}
 ${BODY_TONE_GLSL}
 ${QUICK_NOISE_GLSL}
-// 화소 하나가 무늬 한 칸보다 넓게 덮으면 평균값으로 바꾼다 — 가장자리에서 가는 결이 점선으로 깨지지 않는다 (#1524).
-float cloudGrain(vec3 q, float pixel) {
-  return mix(quickNoise(q), 0.5, smoothstep(0.15, 0.55, pixel));
-}
 
 void main(void) {
   vec3 p = normalize(vLocalPos);
@@ -215,23 +211,35 @@ void main(void) {
   float storm = texture2D(cloudStorm, fieldUv).r;
   vec3 wisp = vec3(p.x, p.y * ${CLOUD_LATITUDE_STRETCH}, p.z) + flow.xyz;
   float big = flow.w;
-  // facing — 정면 1, 가장자리 0. 비스듬한 곳에서만 부드럽게 한다 (한가운데의 가는 결은 승인된 모습이라 그대로 둔다).
+  // 화소 하나가 무늬 한 칸보다 넓게 덮으면 평균값 (0.5) 으로 바꾼다 — 가장자리에서 가는 결이 점선으로 깨지지 않는다 (#1524).
+  // facing — 정면 1, 가장자리 0 (의 제곱). 한가운데의 가는 결은 승인된 모습이라 비스듬한 곳에서만 바꾼다.
   vec3 dx = dFdx(p);
   vec3 dy = dFdy(p);
-  float facing = 2.0 * length(cross(dx, dy)) / (dot(dx, dx) + dot(dy, dy) + 1e-20);
-  float pixel = length(fwidth(wisp)) * (1.0 - smoothstep(0.6, 0.9, facing));
+  vec3 area = cross(dx, dy);
+  float spread = dot(dx, dx) + dot(dy, dy) + 1e-20;
+  float facing = 4.0 * dot(area, area) / (spread * spread);
+  float pixel = length(fwidth(wisp)) * (1.0 - smoothstep(0.36, 0.81, facing));
   vec3 midAt = wisp * 7.5;
-  float mid = 0.55 * cloudGrain(midAt, pixel * 7.5) + 0.30 * cloudGrain(midAt * 2.3, pixel * 17.0)
-    + 0.15 * cloudGrain(midAt * 4.7, pixel * 35.0);
-  vec3 smallAt = wisp * 26.0 + 7.0;
-  float small = 0.55 * cloudGrain(smallAt, pixel * 26.0) + 0.30 * cloudGrain(smallAt * 2.3, pixel * 60.0) + 0.075;
-  float tiny = 0.55 * cloudGrain(wisp * 80.0 + 3.0, pixel * 80.0) + 0.225;
+  vec3 midGrain = vec3(quickNoise(midAt), quickNoise(midAt * 2.3), quickNoise(midAt * 4.7));
+  midGrain = mix(midGrain, vec3(0.5), clamp(pixel * vec3(18.75, 42.5, 87.5) - 0.375, 0.0, 1.0));
+  float mid = dot(midGrain, vec3(0.55, 0.30, 0.15));
   // 적도 수렴대와 중위도 저기압대에 많고 아열대에는 적다.
   float lat = latitude * 57.29578 + (big - 0.5) * 22.0;
   float tropic = (lat - 6.0) / 8.0;
   float dry = (abs(lat) - 23.0) / 10.0;
   float stormy = (abs(lat) - 54.0) / 15.0;
   float belts = 0.018 + 0.10 * exp(-tropic * tropic) - 0.11 * exp(-dry * dry) + 0.12 * exp(-stormy * stormy);
+  // 더 가는 결은 결과를 바꿀 수 있는 곳에서만 계산한다 — 가장 커도 (small 0.925 · tiny 0.775) 구름이 생기지 않는 맑은 하늘과,
+  // 전부 평균값이 되는 가장자리는 건너뛴다.
+  bool clearSky = 0.46 * big + 0.30 * mid + 0.211 + belts < cloudCover && mid + big < 0.88 && storm <= 0.0;
+  vec3 fineGrain = vec3(0.5);
+  if (!clearSky && pixel * 65.0 < 1.375) {
+    vec3 smallAt = wisp * 26.0 + 7.0;
+    fineGrain = vec3(quickNoise(smallAt), quickNoise(smallAt * 2.3), quickNoise(wisp * 80.0 + 3.0));
+    fineGrain = mix(fineGrain, vec3(0.5), clamp(pixel * vec3(65.0, 150.0, 200.0) - 0.375, 0.0, 1.0));
+  }
+  float small = 0.55 * fineGrain.x + 0.30 * fineGrain.y + 0.075;
+  float tiny = 0.55 * fineGrain.z + 0.225;
   float d = 0.46 * big + 0.30 * mid + 0.16 * small + 0.08 * tiny + belts;
   float density = smoothstep(cloudCover, cloudCover + cloudSharpness, d);
   // 바다 위에 흩어진 작은 뭉게구름
