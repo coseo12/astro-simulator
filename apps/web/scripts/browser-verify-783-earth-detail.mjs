@@ -35,13 +35,15 @@
  *  - DoD 1 극관: disk 세로 양극단 12% (낮면 측, 남북 각각) near-white (min(R,G,B)≥80 &&
  *    max−min≤70 — #1445 재기준, 상수 주석 참조) 비율 ≥ 50% + OFF(&surface=off) 대비 유의 증가.
  *  - DoD 2 biome: 적도 밴드 (|dy|≤0.15R) land 픽셀 평균 G-share > 중위도 밴드 (0.4–0.65R).
+ *    구름을 끈 프레임(&clouds=off)에서 잰다 (#1522, 사용자 승인 2027-01-02) — 구름이 아마존을 가려
+ *    육지 색이 아니라 구름 색이 섞인다. 비교식은 그대로다.
  *  - DoD 3 마젠타 0: disk 픽셀 중 R>G+15 && B>G+15 개수 0.
  *  - DoD 4: 밤면 극 휘도 × 2 < 낮면 극 휘도 (#773 무회귀 — 극관도 shade 곱 아래. #1445 가 배율 3 → 2).
  *  - **콘솔 축** (#1201): 위 넷은 전부 `hasSimErrors` 를 conjunct 로 갖는다. ON 프레임은 넷 전부에,
- *    OFF 프레임은 DoD 1 (`capPass` 비교항) 에 건다 — 배선 근거는 `runDod` 의 판정 블록 주석.
+ *    (DoD 2 는 구름을 끈 프레임), OFF 프레임은 DoD 1 (`capPass` 비교항) 에 건다 — 배선 근거는 `runDod` 의 판정 블록 주석.
  *
  * 모드:
- *   node browser-verify-783-earth-detail.mjs                     # DoD 측정 (earth ON vs OFF)
+ *   node browser-verify-783-earth-detail.mjs                     # DoD 측정 (earth ON · 구름 OFF · 표면 OFF)
  *   MODE=others CAPTURE_DIR=/abs node ...                        # mars/jupiter/moon 결정적 캡처 (분기 격리 diff 용)
  *   MODE=diff node ... <dirA> <dirB>                             # 캡처 dir 픽셀 diff (Concrete Prediction: ≈0)
  *   MODE=ocean node ...                                          # #1197 바다 깊이 그라데이션 (D5/D6/D6-b, uniform 주입 내장)
@@ -1013,10 +1015,11 @@ const OTHER_BODIES = ['mars', 'jupiter', 'moon'];
         return;
       }
 
-      // MODE=dod — DoD 측정 (ON vs OFF).
+      // MODE=dod — DoD 측정 (ON · 구름 OFF · 표면 OFF).
       const out = {};
       for (const [label, extra] of [
         ['on', ''],
+        ['clear', '&clouds=off'],
         ['off', '&surface=off'],
       ]) {
         const { context, page, consoleErrors } = await setupPage(
@@ -1046,15 +1049,14 @@ const OTHER_BODIES = ['mars', 'jupiter', 'moon'];
         // #1201 R5 — 개수가 아니라 **메시지 배열**을 넘긴다 (ocean 3 프레임과 같은 표현).
         // 판정은 `hasSimErrors` 가 하고, 붉게 죽었을 때 원인 문자열이 로그에 남아야 한다.
         out[label] = { ...m, consoleErrors };
-        console.log(`\n=== earth surface=${label} ===`);
+        console.log(`\n=== earth frame=${label} ===`);
         console.log(JSON.stringify(m, null, 2));
         if (consoleErrors.length) console.log(`  ↳ console errors: ${consoleErrors.length}`);
         await context.close();
       }
 
       // 판정 (§A3.5 산식).
-      const on = out.on,
-        off = out.off;
+      const { on, clear, off } = out;
       // ── 콘솔 축 (#1201 R5 — MODE=ocean 과 같은 클래스) ─────────────────────
       // 두 프레임 모두 에러를 **수집**해 인쇄까지 하고 있었으나 DoD 1~4 판정식에는 항이
       // 없었다. 그래서 셰이더 컴파일 경고나 WebGL 예외가 나도 픽셀 수치만 서면 전건 초록이었다.
@@ -1063,14 +1065,15 @@ const OTHER_BODIES = ['mars', 'jupiter', 'moon'];
       //
       // **프레임↔술어 배선**: 각 프레임은 그 프레임을 **소비하는** 술어에만 건다 (ocean 에서
       // D5=ON · D6=negative · D6-b=zero 로 나눈 것과 같은 규칙). `off` 프레임은 DoD 1 의
-      // `capPass` 비교항으로만 쓰이므로 DoD 1 에만, `on` 은 넷 전부에 들어간다. 그 결과
+      // `capPass` 비교항으로만 쓰이므로 DoD 1 에만, `clear` 는 DoD 2 에만, `on` 은 DoD 1 · 3 · 4 에 들어간다. 그 결과
       // 어느 프레임이 붉은지가 **어느 DoD 가 죽었는지로 구분**된다 — `off` 에만 에러가 나면
-      // DoD 1 단독 FAIL, `on` 에 나면 DoD 1~4 전건 FAIL.
+      // DoD 1 단독 FAIL, `clear` 면 DoD 2 단독 FAIL, `on` 이면 DoD 1 · 3 · 4 FAIL.
       //
       // ⚠️ `off` 를 DoD 1 에 거는 것이 특히 필요한 이유: `capPass` 의 세 번째 conjunct 는
       // `off[side].whiteDayPct === null ||` 로 시작한다. 즉 OFF 프레임 측정이 무너져 `null` 이
       // 되면 비교항이 **스스로 참이 되어** 사라진다 — 측정 실패가 완화로 둔갑하는 경로다.
       const onConsoleOk = !hasSimErrors(on.consoleErrors);
+      const clearConsoleOk = !hasSimErrors(clear.consoleErrors);
       const offConsoleOk = !hasSimErrors(off.consoleErrors);
       const capPass = (side) =>
         on[side].whiteDayPct !== null &&
@@ -1078,7 +1081,10 @@ const OTHER_BODIES = ['mars', 'jupiter', 'moon'];
         (off[side].whiteDayPct === null || on[side].whiteDayPct > off[side].whiteDayPct);
       const dod1 = capPass('north') && capPass('south') && onConsoleOk && offConsoleOk;
       const dod2 =
-        on.eqGShare !== null && on.midGShare !== null && on.eqGShare > on.midGShare && onConsoleOk;
+        clear.eqGShare !== null &&
+        clear.midGShare !== null &&
+        clear.eqGShare > clear.midGShare &&
+        clearConsoleOk;
       const dod3 = on.magenta === 0 && onConsoleOk;
       const dod4 = on.nightPolarLum < on.dayPolarLum / DAY_NIGHT_POLAR_RATIO && onConsoleOk;
       console.log('\n=== 판정 (§A3.5) ===');
@@ -1086,7 +1092,7 @@ const OTHER_BODIES = ['mars', 'jupiter', 'moon'];
         `DoD 1 극관(낮면 남북): N ${on.north.whiteDayPct}% / S ${on.south.whiteDayPct}% (≥50, OFF N ${off.north.whiteDayPct}% / S ${off.south.whiteDayPct}%) · console err ON ${on.consoleErrors.length} / OFF ${off.consoleErrors.length} (== 0) → ${dod1 ? 'PASS' : 'FAIL'}`,
       );
       console.log(
-        `DoD 2 biome: 적도 G-share ${on.eqGShare} (n=${on.eqN}) > 중위도 ${on.midGShare} (n=${on.midN}) · console err ON ${on.consoleErrors.length} (== 0) → ${dod2 ? 'PASS' : 'FAIL'}`,
+        `DoD 2 biome (구름 OFF): 적도 G-share ${clear.eqGShare} (n=${clear.eqN}) > 중위도 ${clear.midGShare} (n=${clear.midN}) · console err 구름 OFF ${clear.consoleErrors.length} (== 0) → ${dod2 ? 'PASS' : 'FAIL'}`,
       );
       console.log(
         `DoD 3 마젠타: ${on.magenta} px · console err ON ${on.consoleErrors.length} (== 0) → ${dod3 ? 'PASS' : 'FAIL'}`,
@@ -1098,6 +1104,7 @@ const OTHER_BODIES = ['mars', 'jupiter', 'moon'];
       // 표본이고, 「콘솔 에러 N 건」 하나로 뭉뚱그리면 어느 축이 붉은지 로그에서 못 읽는다.
       for (const [label, frame] of [
         ['ON', on],
+        ['구름 OFF', clear],
         ['OFF', off],
       ]) {
         if (frame.consoleErrors.length === 0) continue;
