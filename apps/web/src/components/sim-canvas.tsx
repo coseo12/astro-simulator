@@ -678,7 +678,7 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
     // #677 이 막는 것은 **순서 race** 다 — capability `.then` 과 handler 등록 중 어느 쪽이
     // 먼저 끝나는지가 비결정적이라는 것. 그걸 실제로 덮는 것은 #677 fix 의 **2중 경로**다
     // (위 tier-c 분기: `__gpuTierForceLod` 플래그 + `coreRef.current?.command(...)`). 두 순서가
-    // 모두 덮인다 — capability 가 먼저면 command 가 no-op 이고 아래 `resolveLodWithTierForce`
+    // 모두 덮인다 — capability 가 먼저면 command 가 no-op 이고 아래 `applyLodWithTierForce`
     // 가 **매 진입마다** 플래그를 재참조해 적용하며, handler 가 먼저면 command 가 먹는다
     // (`coreRef.current = instance` 는 `:351` 의 **동기** 대입이라 그 시점 이후 항상 유효하다).
     // ⚠️ 그래서 그 2중 경로는 **중복이 아니다**. 한쪽을 지우면 #677 이 재발한다.
@@ -938,7 +938,7 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
         const starfieldVisible = resolveStarfieldVisible(starsParamVisible, !isSoftwareRenderer);
         // #756 — 절차적 행성 표면 셰이더 기본 ON + `?surface=off` 옵트아웃 (ADR 20260628-756 §결정 4).
         // starfield 와 달리 전체화면 fill 이 아닌 body 표면만 → tier-c 는 forceOverride:'low' 가
-        // 자동 우회 (low variant = 단색, 별도 software 감지 불필요 — ADR §결정 3).
+        // 자동 우회 (low variant = 단색, 고른 천체 제외 #1527. 별도 software 감지 불필요 — ADR §결정 3).
         const surfaceParam = new URLSearchParams(window.location.search).get('surface');
         const surfaceVisible = parseSurfaceVisible(surfaceParam);
         // #782 — 행성 self-rotation (자전) 기본 ON + `?rotate=off` 옵트아웃 (ADR 20260628-756 §A2.3 결정 7).
@@ -1314,24 +1314,27 @@ export function SimCanvas({ children }: { children?: ReactNode }) {
         // ('auto') 를 강제값으로 치환한다 (재판정마다 결정론 정착). 사용자 명시 `?lod=` 는
         // 그대로 통과 (디버그 경로 보존 — URL 우선 원칙). 강제 플래그가 늦게 박제돼도 (Chain A
         // 지연) 후속 어떤 setLodOverride 진입에서든 강제값 복원 → 순서 무관 idempotent.
-        const resolveLodWithTierForce = (level: 'high' | 'mid' | 'low' | 'auto') => {
+        const applyLodWithTierForce = (level: 'high' | 'mid' | 'low' | 'auto') => {
           const lodParam = new URLSearchParams(window.location.search).get('lod');
           const hasLodUrl = lodParam !== null && lodParam !== '';
           // #845 — 인라인 캐스팅 제거 (`types/global.d.ts` Window 전역 타입 SSoT).
           const tierForced = window.__gpuTierForceLod;
           // 사용자 명시 URL 우선. 미지정('auto' 기본) + tier-c 강제면 강제값으로 치환.
-          if (!hasLodUrl && level === 'auto' && tierForced) return tierForced;
-          return level;
+          if (!hasLodUrl && tierForced && (level === 'auto' || level === tierForced)) {
+            // #1527 — 고른 천체만 점에서 뺀다. 하드웨어 렌더러로 확인될 때만 실제 표면을 쓴다.
+            const rendererIsSoftware = resolveTierRendererIsSoftware(getWebglRendererReadout());
+            solar.setLodOverride(tierForced, rendererIsSoftware === false ? 'surface' : 'plain');
+            return;
+          }
+          solar.setLodOverride(level);
         };
-        instance.setLodOverrideHandler((level) => {
-          solar.setLodOverride(resolveLodWithTierForce(level));
-        });
+        instance.setLodOverrideHandler(applyLodWithTierForce);
         {
           // P11-C #290 — URL `?lod=` 가 없고 GPU tier-c 가 LOD low 강제를 예약했으면 그걸 적용.
           //   URL 우선 원칙: `?lod=` 가 있으면 사용자 디버그 경로를 차단하지 않는다.
-          // #680 — handler 와 동일 식 (resolveLodWithTierForce) 사용 → 강제 보존 로직 SSoT 단일.
+          // #680 — handler 와 동일 식 (applyLodWithTierForce) 사용 → 강제 보존 로직 SSoT 단일.
           const parsed = parseLodLevel(new URLSearchParams(window.location.search).get('lod'));
-          solar.setLodOverride(resolveLodWithTierForce(parsed));
+          applyLodWithTierForce(parsed);
         }
 
         // #688 — 궤도선 가시성 핸들러 + URL `?orbits=off` 초기값. setLodOverride wiring 패턴 답습.
